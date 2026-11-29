@@ -92,7 +92,7 @@ def test_app_guide_block_lists_details_under_the_feature() -> None:
     guide = [
         {
             "id": "hakoniwa",
-            "title": "AI箱庭",
+            "title": "箱庭",
             "desc": "住民の暮らしを眺めます。",
             "note": "画像生成を使います。",
             "details": [
@@ -106,7 +106,7 @@ def test_app_guide_block_lists_details_under_the_feature() -> None:
 
     lines = app_guide_block(guide, "ja").splitlines()
 
-    head = lines.index("- AI箱庭: 住民の暮らしを眺めます。 画像生成を使います。")
+    head = lines.index("- 箱庭: 住民の暮らしを眺めます。 画像生成を使います。")
     assert lines[head + 1 : head + 3] == ["  - 掟", "    - 3枚まで有効にできます。"]
     # 中身の無い見出しや空の項目は渡さない
     assert "空の見出し" not in "\n".join(lines)
@@ -127,6 +127,16 @@ def test_app_guide_block_forbids_asserting_unlisted_facts() -> None:
     assert "only from this list" in en
     assert "deprecated" in en
     assert en.rstrip().endswith("release-notes lookup results, and only from them.")
+
+
+def test_app_guide_block_uses_current_feature_names() -> None:
+    """改名前の会話・要約に旧名が残っていても、一覧の名前で呼ばせる。"""
+    ja = app_guide_block(GUIDE, "ja")
+    assert "各行の先頭にある名前で呼んでください" in ja
+    assert "会話の要約に別の名前が出てきても" in ja
+    en = app_guide_block(GUIDE, "en")
+    assert "by the name at the start of its line" in en
+    assert "conversation summary call it something else" in en
 
 
 def test_app_guide_block_without_guide_points_to_play_guide() -> None:

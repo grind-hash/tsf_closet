@@ -220,7 +220,7 @@ def test_message_accepts_guide_details_within_limits(
     )
     feature = {
         "id": "hakoniwa",
-        "title": "AI箱庭",
+        "title": "箱庭",
         "desc": "説明",
         "details": [{"heading": "掟", "items": ["掟は3枚まで"]}],
     }

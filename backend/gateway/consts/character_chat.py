@@ -234,19 +234,25 @@ APP_GUIDE_HEADER = {
     "en": "TSF Closet features (from the in-app play guide):",
 }
 
-# 一覧に無い仕様を断定させない(非推奨かどうか・今後の予定などを推測で答えた事例がある)
+# 一覧に無い仕様を断定させない(非推奨かどうか・今後の予定などを推測で答えた事例がある)。
+# 機能名は一覧の名前に合わせる(改名前の会話・要約に残った旧名「AI箱庭」で答えた事例がある)
 APP_GUIDE_GROUNDING = {
     "ja": (
         "アプリの機能や仕様については、この一覧に書かれていることだけを根拠に答えてください。"
         "書かれていないこと(細かい仕様・今後の予定・非推奨かどうか・おすすめかどうか等)は断定せず、"
         "「ガイドには書かれていない」と伝えたうえで、遊び方ガイドや画面の案内を見るよう勧めてください。"
+        "機能は、この一覧の各行の先頭にある名前で呼んでください。機能の名前は更新で変わることがあるため、"
+        "これまでの会話や会話の要約に別の名前が出てきても、一覧の名前に合わせてください。"
         "どの版で何が変わったか(更新内容)は、更新履歴を調べた結果がある手番だけ、その結果を根拠に答えてください。"
     ),
     "en": (
         "Answer questions about the app's features and behavior only from this list. "
         "Do not assert anything it does not say (fine details, future plans, whether "
         "something is deprecated or recommended, etc.); say the guide does not cover it "
-        "and suggest checking the play guide or the notes on that screen. What changed "
+        "and suggest checking the play guide or the notes on that screen. Call each "
+        "feature by the name at the start of its line in this list. Feature names can "
+        "change in updates, so use the list's name even if earlier messages or the "
+        "conversation summary call it something else. What changed "
         "in which version may be answered only when you have release-notes lookup "
         "results, and only from them."
     ),
