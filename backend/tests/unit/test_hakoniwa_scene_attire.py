@@ -8,6 +8,7 @@ import pytest
 
 from gateway.services import hakoniwa_generation as gen
 from gateway.services import hakoniwa_logic as logic
+from gateway.services.hakoniwa_prompts import scene_tags_prompts
 from gateway.services.hakoniwa_scene import (
     SceneAction,
     dress_for_scene,
@@ -358,3 +359,72 @@ def test_acting_frame_drops_penis_from_the_covered_negative_in_nsfw():
     assert "penis" in idle["characters"][1]["negative_prompt"]
     safe = scene_request(state, event, "blush", attire, action=action)
     assert "penis" in safe["characters"][1]["negative_prompt"]
+
+
+# --- NSFW の場面で指示した行為を描かせる ---
+
+
+def test_nsfw_scene_tags_ask_for_the_act_and_keep_clothes_on():
+    event = {
+        "participants": ["aoi", "ren"],
+        "title": "t",
+        "narration": "n",
+        "lines": [],
+        "instruction": "蓮が葵に挿入する",
+    }
+    names = {"aoi": "高瀬 葵", "ren": "苑田 蓮"}
+
+    system, _ = scene_tags_prompts(event, names, "bedroom", nsfw=True)
+    assert "explicit tags are allowed" in system
+    assert "do not soften it into a hug or a kiss" in system
+    # 性行為だけでは脱がせない(地の文や指示に脱ぐとなければ着衣のまま)
+    assert "sex alone does not undress anyone" in system
+    assert "undressing or sex" not in system
+    assert "sex, handjob, grabbing another's breast" in system
+    assert "Do not repeat this tag in tags" not in system
+
+    safe, _ = scene_tags_prompts(event, names, "bedroom", nsfw=False)
+    assert "explicit tags" not in safe
+    assert "handjob" not in safe
+    assert "Do not repeat this tag in tags" in safe
+
+
+def test_nsfw_action_tag_also_goes_into_the_scene_prompt_once():
+    state = _state()
+    event = {"participants": ["aoi", "ren"], "area": "living"}
+    action = SceneAction(tag="handjob", source_id="aoi", target_id="ren")
+
+    request = scene_request(state, event, "blush", nsfw=True, action=action)
+    assert request["prompt"].count("handjob") == 1
+    assert request["flat_prompt"].count("handjob") == 1
+    already = scene_request(state, event, "handjob, blush", nsfw=True, action=action)
+    assert already["prompt"].count("handjob") == 1
+
+    # NSFW でない場面の全体のプロンプトは今のまま(枠にだけ付ける)
+    safe = scene_request(
+        state,
+        event,
+        "smile",
+        action=SceneAction(tag="hug", source_id="aoi", target_id="ren"),
+    )
+    assert "hug" not in safe["prompt"]
+
+
+def test_invite_event_is_drawn_from_the_players_eyes():
+    state = _state()
+    event = {
+        "participants": ["aoi"],
+        "area": "living",
+        "with_player": {"gender": "male", "invite_kind": "intimate"},
+    }
+
+    request = scene_request(state, event, "sex, blush", nsfw=True)
+    assert request["prompt"].startswith("1girl, 1boy, ")
+    assert "male pov, sex, blush" in request["prompt"]
+    assert len(request["characters"]) == 1
+
+    female = scene_request(
+        state, {**event, "with_player": {"gender": "female"}}, "smile"
+    )
+    assert female["prompt"].startswith("2girls, ")
+    assert "female pov" in female["prompt"]

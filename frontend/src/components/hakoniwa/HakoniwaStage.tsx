@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { hakoniwaMediaUrl } from "../../apis/hakoniwa";
+import { HAKONIWA_PLAYER_PARTNER, hakoniwaMediaUrl } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 import { useTransparentImages } from "../../hooks/useTransparentImages";
@@ -42,6 +42,8 @@ const GREETING_MS = 7000;
 interface Bubble {
   residentId: string;
   text: string;
+  /** 住民以外(誘いの出来事のプレイヤー)の台詞のときの名前 */
+  speakerName?: string;
 }
 
 /**
@@ -204,8 +206,18 @@ export default function HakoniwaStage() {
     return () => clearTimeout(timer);
   }, [greeting, dismissGreeting]);
 
+  // 誘いの出来事のプレイヤーの台詞は、相手の住民の頭上に名前を替えて出す
+  const playerLine = playback.line?.speaker === HAKONIWA_PLAYER_PARTNER;
   const bubble: Bubble | null = playback.line
-    ? { residentId: playback.line.speaker, text: playback.line.text }
+    ? {
+        residentId: playerLine
+          ? (playback.event?.participants[0] ?? "")
+          : playback.line.speaker,
+        text: playback.line.text,
+        speakerName: playerLine
+          ? world?.player_name || t("hakoniwa.chat.you")
+          : undefined,
+      }
     : !playing && greeting
       ? { residentId: greeting.residentId, text: greeting.text }
       : null;
@@ -323,7 +335,7 @@ export default function HakoniwaStage() {
                 role="status"
               >
                 <span className="hakoniwa-bubble__name">
-                  {nameOf(bubble.residentId)}
+                  {bubble.speakerName ?? nameOf(bubble.residentId)}
                 </span>
                 <span className="hakoniwa-bubble__text">{bubble.text}</span>
               </div>

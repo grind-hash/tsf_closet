@@ -284,6 +284,8 @@ export const guide = {
           '"Continue scene" lets you order how any of today’s events continues, with the same residents in the same place (your order can move them). It stays in the chronicle as an "Ordered continuation", and world strangeness rises only a little. Turn on "Also draw the scene picture" to have the next scene open with its own picture (on by default when the current scene has one).',
           '"Draw this scene" generates one picture of the event’s residents in their current looks. Events with contact or closeness are marked "Worth a picture".',
           "The outfit changes to fit the scene only in the picture (nude or a towel in the bathroom, a swimsuit at the beach and so on; nude only with NSFW mode on). The residents’ looks and portraits stay the same.",
+          "In sexual scenes with NSFW mode on, the picture shows the act you ordered. Unless the scene says they undress, they keep their clothes on.",
+          "If you advanced by mistake, use “Back” at the bottom or the ← key to go back one beat. Beats you have read stay in the log.",
         ],
       },
       {
@@ -292,6 +294,18 @@ export const guide = {
           'Switch the toggle on the Residents tab to "Rewrite" to rewrite the world’s common sense about that resident (for example, "has been working as a maid for years"). Unlike a transformation, the resident and everyone else take it as always having been true, and a moment of the new everyday life goes into the chronicle (uses text generation).',
           'With "Change the look too" on, one look that fits the rewrite is generated (when off, no image is made and it applies right away). Each resident can have up to 5 rewrites; remove one with × in the list, which also undoes the look it gave.',
           "A rewrite also rewrites the world, so world strangeness builds up.",
+        ],
+      },
+      {
+        heading: "Affinity, records and invitations",
+        items: [
+          "Write a “Gender term” (for example Otokonoko) when editing a resident to use it on screen and in how talks and events refer to them. The body drawn in pictures keeps the gender you chose (female or male).",
+          "Open “Affinity” (“Affinity and intimacy record” in NSFW mode) when editing a resident to change their affinity toward you and between residents. A value between residents is set on both sides.",
+          "In NSFW mode, how many times each pair had a sex scene in events is counted as the “Intimacy record” and shown under Profile. You can also change the counts when editing, and they are reflected in talks and events. Events from before this feature are not counted.",
+          "When you chat with a resident whose affinity toward you is “Close” (30 or more), they may add a date invitation to their reply (and an intimate one in NSFW mode; once a day per resident; in a world where you are unseen, only after the confrontation).",
+          "Pick “Accept as a woman” or “Accept as a man” on the invitation card to choose your gender for that scene; a scene of the two of you is written and opened as a scene (uses text generation). Invitations from residents with a male body can only be accepted as a woman.",
+          "Accepting a date raises affinity a little, and accepting an intimate invitation adds one to the intimacy record. “Not this time” declines it. You cannot order a continuation of an accepted invitation scene.",
+          "Remarks and touch reactions are kept in the conversation history, so the resident remembers them in later chats (marked “Remark” or “Touch” in the log).",
         ],
       },
       {

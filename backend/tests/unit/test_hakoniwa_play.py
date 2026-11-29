@@ -384,6 +384,44 @@ def test_chat_entries_keep_the_day_and_events_read_only_recent_talks():
     assert len(play.recent_chat_for_events(state, "aoi")) == 6
 
 
+def test_greeting_is_in_the_chat_context_but_not_in_events():
+    state = {**_world(), "player_name": "はっしゅ"}
+    state = play.append_chat(state, "aoi", [{"role": "player", "text": "やあ"}])
+    state = play.append_chat_aside(
+        state,
+        "aoi",
+        {"role": "resident", "kind": "greeting", "text": "このブラウス、窮屈だなぁ"},
+    )
+    # 続けて押した一言は前の一言を置き換える
+    state = play.append_chat_aside(
+        state,
+        "aoi",
+        {"role": "resident", "kind": "touch", "text": "ひゃっ、くすぐったい"},
+    )
+    assert [entry["text"] for entry in play.chat_history(state, "aoi")] == [
+        "やあ",
+        "ひゃっ、くすぐったい",
+    ]
+    state = play.append_chat_aside(
+        state,
+        "aoi",
+        {"role": "resident", "kind": "greeting", "text": "このブラウス、窮屈だなぁ"},
+    )
+    assert [e["text"] for e in play.recent_chat_for_events(state, "aoi")] == ["やあ"]
+
+    resident = logic.find_resident(state, "aoi")
+    system, user = chat_reply_prompts(
+        state,
+        resident,
+        play.chat_history(state, "aoi"),
+        "今着てる服、窮屈かな？",
+        "ja",
+        nsfw=False,
+    )
+    assert "(a passing remark when greeted): このブラウス、窮屈だなぁ" in user
+    assert "Stay consistent with what you yourself said earlier" in system
+
+
 def test_event_prompt_keeps_feelings_from_talks_and_speech_style():
     state = {**_world(("aoi", "tamako")), "player_name": "はっしゅ"}
     group = tuple(state["residents"])
@@ -536,3 +574,147 @@ def test_transform_impression_reads_wishes_from_the_talk():
     assert '{"delta": an integer from -3 to 3}' in system
     assert "高瀬 葵: ニットを着てみたいな" in user
     assert "changed their look on the spot: ニットに着替える" in user
+
+
+def test_gender_label_is_shown_in_prompts_and_body_stays():
+    state = _world(("aoi", "ritsu"))
+    state = logic.update_resident(state, "ritsu", {"gender_label": "オトコのコ"})
+    ritsu = logic.find_resident(state, "ritsu")
+    system, user = chat_reply_prompts(state, ritsu, [], "やあ", "ja", nsfw=False)
+    assert 'man; called "オトコのコ" as a gender in this world' in user
+    assert logic.resident_gender(ritsu) == "male"
+    events = event_user_prompt(state, tuple(state["residents"]), "ja", nsfw=False)
+    assert 'called "オトコのコ" as a gender in this world' in events
+
+
+def test_intimacy_counts_both_sides_and_survives_normalization():
+    state = {**_world(("aoi", "ren", "ritsu")), "day": 4}
+    state = logic.add_intimacy(
+        state, [("aoi", "ren"), ("ren", "aoi"), ("aoi", "player")], 4
+    )
+    aoi = logic.find_resident(state, "aoi")
+    ren = logic.find_resident(state, "ren")
+    # 同じ組は1つの出来事で1回だけ数える
+    assert logic.intimacy_count(aoi, "ren") == 1
+    assert logic.intimacy_count(ren, "aoi") == 1
+    assert aoi["intimacy"]["player"] == {"count": 1, "first_day": 4}
+    state = logic.add_intimacy({**state, "day": 6}, [("aoi", "ren")], 6)
+    assert logic.find_resident(state, "aoi")["intimacy"]["ren"] == {
+        "count": 2,
+        "first_day": 4,
+    }
+
+    # 外した住民の記録は消え、壊れた値は読み込みで落とす
+    state = logic.remove_resident(state, "ren")
+    assert "ren" not in logic.find_resident(state, "aoi")["intimacy"]
+    broken = logic.normalize_state(
+        {
+            **state,
+            "residents": [
+                {**r, "intimacy": {"player": {"count": "x"}, "ghost": {"count": 2}}}
+                if r["id"] == "aoi"
+                else r
+                for r in state["residents"]
+            ],
+        }
+    )
+    assert logic.find_resident(broken, "aoi")["intimacy"] == {}
+
+
+def test_intimacy_is_told_to_prompts_only_in_nsfw():
+    state = {**_world(("aoi", "ren")), "player_name": "はっしゅ"}
+    state = logic.set_resident_relations(
+        state, "aoi", intimacy={"ren": 12, "player": 1}
+    )
+    aoi = logic.find_resident(state, "aoi")
+    _, nsfw_user = chat_reply_prompts(state, aoi, [], "やあ", "ja", nsfw=True)
+    assert (
+        "Sexual history (a fact of this world): with 苑田 蓮 12 times, "
+        "with the player 1 time." in nsfw_user
+    )
+    _, safe_user = chat_reply_prompts(state, aoi, [], "やあ", "ja", nsfw=False)
+    assert "Sexual history" not in safe_user
+    group = tuple(state["residents"])
+    assert "with 高瀬 葵 12 times" in event_user_prompt(state, group, "ja", nsfw=True)
+    assert "Sexual history" not in event_user_prompt(state, group, "ja", nsfw=False)
+
+
+def test_event_intimate_pairs_are_counted_for_participants_only():
+    state = {**_world(("aoi", "ren", "ritsu")), "day": 2}
+    event = {
+        "title": "t",
+        "narration": "n",
+        "lines": [{"speaker": "aoi", "text": "…"}],
+        "participants": ["aoi", "ren"],
+        "intimate_pairs": [["aoi", "ren"], ["aoi", "ritsu"], ["ren", "ren"]],
+    }
+    state = logic.apply_event(state, event, random.Random(0))
+    assert logic.intimacy_count(logic.find_resident(state, "aoi"), "ren") == 1
+    assert logic.intimacy_count(logic.find_resident(state, "ren"), "aoi") == 1
+    assert logic.find_resident(state, "aoi")["intimacy"].get("ritsu") is None
+    assert state["events"][-1]["intimate_pairs"] == [["aoi", "ren"]]
+
+
+def test_invite_options_follow_affinity_nsfw_body_and_minor_markers():
+    from gateway.services import hakoniwa_invite as invites
+
+    state = {**_world(("aoi", "ritsu")), "day": 3}
+    state = logic.set_resident_relations(state, "aoi", player_affinity=29)
+    assert (
+        invites.invite_options(state, logic.find_resident(state, "aoi"), nsfw=True)
+        is None
+    )
+
+    state = logic.set_resident_relations(state, "aoi", player_affinity=30)
+    aoi = logic.find_resident(state, "aoi")
+    assert invites.invite_options(state, aoi, nsfw=False) == {
+        "kinds": ["date"],
+        "genders": ["female", "male"],
+    }
+    assert invites.invite_options(state, aoi, nsfw=True)["kinds"] == [
+        "date",
+        "intimate",
+    ]
+
+    state = logic.set_resident_relations(state, "ritsu", player_affinity=50)
+    ritsu = logic.find_resident(state, "ritsu")
+    assert invites.invite_options(state, ritsu, nsfw=True)["genders"] == ["female"]
+
+    # 1日1回まで(受けるときの再確認では見ない)
+    state = invites.mark_invited(state, "aoi")
+    aoi = logic.find_resident(state, "aoi")
+    assert invites.invite_options(state, aoi, nsfw=True) is None
+    assert invites.invite_options(state, aoi, nsfw=True, today=False) is not None
+
+    # 未成年を思わせる目印があればエッチの誘いは出さない
+    young = logic.update_resident(
+        state, "ritsu", {"appearance_text": "ランドセルを背負った姿"}
+    )
+    options = invites.invite_options(
+        young, logic.find_resident(young, "ritsu"), nsfw=True
+    )
+    assert options["kinds"] == ["date"]
+
+    hidden = {**state, "player_presence": "hidden"}
+    assert (
+        invites.invite_options(hidden, logic.find_resident(hidden, "ritsu"), nsfw=True)
+        is None
+    )
+
+
+def test_clean_invite_keeps_only_allowed_kinds_and_a_line():
+    from gateway.services.hakoniwa_generation import clean_invite
+
+    assert clean_invite({"invite": None}, ["date"], "ja") is None
+    assert (
+        clean_invite({"invite": {"kind": "intimate", "line": "来て"}}, ["date"], "ja")
+        is None
+    )
+    assert (
+        clean_invite({"invite": {"kind": "date", "line": "  "}}, ["date"], "ja") is None
+    )
+    assert clean_invite(
+        {"invite": {"kind": "date", "line": "「公園に行こう」", "location": "moon"}},
+        ["date"],
+        "ja",
+    ) == {"kind": "date", "line": "公園に行こう", "location": None}

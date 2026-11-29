@@ -155,6 +155,16 @@ PLAYER_AFFINITY_TIERS = ("hostile", "wary", "neutral", "friendly", "close")
 # 会話1回で動く幅
 PLAYER_AFFINITY_TALK_DELTA_LIMIT = 3
 
+# --- 住民からの誘い ---
+# 好感度が「親密」(PLAYER_AFFINITY_CLOSE_MIN 以上)の住民が、会話の返事に添えて誘う。
+# 1人につき1日1回まで。エッチの誘いは NSFW モードのときだけ
+HAKONIWA_INVITE_KINDS = ("date", "intimate")
+# 誘いを受けるときのプレイヤーの性別(誘いのカードで毎回選ぶ)
+HAKONIWA_PLAYER_GENDERS = ("female", "male")
+HAKONIWA_INVITE_LINE_MAX = 120
+# デートの誘いを受けたときに上がる好感度
+HAKONIWA_INVITE_DATE_AFFINITY_GAIN = 2
+
 # --- タッチ ---
 TOUCH_PARTS = ("head", "chest", "lower")
 TOUCH_TOLERANT_MOOD = 70
@@ -306,6 +316,9 @@ HAKONIWA_CHAT_MESSAGE_MAX = 500
 HAKONIWA_CHAT_REPLY_MAX = 640
 HAKONIWA_CHAT_HISTORY_MAX = 40
 HAKONIWA_CHAT_HISTORY_CONTEXT = 12
+# 会話の外での住民の発言(一言・タッチの反応)。会話の履歴に残し、会話で食い違わないようにする。
+# 出来事へ渡す会話からは除く
+HAKONIWA_CHAT_ASIDE_KINDS = ("greeting", "touch")
 # 出来事に渡す、主役の住民とプレイヤーの直近の会話(住民ごとの件数・日数・1件の文字数)。
 # 会話で受け入れた姿に、翌日の出来事で不満を言わせないため
 HAKONIWA_EVENT_CHAT_CONTEXT = 6

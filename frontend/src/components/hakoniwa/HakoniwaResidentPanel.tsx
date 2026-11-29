@@ -1,7 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type HakoniwaResident, hakoniwaMediaUrl } from "../../apis/hakoniwa";
+import {
+  HAKONIWA_PLAYER_PARTNER,
+  type HakoniwaResident,
+  hakoniwaMediaUrl,
+} from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
+import { useSettings } from "../../contexts/SettingsContext";
 import { readStorage, writeStorage } from "../../utils/storage";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import HakoniwaEventComposer from "./HakoniwaEventComposer";
@@ -11,6 +16,7 @@ import HakoniwaTouchPreview from "./HakoniwaTouchPreview";
 import {
   adaptationStageKey,
   affinityLevel,
+  genderText,
   moodLevel,
   worldStageKey,
 } from "./hakoniwaLabels";
@@ -77,6 +83,9 @@ export default function HakoniwaResidentPanel({
     playbackQueue,
     openChat,
   } = useHakoniwa();
+  const {
+    state: { nsfwMode },
+  } = useSettings();
   const [touchOpen, setTouchOpen] = useState(false);
   const transformId = useId();
   // 住民を切り替えても書きかけの指定を残す
@@ -124,6 +133,13 @@ export default function HakoniwaResidentPanel({
     .filter(([id]) => names[id])
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   const playerAffinity = resident.player_affinity ?? 0;
+  const playerName = world.player_name || t("hakoniwa.chat.you");
+  // エッチの記録は NSFW モードのときだけ見せる(記録そのものは OFF でも残る)
+  const intimacy = nsfwMode
+    ? Object.entries(resident.intimacy ?? {})
+        .filter(([id]) => id === HAKONIWA_PLAYER_PARTNER || names[id])
+        .sort((a, b) => b[1].count - a[1].count)
+    : [];
 
   const handleTransform = () => {
     const instruction = draft.trim();
@@ -173,8 +189,7 @@ export default function HakoniwaResidentPanel({
             </button>
           </div>
           <p className="hakoniwa-resident__meta">
-            {t(`hakoniwa.gender.${resident.gender}`)}・{resident.age}・
-            {resident.job}
+            {genderText(t, resident)}・{resident.age}・{resident.job}
           </p>
           <p className="hakoniwa-resident__meta">
             {t("hakoniwa.residents.mood")}:{" "}
@@ -492,6 +507,34 @@ export default function HakoniwaResidentPanel({
                           `hakoniwa.residents.affinityLabels.${affinityLevel(value)}`,
                         )}
                         （{value}）
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          )}
+          {intimacy.length > 0 && (
+            <>
+              <dt>{t("hakoniwa.panel.intimacy")}</dt>
+              <dd>
+                <ul className="hakoniwa-resident__relations">
+                  {intimacy.map(([id, record]) => (
+                    <li key={id}>
+                      <span>
+                        {id === HAKONIWA_PLAYER_PARTNER
+                          ? playerName
+                          : names[id]}
+                      </span>
+                      <span className="hakoniwa-resident__relation-level">
+                        {record.first_day
+                          ? t("hakoniwa.panel.intimacyCount", {
+                              count: record.count,
+                              day: record.first_day,
+                            })
+                          : t("hakoniwa.panel.intimacyCountNoDay", {
+                              count: record.count,
+                            })}
                       </span>
                     </li>
                   ))}

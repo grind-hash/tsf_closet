@@ -208,12 +208,26 @@ def emphasize_male_breasts(
     return ", ".join([*rest[:head], lead, *rest[head:]])
 
 
+def _has_tag(tags: str, tag: str) -> bool:
+    wanted = tag.strip().lower()
+    return any(item.strip().lower() == wanted for item in tags.split(","))
+
+
 def _strip_solo(tags: str) -> str:
     return ", ".join(
         tag.strip()
         for tag in tags.split(",")
         if tag.strip() and not _SOLO_TAG.match(tag)
     )
+
+
+def _player_gender(event: dict[str, Any]) -> str | None:
+    """誘いを受けて出来事に加わったプレイヤーの性別(加わっていなければ None)。"""
+    with_player = event.get("with_player")
+    if not isinstance(with_player, dict):
+        return None
+    gender = with_player.get("gender")
+    return gender if gender in ("female", "male") else None
 
 
 def _count_tokens(genders: list[str]) -> str:
@@ -311,10 +325,19 @@ def scene_request(
     # 背景は出来事の場所(浴室・商店街など)。無ければ起きたエリア
     place = event_location(event)
     scene = scene_tags.strip() or SCENE_TAGS_FALLBACK
+    if nsfw and action is not None and not _has_tag(scene, action.tag):
+        # NSFW では行為のタグを全体にも入れる(枠の source#/target# だけでは行為が描かれにくい)
+        scene = f"{scene}, {action.tag}"
+    # 誘いを受けてプレイヤーが加わった出来事は、プレイヤーを描かずにその目から見た構図にする
+    # (人数のトークンにはプレイヤーも数える)
+    player_gender = _player_gender(event)
+    counted = [*genders, player_gender] if player_gender else genders
+    if player_gender:
+        scene = f"{'male' if player_gender == 'male' else 'female'} pov, {scene}"
     prompt = ", ".join(
         part
         for part in (
-            _count_tokens(genders),
+            _count_tokens(counted),
             place["scene_tags"],
             scene,
             "cinematic composition",
@@ -364,6 +387,14 @@ def scene_request(
         characters.append(frame)
     # NovelAI 以外には「誰が誰に」の書き方が無いので、動作のタグだけ場面に足す
     flat_prompt = ", ".join(
-        [prompt, *([action.tag] if action is not None else []), *tags]
+        [
+            prompt,
+            *(
+                [action.tag]
+                if action is not None and not _has_tag(prompt, action.tag)
+                else []
+            ),
+            *tags,
+        ]
     )
     return {"prompt": prompt, "characters": characters, "flat_prompt": flat_prompt}

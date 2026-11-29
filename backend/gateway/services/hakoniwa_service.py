@@ -27,6 +27,7 @@ from ..consts.hakoniwa import (
     HAKONIWA_FURNITURE,
     HAKONIWA_IMAGE_MODEL_DEFAULT,
     HAKONIWA_LOCATIONS,
+    HAKONIWA_PLAYER_PARTNER,
     HAKONIWA_PRESET_MAP,
     HAKONIWA_PRESET_RESIDENTS,
     HAKONIWA_ROOM_BACKGROUND_URL,
@@ -43,6 +44,7 @@ from ..consts.hakoniwa_play import (
     CHAT_ALTERATION_FAILED,
     CHAT_ALTERATION_RESULT,
     CHAT_TRANSFORM_FALLBACK,
+    HAKONIWA_INVITE_DATE_AFFINITY_GAIN,
     INTERVENTION_ADAPTATION_BONUS,
     INTERVENTION_DISSONANCE_PUSH_GAIN,
     INTERVENTION_REWRITE_DISSONANCE,
@@ -60,6 +62,7 @@ from ..consts.language import normalize_language
 from ..consts.novelai_models import resolve_user_image_model
 from ..databases.base import async_session_factory
 from ..databases.models import HakoniwaWorld
+from . import hakoniwa_invite as invites
 from . import hakoniwa_logic as logic
 from . import hakoniwa_play as play
 from . import hakoniwa_story as story
@@ -90,6 +93,7 @@ from .hakoniwa_generation import (
     generate_directed_event,
     generate_event,
     generate_greeting,
+    generate_invite_event,
     generate_random_resident_profiles,
     generate_rule_look_tags,
     generate_touch_reaction,
@@ -99,6 +103,7 @@ from .hakoniwa_generation import (
     needs_tag_expansion,
     plan_event_looks,
     plan_memo_look,
+    plan_player_invite,
     recent_titles,
     template_event,
 )
@@ -239,6 +244,7 @@ def _resident_view(
         "character_preset_id": resident.get("character_preset_id"),
         "name": text["name"],
         "gender": logic.resident_gender(resident),
+        "gender_label": resident.get("gender_label") or "",
         "body_gender": logic.body_gender(state, resident),
         "age": text["age"],
         "job": text["job"],
@@ -257,6 +263,9 @@ def _resident_view(
         "mood": int(resident["mood"]),
         "affinities": dict(resident["affinities"]),
         "player_affinity": play.player_affinity(resident),
+        "intimacy": {
+            key: dict(value) for key, value in (resident.get("intimacy") or {}).items()
+        },
         # 変身は体に付くので、いま入っている体の変身と履歴を出す(入れ替わり中は相手の体)
         "transformation": _transformation_view(
             world_id, logic.current_transformation(state, resident)
@@ -282,6 +291,8 @@ def _resident_view(
 
 # 住民の編集の入力のうち、文の項目以外(画像のタグ)
 _RESIDENT_TAG_FIELDS = ("base_tags", "dress_tags")
+# 住民の編集で、文の検証を通さず logic.set_resident_relations に渡す項目
+_RESIDENT_RELATION_FIELDS = ("player_affinity", "affinities", "intimacy")
 
 
 def _resident_tags_input(fields: dict[str, Any], gender: str) -> tuple[str, str]:
@@ -308,7 +319,9 @@ def _rule_tags_input(raw: str | None) -> str:
 def _resident_text_fields(fields: dict[str, Any]) -> dict[str, Any]:
     """住民の編集の入力から、validate_resident_fields に渡す文の項目だけを取り出す。"""
     return {
-        key: value for key, value in fields.items() if key not in _RESIDENT_TAG_FIELDS
+        key: value
+        for key, value in fields.items()
+        if key not in _RESIDENT_TAG_FIELDS and key not in _RESIDENT_RELATION_FIELDS
     }
 
 
@@ -597,6 +610,18 @@ def _source_base_tags(resident: dict[str, Any]) -> str:
     if resident.get("source_base_tags"):
         return str(resident["source_base_tags"])
     return DEFAULT_BASE_TAGS[logic.resident_gender(resident)]
+
+
+def _invite_accepted_text(name: str, title: str, language: str) -> str:
+    """誘いを受けたことを会話の履歴に残す一文(会話の続きで住民が覚えているように)。"""
+    if language == "ja":
+        return f"{name}の誘いを受けて、一緒に過ごした（{title}）"
+    return f"Accepted {name}'s invitation and spent time together ({title})"
+
+
+async def _no_invite() -> None:
+    """誘いの条件を満たさないときの、並列に呼ぶ誘いの代わり。"""
+    return None
 
 
 def _move_player_affinity(
@@ -1673,6 +1698,7 @@ class HakoniwaService:
             dress_text=clean["dress_text"],
             dress_tags=dress_tags,
             address_style=clean["address_style"],
+            gender_label=clean.get("gender_label") or "",
         )
         view = await self._mutate(
             world_id, lang, lambda state: logic.add_resident(state, resident)
@@ -1717,10 +1743,12 @@ class HakoniwaService:
         fields: dict[str, Any],
         language: str | None = None,
     ) -> dict[str, Any]:
-        """住民の名前・性格・性別・外見の説明・呼び方・画像のタグを書き換える。
+        """住民の名前・性格・性別(呼び名)・外見の説明・呼び方・画像のタグと、
+        好感度・エッチの記録を書き換える。
 
         画像のタグは書かれたものを整えて使う(いつもの姿は必須)。タグを書き換えたら
         プレイヤーの手直しとして印を付ける(プリセットの描き直しで上書きしないため)。
+        好感度・記録は送られた項目だけを書き換える。
         """
         lang, _ = await self._context(language)
         clean = logic.validate_resident_fields(**_resident_text_fields(fields))
@@ -1740,10 +1768,19 @@ class HakoniwaService:
             updates["base_tags_manual"] = True
         if dress_tags != (current.get("dress_tags") or ""):
             updates["dress_tags_manual"] = True
+        relations = {
+            key: fields[key]
+            for key in _RESIDENT_RELATION_FIELDS
+            if fields.get(key) is not None
+        }
         view = await self._mutate(
             world_id,
             lang,
-            lambda state: logic.update_resident(state, resident_id, updates),
+            lambda state: logic.set_resident_relations(
+                logic.update_resident(state, resident_id, updates),
+                resident_id,
+                **relations,
+            ),
         )
         return {"world": view, "resident_id": resident_id}
 
@@ -1757,7 +1794,7 @@ class HakoniwaService:
     async def greet(
         self, world_id: str, resident_id: str, language: str | None = None
     ) -> dict[str, Any]:
-        """住民の一言(状態は変えない)。"""
+        """住民の一言。会話で食い違わないよう、会話の履歴に一言として残す。"""
         lang, user_settings = await self._context(language)
         async with async_session_factory() as db:
             world = await self._load(db, world_id)
@@ -1772,6 +1809,23 @@ class HakoniwaService:
             novelai_model=user_settings.get("novelai_text_model"),
             nsfw=bool(user_settings.get("nsfw_mode")),
         )
+        # 生成の間に他の操作が保存していることがあるので、ロックの中で読み直して足す
+        async with self._world_locks[world_id], async_session_factory() as db:
+            world = await self._load(db, world_id)
+            state = _load_state(world)
+            logic.find_resident(state, resident_id)
+            state = play.append_chat_aside(
+                state,
+                resident_id,
+                {
+                    "role": "resident",
+                    "kind": "greeting",
+                    "text": greeting["text"],
+                    "source": greeting["source"],
+                },
+            )
+            _store_state(world, state)
+            await db.commit()
         return {
             "resident_id": resident_id,
             "text": greeting["text"],
@@ -2459,8 +2513,10 @@ class HakoniwaService:
                         impression.cancel()
             else:
                 history = play.chat_history(state, resident_id)
-                # 返事と、発言でプレイヤーへの好感度がどう動くかの採点は並列に呼ぶ
-                generated, affinity_delta = await asyncio.gather(
+                # 好感度が「親密」以上なら、返事に添える誘いも決める(1人1日1回まで)
+                options = invites.invite_options(state, resident, nsfw=nsfw)
+                # 返事と、発言でプレイヤーへの好感度がどう動くかの採点(と誘い)は並列に呼ぶ
+                generated, affinity_delta, planned = await asyncio.gather(
                     generate_chat_reply(
                         state,
                         resident,
@@ -2479,6 +2535,18 @@ class HakoniwaService:
                         lang,
                         novelai_model=novelai_model,
                     ),
+                    plan_player_invite(
+                        state,
+                        resident,
+                        history,
+                        text,
+                        lang,
+                        options["kinds"],
+                        novelai_model=novelai_model,
+                        nsfw=nsfw,
+                    )
+                    if options
+                    else _no_invite(),
                 )
                 reply = {
                     "role": "resident",
@@ -2489,6 +2557,14 @@ class HakoniwaService:
                 state, moved = _move_player_affinity(state, resident_id, affinity_delta)
                 if moved:
                     reply["affinity_delta"] = moved
+                if planned and options:
+                    reply["invite"] = {
+                        "id": uuid.uuid4().hex[:12],
+                        **planned,
+                        "genders": options["genders"],
+                        "status": "open",
+                    }
+                    state = invites.mark_invited(state, resident_id)
                 entries.append(reply)
             state = play.append_chat(state, resident_id, entries)
             view = await self._store_view(world_id, state, lang, user_settings)
@@ -2508,7 +2584,7 @@ class HakoniwaService:
         part: str,
         language: str | None = None,
     ) -> dict[str, Any]:
-        """立ち絵に触れたときの住民の反応。気分が少し動く。年代記には残さない。"""
+        """立ち絵に触れたときの住民の反応。気分が少し動く。年代記には残さず、会話の履歴に残す。"""
         part = play.validate_touch_part(part)
         lang, user_settings = await self._context(language)
         async with self._world_locks[world_id]:
@@ -2528,6 +2604,18 @@ class HakoniwaService:
             delta = play.touch_mood_delta(resident, part)
             if delta:
                 state = play.adjust_mood(state, resident_id, delta)
+            # 会話で食い違わないよう、会話の履歴にタッチの反応として残す
+            state = play.append_chat_aside(
+                state,
+                resident_id,
+                {
+                    "role": "resident",
+                    "kind": "touch",
+                    "touch_part": part,
+                    "text": reaction["text"],
+                    "source": reaction["source"],
+                },
+            )
             view = await self._store_view(world_id, state, lang, user_settings)
         return {
             "world": view,
@@ -2537,6 +2625,103 @@ class HakoniwaService:
             "source": reaction["source"],
             "mood_delta": delta,
             "cost_usd": tracker.total_usd or None,
+        }
+
+    async def accept_invite(
+        self,
+        world_id: str,
+        resident_id: str,
+        invite_id: str,
+        player_gender: str,
+        language: str | None = None,
+    ) -> dict[str, Any]:
+        """住民の誘いを受け、住民とプレイヤーが一緒に過ごす出来事を1件起こす。
+
+        プレイヤーの性別は誘いのカードで選んだもの。デートは好感度が少し上がり、
+        エッチはエッチの記録(住民とプレイヤー)に1回足す。違和感は溜めない。
+        """
+        lang, user_settings = await self._context(language)
+        nsfw = bool(user_settings.get("nsfw_mode"))
+        rng = random.Random()
+        async with self._world_locks[world_id]:
+            async with async_session_factory() as db:
+                state = _load_state(await self._load(db, world_id))
+            resident = logic.find_resident(state, resident_id)
+            invite = invites.open_invite(state, resident_id, invite_id)
+            gender = invites.validate_accept(
+                state, resident, invite, player_gender, nsfw=nsfw
+            )
+            tracker = begin_cost_tracking()
+            event = await generate_invite_event(
+                state,
+                resident,
+                invite,
+                gender,
+                lang,
+                novelai_model=user_settings.get("novelai_text_model"),
+                nsfw=nsfw,
+            )
+            event.update(
+                {
+                    "source": "player",
+                    "kind": "invite",
+                    "instruction": invite["line"],
+                    "with_player": {"gender": gender, "invite_kind": invite["kind"]},
+                }
+            )
+            if invite["kind"] == "intimate":
+                event["intimate_pairs"] = [[resident_id, HAKONIWA_PLAYER_PARTNER]]
+            state = logic.apply_event(state, event, rng)
+            record = state["events"][-1]
+            if invite["kind"] == "date":
+                state, _ = _move_player_affinity(
+                    state, resident_id, HAKONIWA_INVITE_DATE_AFFINITY_GAIN
+                )
+            state = invites.close_invite(
+                state, resident_id, invite_id, "accepted", event_id=record["id"]
+            )
+            state = play.append_chat(
+                state,
+                resident_id,
+                [
+                    {
+                        "role": "system",
+                        "kind": "invite_accepted",
+                        "text": _invite_accepted_text(
+                            logic.resident_name(resident, lang), record["title"], lang
+                        ),
+                    }
+                ],
+            )
+            view = await self._store_view(world_id, state, lang, user_settings)
+        return {
+            "world": view,
+            "history": play.chat_history(state, resident_id),
+            "new_events": [_event_view(world_id, record, lang)],
+            "cost_usd": tracker.total_usd or None,
+        }
+
+    async def decline_invite(
+        self,
+        world_id: str,
+        resident_id: str,
+        invite_id: str,
+        language: str | None = None,
+    ) -> dict[str, Any]:
+        """住民の誘いを断る(好感度は動かさない)。"""
+        lang, user_settings = await self._context(language)
+        async with self._world_locks[world_id]:
+            async with async_session_factory() as db:
+                state = _load_state(await self._load(db, world_id))
+            logic.find_resident(state, resident_id)
+            invites.open_invite(state, resident_id, invite_id)
+            state = invites.close_invite(state, resident_id, invite_id, "declined")
+            view = await self._store_view(world_id, state, lang, user_settings)
+        return {
+            "world": view,
+            "history": play.chat_history(state, resident_id),
+            "new_events": [],
+            "cost_usd": None,
         }
 
     async def set_intervention(
@@ -2592,6 +2777,10 @@ class HakoniwaService:
                 resident["id"]: logic.resident_name(resident, lang)
                 for resident in state["residents"]
             }
+            # 誘いの出来事の台詞には、話し手がプレイヤーの行がある
+            names[HAKONIWA_PLAYER_PARTNER] = play.player_name(state) or (
+                "あなた" if lang == "ja" else "You"
+            )
             nsfw = bool(user_settings.get("nsfw_mode"))
             scene = await convert_scene_to_tags(
                 event,

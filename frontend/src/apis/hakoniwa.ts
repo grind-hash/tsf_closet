@@ -66,6 +66,13 @@ export interface HakoniwaEvent {
   arc_climax?: boolean | null;
   /** 出来事を見せる間の BGM のキー(LLM が選んだときだけ。無ければふだんの曲) */
   bgm?: string | null;
+  /** 住民の誘いを受けてプレイヤーが加わった出来事(台詞の話し手 "player" はプレイヤー) */
+  with_player?: {
+    gender: HakoniwaGender;
+    invite_kind: HakoniwaInviteKind;
+  } | null;
+  /** エッチの記録に数えた組 */
+  intimate_pairs?: string[][] | null;
 }
 
 export type HakoniwaAdaptationKind = "swap" | "transform";
@@ -326,6 +333,14 @@ export interface HakoniwaReality {
   day: number;
 }
 
+/** エッチの記録でプレイヤーを表す相手のキー */
+export const HAKONIWA_PLAYER_PARTNER = "player";
+
+export interface HakoniwaIntimacy {
+  count: number;
+  first_day: number | null;
+}
+
 export interface HakoniwaResident {
   id: string;
   source: HakoniwaResidentSource;
@@ -333,6 +348,8 @@ export interface HakoniwaResident {
   character_preset_id: string | null;
   name: string;
   gender: HakoniwaGender;
+  /** 性別の呼び名(例: オトコのコ)。空なら gender の表示。体の性別は gender のまま */
+  gender_label?: string;
   /** いま見えている体の性別(入れ替わり・変身を反映) */
   body_gender: HakoniwaGender;
   age: string;
@@ -353,6 +370,8 @@ export interface HakoniwaResident {
   affinities: Record<string, number>;
   /** プレイヤーへの好感度(-50..50)。会話の中身で動く */
   player_affinity?: number;
+  /** エッチの記録 {相手の住民 id | "player": 回数と初めての日} */
+  intimacy?: Record<string, HakoniwaIntimacy>;
   transformation: HakoniwaTransformation | null;
   transformation_history: HakoniwaTransformation[];
   /** 変身の上に重ねる掟の姿(無ければ null。古い応答では無い) */
@@ -436,6 +455,21 @@ export interface HakoniwaTouchResult {
 
 export type HakoniwaTouchPart = "head" | "chest" | "lower";
 
+export type HakoniwaInviteKind = "date" | "intimate";
+
+/** 好感度が高い住民が返事に添えた誘い */
+export interface HakoniwaChatInvite {
+  id: string;
+  kind: HakoniwaInviteKind;
+  /** 住民の誘いの台詞 */
+  line: string;
+  location?: string | null;
+  /** 誘いを受けるときに選べるあなたの性別 */
+  genders: HakoniwaGender[];
+  status: "open" | "accepted" | "declined";
+  event_id?: string | null;
+}
+
 export interface HakoniwaChatEntry {
   role: "player" | "resident" | "system";
   text: string;
@@ -444,6 +478,15 @@ export interface HakoniwaChatEntry {
   web_search?: HakoniwaWebSearch | null;
   /** この返事で動いたプレイヤーへの好感度(動かなければ無し) */
   affinity_delta?: number | null;
+  invite?: HakoniwaChatInvite | null;
+}
+
+export interface HakoniwaInviteResult {
+  world: HakoniwaWorld;
+  history: HakoniwaChatEntry[];
+  /** 誘いを受けて年代記に積んだ出来事 */
+  new_events: HakoniwaEvent[];
+  cost_usd: number | null;
 }
 
 export interface HakoniwaChatResult {
@@ -649,6 +692,14 @@ export interface HakoniwaResidentInput {
   base_tags: string;
   /** ドレス姿の画像タグ。空ならドレス姿を生成するときにいつもの姿から考える */
   dress_tags: string;
+  /** 性別の呼び名。省略なら今のまま、空文字で消す */
+  gender_label?: string;
+  /** 以下は編集だけで使う。送った項目だけを書き換える */
+  player_affinity?: number;
+  /** 住民どうしの好感度 {相手の住民 id: 値}。相手の側にも同じ値が入る */
+  affinities?: Record<string, number>;
+  /** エッチの回数 {相手の住民 id | "player": 回数}。0 で記録を消す */
+  intimacy?: Record<string, number>;
 }
 
 /** 掟の見た目のタグを作る元。本文か見た目の説明のどちらかが要る */
@@ -1230,6 +1281,33 @@ export async function fetchHakoniwaChat(
     `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/chat`,
   );
   return data.history ?? [];
+}
+
+/** 住民の誘いを受ける(あなたの性別は誘いのカードで選んだもの) */
+export function acceptHakoniwaInvite(
+  worldId: string,
+  residentId: string,
+  inviteId: string,
+  playerGender: HakoniwaGender,
+  language: string,
+): Promise<HakoniwaInviteResult> {
+  return requestJson<HakoniwaInviteResult>(
+    `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/invites/${encodeURIComponent(inviteId)}/accept`,
+    jsonInit("POST", { player_gender: playerGender, language }),
+  );
+}
+
+/** 住民の誘いを断る */
+export function declineHakoniwaInvite(
+  worldId: string,
+  residentId: string,
+  inviteId: string,
+  language: string,
+): Promise<HakoniwaInviteResult> {
+  return requestJson<HakoniwaInviteResult>(
+    `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/invites/${encodeURIComponent(inviteId)}/decline`,
+    jsonInit("POST", { language }),
+  );
 }
 
 /**

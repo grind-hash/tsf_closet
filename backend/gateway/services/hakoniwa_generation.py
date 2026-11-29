@@ -28,7 +28,9 @@ from ..consts.hakoniwa import (
     HAKONIWA_EVENT_NARRATION_MAX,
     HAKONIWA_EVENT_TITLE_MAX,
     HAKONIWA_GREETING_MAX,
+    HAKONIWA_LOCATION_MAP,
     HAKONIWA_PERSONALITY_MAX,
+    HAKONIWA_PLAYER_PARTNER,
     HAKONIWA_RECENT_EVENTS_CONTEXT,
     HAKONIWA_RESIDENT_NAME_MAX,
     HAKONIWA_SCENE_ATTIRES,
@@ -40,6 +42,7 @@ from ..consts.hakoniwa_play import (
     CHAT_FALLBACKS,
     HAKONIWA_CHAT_MESSAGE_MAX,
     HAKONIWA_CHAT_REPLY_MAX,
+    HAKONIWA_INVITE_LINE_MAX,
     TOUCH_REACTION_TEMPLATES,
     TOUCH_TOLERANT_MOOD,
 )
@@ -76,6 +79,8 @@ from .hakoniwa_prompts import (
     event_system_prompt,
     event_user_prompt,
     greeting_prompts,
+    invite_event_prompts,
+    invite_plan_prompts,
     memo_look_prompts,
     player_impression_prompts,
     random_residents_prompts,
@@ -89,7 +94,7 @@ from .hakoniwa_prompts import (
 from .hakoniwa_random import name_key
 from .hakoniwa_scene import SceneAction
 from .hakoniwa_text import SIMPLIFIED_ONLY_CHARS, normalize_output
-from .llm_json import generate_validated
+from .llm_json import extract_json_object, generate_validated
 from .llm_service import llm_service
 
 logger = logging.getLogger(__name__)
@@ -137,6 +142,8 @@ class EventOutput(BaseModel):
     location: Any = None
     mood_delta: dict[str, Any] = Field(default_factory=dict)
     affinity_delta: Any = 0
+    # 性的な行為をした組(名前の組)。形が崩れていても修復は起こさず、Python で照合して捨てる
+    intimate_pairs: Any = None
     # 出来事を見せる間の BGM のキー。候補に無ければ None(ふだんの曲のまま)にし、修復を起こさない
     bgm: str | None = None
 
@@ -148,7 +155,12 @@ class EventOutput(BaseModel):
     @field_validator("lines")
     @classmethod
     def _speakers_in_cast(cls, lines: list[_Line], info: ValidationInfo) -> list[_Line]:
-        names = {_norm_name(name) for name in (info.context or {}).get("names") or []}
+        # speakers があれば住民以外(誘いを受けたプレイヤー)の話し手も許す
+        context = info.context or {}
+        names = {
+            _norm_name(name)
+            for name in context.get("speakers") or context.get("names") or []
+        }
         for line in lines:
             if names and _norm_name(line.speaker) not in names:
                 raise ValueError(
@@ -184,11 +196,16 @@ def _event_from_output(
     language: str,
     *,
     mood_range: int = 20,
+    player_name: str | None = None,
 ) -> dict[str, Any]:
+    """player_name があれば、その名前の台詞は話し手 "player"(プレイヤー)にする。"""
     id_by_name = {
         _norm_name(resident_name(resident, language)): resident["id"]
         for resident in group
     }
+    speaker_ids = dict(id_by_name)
+    if player_name:
+        speaker_ids.setdefault(_norm_name(player_name), HAKONIWA_PLAYER_PARTNER)
     mood_delta = {
         id_by_name[_norm_name(name)]: _int_delta(value, -mood_range, mood_range)
         for name, value in output.mood_delta.items()
@@ -203,7 +220,7 @@ def _event_from_output(
         ],
         "lines": [
             {
-                "speaker": id_by_name[_norm_name(line.speaker)],
+                "speaker": speaker_ids[_norm_name(line.speaker)],
                 "text": normalize_output(line.text.strip(), language)[
                     :HAKONIWA_EVENT_LINE_TEXT_MAX
                 ],
@@ -217,7 +234,20 @@ def _event_from_output(
         else 0,
         "source": "llm",
         **({"bgm": output.bgm} if output.bgm else {}),
+        **_intimate_pairs(output.intimate_pairs, id_by_name),
     }
+
+
+def _intimate_pairs(raw: Any, id_by_name: dict[str, str]) -> dict[str, Any]:
+    """LLM の intimate_pairs を参加者の住民 id の組にする。照合できない組は捨てる。"""
+    pairs: list[list[str]] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, list | tuple) or len(item) != 2:
+            continue
+        ids = [id_by_name.get(_norm_name(str(name))) for name in item]
+        if ids[0] and ids[1] and ids[0] != ids[1] and sorted(ids) not in pairs:
+            pairs.append(sorted(ids))
+    return {"intimate_pairs": pairs} if pairs else {}
 
 
 # --- 定型の出来事 ---
@@ -1504,3 +1534,113 @@ async def generate_random_resident_profiles(
         )
         return None
     return [clean_profile(item.model_dump(), language) for item in output.residents]
+
+
+# --- 住民からの誘い ---
+
+
+async def plan_player_invite(
+    state: dict[str, Any],
+    resident: dict[str, Any],
+    history: list[dict[str, Any]],
+    message: str,
+    language: str,
+    kinds: list[str],
+    *,
+    novelai_model: str | None,
+    nsfw: bool,
+) -> dict[str, Any] | None:
+    """好感度が高い住民が、会話の返事に添えてプレイヤーを誘うか。
+
+    誘うなら {kind, line, location}。誘わない・失敗したら None(会話は止めない)。
+    kinds は出してよい誘いの種類(hakoniwa_invite.invite_options)。
+    """
+    system_prompt, user_prompt = invite_plan_prompts(
+        state, resident, history, message, language, kinds, nsfw=nsfw
+    )
+    try:
+        raw = await _generate_text(
+            system_prompt, user_prompt, novelai_model=novelai_model, max_tokens=300
+        )
+        data = json.loads(extract_json_object(raw))
+    except Exception as error:
+        logger.warning(
+            "Hakoniwa invite planning failed: %s: %s", type(error).__name__, error
+        )
+        return None
+    return clean_invite(data, kinds, language)
+
+
+def clean_invite(data: Any, kinds: list[str], language: str) -> dict[str, Any] | None:
+    """LLM の誘いを整える。種類が出せないもの・台詞が空なら None。"""
+    invite = data.get("invite") if isinstance(data, dict) else None
+    if not isinstance(invite, dict) or invite.get("kind") not in kinds:
+        return None
+    line = normalize_output(
+        str(invite.get("line") or "").strip().strip("「」\"'“”"), language
+    )
+    line = " ".join(line.split())[:HAKONIWA_INVITE_LINE_MAX]
+    if not line:
+        return None
+    location = invite.get("location")
+    return {
+        "kind": str(invite["kind"]),
+        "line": line,
+        "location": location if location in HAKONIWA_LOCATION_MAP else None,
+    }
+
+
+async def generate_invite_event(
+    state: dict[str, Any],
+    resident: dict[str, Any],
+    invite: dict[str, Any],
+    player_gender: str,
+    language: str,
+    *,
+    novelai_model: str | None,
+    nsfw: bool,
+) -> dict[str, Any]:
+    """住民の誘いを受けて、住民とプレイヤーが一緒に過ごす出来事を1件作る。
+
+    定型には落とさない。検証に落ちたらもう一度だけ生成し、それも落ちたら
+    event_generation_failed を投げる。
+    """
+    name = resident_name(resident, language)
+    player = play.player_name(state) or ("あなた" if language == "ja" else "You")
+    system_prompt, user_prompt = invite_event_prompts(
+        state, resident, invite, player_gender, language, nsfw=nsfw
+    )
+
+    async def generate(system: str, user: str) -> str:
+        return await _generate_text(system, user, novelai_model=novelai_model)
+
+    area_id = resident.get("current_area")
+    for attempt in range(2):
+        prompt = (
+            user_prompt if attempt == 0 else user_prompt + DIRECTED_EVENT_RETRY_NOTE
+        )
+        try:
+            output = await generate_validated(
+                EventOutput,
+                generate=generate,
+                system_prompt=system_prompt,
+                user_prompt=prompt,
+                context={"names": [name], "speakers": [name, player]},
+            )
+        except Exception as error:
+            logger.warning(
+                "Hakoniwa invite event generation failed: %s: %s",
+                type(error).__name__,
+                error,
+            )
+            continue
+        event = _event_from_output(output, (resident,), language, player_name=player)
+        # 誘いの出来事の性的な行為はプレイヤーとの間のこと(住民どうしの組は無い)
+        event.pop("intimate_pairs", None)
+        return settle_event_location(
+            event, area_id, invite.get("location") or output.location
+        )
+    raise HakoniwaError(
+        "event_generation_failed",
+        "出来事を生成できませんでした。もう一度お試しください",
+    )

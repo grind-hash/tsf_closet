@@ -31,6 +31,8 @@ from ..schemas.hakoniwa import (
     HakoniwaGreetingResponse,
     HakoniwaImageResponse,
     HakoniwaInterventionRequest,
+    HakoniwaInviteAcceptRequest,
+    HakoniwaInviteResponse,
     HakoniwaLanguageRequest,
     HakoniwaLookRequest,
     HakoniwaLookResponse,
@@ -69,6 +71,7 @@ _NOT_FOUND_CODES = {
     "character_preset_not_found",
     "area_not_found",
     "furniture_not_found",
+    "invite_not_found",
 }
 _UPSTREAM_CODES = {
     "image_generation_failed",
@@ -648,6 +651,54 @@ async def chat_with_resident(
         )
     )
     return HakoniwaChatResponse(**result)
+
+
+@router.post(
+    "/worlds/{world_id}/residents/{resident_id}/invites/{invite_id}/accept",
+    response_model=HakoniwaInviteResponse,
+    summary="住民の誘いを受ける",
+    description=(
+        "会話の返事に添えられた誘い(デート・エッチ)を受け、住民とプレイヤーが一緒に"
+        "過ごす出来事を1件起こして年代記に積む。性別は誘いのカードで選んだもの"
+    ),
+    responses=_ERROR_RESPONSES,
+)
+async def accept_invite(
+    world_id: str,
+    resident_id: str,
+    invite_id: str,
+    request: HakoniwaInviteAcceptRequest,
+) -> HakoniwaInviteResponse:
+    result = await _call(
+        hakoniwa_service.accept_invite(
+            world_id,
+            resident_id,
+            invite_id,
+            request.player_gender,
+            request.language,
+        )
+    )
+    return HakoniwaInviteResponse(**result)
+
+
+@router.post(
+    "/worlds/{world_id}/residents/{resident_id}/invites/{invite_id}/decline",
+    response_model=HakoniwaInviteResponse,
+    summary="住民の誘いを断る",
+    responses=_ERROR_RESPONSES,
+)
+async def decline_invite(
+    world_id: str,
+    resident_id: str,
+    invite_id: str,
+    request: HakoniwaLanguageRequest,
+) -> HakoniwaInviteResponse:
+    result = await _call(
+        hakoniwa_service.decline_invite(
+            world_id, resident_id, invite_id, request.language
+        )
+    )
+    return HakoniwaInviteResponse(**result)
 
 
 @router.post(

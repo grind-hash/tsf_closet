@@ -10,12 +10,14 @@ export const EVENT_TEXT_MAX = 500;
  * (前の日の出来事は、住民の姿や居場所が変わっているため続けられない)
  */
 export function canContinueEvent(
-  event: Pick<HakoniwaEvent, "day" | "participants">,
+  event: Pick<HakoniwaEvent, "day" | "participants" | "with_player">,
   day: number,
   residents: HakoniwaResident[],
 ): boolean {
+  // 誘いを受けてプレイヤーが加わった場面は続けられない(続きは住民だけで作るため)
   return (
     event.day === day &&
+    !event.with_player &&
     event.participants.some((id) => residents.some((item) => item.id === id))
   );
 }

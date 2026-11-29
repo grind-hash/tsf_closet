@@ -24,6 +24,7 @@ from ..consts.hakoniwa import (
     HAKONIWA_LOCATION_MAP,
     HAKONIWA_LOCATIONS,
     HAKONIWA_PERSONALITY_PROMPT_MAX,
+    HAKONIWA_PLAYER_PARTNER,
     HAKONIWA_REALITY_PROMPT_MAX,
     HAKONIWA_RECENT_EVENTS_CONTEXT,
     HAKONIWA_RECENT_NARRATION_SNIPPET,
@@ -299,6 +300,15 @@ def _gender_label(gender: str) -> str:
     return "man" if gender == "male" else "woman"
 
 
+def _resident_gender_text(resident: dict[str, Any]) -> str:
+    """住民の性別の書き方。呼び名(「オトコのコ」など)があれば、その世界での呼び方として添える。"""
+    base = _gender_label(resident_gender(resident))
+    label = str(resident.get("gender_label") or "").strip()
+    if not label:
+        return base
+    return f'{base}; called "{label}" as a gender in this world'
+
+
 def memo_section(state: dict[str, Any]) -> str:
     """プレイヤーの「世界のメモ」。世界の現実(常識の書き換え)として、掟より優先して載せる。
 
@@ -565,7 +575,28 @@ def speech_sample_text(text: dict[str, Any]) -> str:
     return f" Speech style sample (match this tone; do not reuse the line): {sample}."
 
 
-def residents_text(state: dict[str, Any], language: str) -> str:
+def intimacy_note(
+    state: dict[str, Any], resident: dict[str, Any], language: str, *, nsfw: bool
+) -> str:
+    """エッチの記録(NSFW のときだけ)。編集で書き換えた回数も、この世界の事実として渡す。"""
+    records = resident.get("intimacy") or {}
+    if not nsfw or not records:
+        return ""
+    names = {item["id"]: resident_name(item, language) for item in state["residents"]}
+    parts = []
+    for partner, record in sorted(
+        records.items(), key=lambda item: -int(item[1].get("count") or 0)
+    ):
+        count = int(record.get("count") or 0)
+        who = "the player" if partner == HAKONIWA_PLAYER_PARTNER else names.get(partner)
+        if count > 0 and who:
+            parts.append(f"with {who} {count} time{'s' if count != 1 else ''}")
+    if not parts:
+        return ""
+    return f" Sexual history (a fact of this world): {', '.join(parts)}."
+
+
+def residents_text(state: dict[str, Any], language: str, *, nsfw: bool = False) -> str:
     names = {item["id"]: resident_name(item, language) for item in state["residents"]}
     lines = []
     for resident in state["residents"]:
@@ -579,7 +610,7 @@ def residents_text(state: dict[str, Any], language: str) -> str:
             f" First-person pronoun: {text['pronoun']}." if text["pronoun"] else ""
         )
         lines.append(
-            f"- {text['name']} ({_gender_label(resident_gender(resident))}, "
+            f"- {text['name']} ({_resident_gender_text(resident)}, "
             f"{text['age']}, {text['job']}): {personality}{pronoun}"
             f"{speech_sample_text(text)} "
             f"Mood {resident['mood']}/100. {affinities}."
@@ -587,6 +618,7 @@ def residents_text(state: dict[str, Any], language: str) -> str:
             f"{_swap_note(state, resident, language)}"
             f"{appearance_note(state, resident)}"
             f"{reality_note(resident, language)}"
+            f"{intimacy_note(state, resident, language, nsfw=nsfw)}"
             f"{story_text.story_notes(state, resident, language)}"
         )
     return "\n".join(lines)
@@ -966,9 +998,16 @@ def directed_body_color_text(
 
 
 def _event_schema(
-    group: tuple[dict[str, Any], ...], language: str, *, location_first: bool = False
+    group: tuple[dict[str, Any], ...],
+    language: str,
+    *,
+    location_first: bool = False,
+    nsfw: bool = False,
 ) -> str:
-    """出来事の JSON の形。location_first は場所を先に決めさせる(指示した出来事)。"""
+    """出来事の JSON の形。location_first は場所を先に決めさせる(指示した出来事)。
+
+    NSFW で2人以上なら、性的な行為をした組(エッチの記録に数える)も書かせる。
+    """
     names = [resident_name(resident, language) for resident in group]
     lo, hi = HAKONIWA_EVENT_LINES_RANGE[min(len(group), 3)]
     participants = ", ".join(f'"{name}"' for name in names)
@@ -978,6 +1017,11 @@ def _event_schema(
         if len(group) >= 2
         else ""
     )
+    if nsfw and len(group) >= 2:
+        affinity += (
+            ', "intimate_pairs": [["name", "name"]] (pairs of residents who have sex '
+            "or other sexual acts with each other in this event; [] if none)"
+        )
     location = '"location": "id of the place where it happens (see Place)", '
     return (
         "{" + (location if location_first else "") + '"title": "short heading", '
@@ -1049,7 +1093,7 @@ def event_system_prompt(
         f"{NO_MALE_ROMANCE_RULE}\n"
         f"{content_rule(nsfw)}\n"
         "Output only one JSON object in this format, with no preface or code fence:\n"
-        f"{_event_schema(group, language, location_first=directed)}\n"
+        f"{_event_schema(group, language, location_first=directed, nsfw=nsfw)}\n"
         f"Write the title, narration and lines in {response_language(language)}."
     )
 
@@ -1296,7 +1340,7 @@ def event_user_prompt(
         f"{story_text.dissonance_context_text(state)}"
         f"{story_text.acknowledged_player_rule(state, language)}\n\n"
         f"World rules:\n{active_rules_text(state, language)}\n\n"
-        f"Residents:\n{residents_text(state, language)}\n\n"
+        f"Residents:\n{residents_text(state, language, nsfw=nsfw)}\n\n"
         f"Recent events:\n{recent_events_text(state)}"
         f"{story_text.memories_context_text(state, group, language)}"
         f"{player_talk_text(state, group, language)}"
@@ -1335,7 +1379,7 @@ def greeting_prompts(
         f"Reply in {response_language(language)}."
     )
     user_prompt = (
-        f"{resident_profile_text(state, resident, language)}"
+        f"{resident_profile_text(state, resident, language, nsfw=nsfw)}"
         f"{look_hint(state, resident)}"
         f"{story_text.dissonance_context_text(state)}\n"
         f"World rules:\n{active_rules_text(state, language)}"
@@ -1388,7 +1432,11 @@ TOUCH_FEELING_HINTS = {
 
 
 def resident_profile_text(
-    state: dict[str, Any], resident: dict[str, Any], language: str
+    state: dict[str, Any],
+    resident: dict[str, Any],
+    language: str,
+    *,
+    nsfw: bool = False,
 ) -> str:
     """一言・タッチ・会話で使う「あなたは〜」の住民の説明(性格・気分・関係・場所・姿)。"""
     names = {item["id"]: resident_name(item, language) for item in state["residents"]}
@@ -1405,7 +1453,7 @@ def resident_profile_text(
     pronoun = f" First-person pronoun: {text['pronoun']}." if text["pronoun"] else ""
     feeling = PLAYER_FEELINGS[play.player_affinity_tier(resident)]
     return (
-        f"You are {text['name']} ({_gender_label(resident_gender(resident))}, "
+        f"You are {text['name']} ({_resident_gender_text(resident)}, "
         f"{text['age']}, {text['job']}). Personality: "
         f"{str(text['personality'])[:HAKONIWA_PERSONALITY_PROMPT_MAX]}{pronoun} "
         f"Mood {resident['mood']}/100.{top_affinity} "
@@ -1415,6 +1463,7 @@ def resident_profile_text(
         f"{address_text(state, resident, language)}"
         f"{_swap_note(state, resident, language)}{appearance_note(state, resident)}"
         f"{reality_note(resident, language)}"
+        f"{intimacy_note(state, resident, language, nsfw=nsfw)}"
         f"{story_text.story_notes(state, resident, language)}"
     )
 
@@ -1491,13 +1540,20 @@ def touch_prompts(
         f"Reply in {response_language(language)}."
     )
     user_prompt = (
-        f"{resident_profile_text(state, resident, language)}\n"
+        f"{resident_profile_text(state, resident, language, nsfw=nsfw)}\n"
         f"Just now, you {TOUCH_PART_PROMPTS[part]}. {' '.join(hints)}"
         f"{story_text.dissonance_context_text(state)}\n"
         f"World rules:\n{active_rules_text(state, language)}"
         f"{memo_section(state)}"
     )
     return system_prompt, user_prompt
+
+
+# 会話の履歴にある、会話の外での住民の発言(一言・タッチの反応)の書き添え
+_CHAT_ASIDE_NOTES = {
+    "greeting": "a passing remark when greeted",
+    "touch": "your reaction to being touched",
+}
 
 
 def _chat_history_text(history: list[dict[str, Any]], name: str, count: int) -> str:
@@ -1507,7 +1563,8 @@ def _chat_history_text(history: list[dict[str, Any]], name: str, count: int) -> 
         if role == "player":
             speaker = "Player"
         elif role == "resident":
-            speaker = name
+            note = _CHAT_ASIDE_NOTES.get(str(entry.get("kind") or ""))
+            speaker = f"{name} ({note})" if note else name
         else:
             speaker = "(system)"
         lines.append(f"{speaker}: {str(entry.get('text') or '')[:300]}")
@@ -1622,7 +1679,11 @@ def chat_reply_prompts(
         "life in this world, or a question back. Output only the spoken words: no "
         "narration, headings, quotation marks, lists or meta explanations. Reflect "
         "the active rules, your current look, mood, relationships and feelings toward "
-        "the player, and continue the flow of the recent conversation. Do not pretend "
+        "the player, and continue the flow of the recent conversation. Stay consistent "
+        "with what you yourself said earlier, including passing remarks and reactions "
+        "shown in the conversation: if you said something about your clothes, body or "
+        "feelings, keep to it instead of denying it (this takes precedence over the "
+        "guidance about your look). Do not pretend "
         "to know things you do not know; keep the everyday feel of a resident. Your "
         "look and clothes change only when the system carries out a change (shown as "
         "a system line in the conversation); if the player's message describes "
@@ -1635,7 +1696,7 @@ def chat_reply_prompts(
         f"Reply in {response_language(language)}."
     )
     user_prompt = (
-        f"{resident_profile_text(state, resident, language)}"
+        f"{resident_profile_text(state, resident, language, nsfw=nsfw)}"
         f"{look_hint(state, resident)}"
         f"{story_text.dissonance_context_text(state)}\n"
         f"World rules:\n{active_rules_text(state, language)}"
@@ -1918,7 +1979,7 @@ def transform_reaction_prompts(
         f"Write the title, narration and lines in {response_language(language)}."
     )
     involved_text = "; ".join(
-        f"{resident_name(resident, language)} ({_gender_label(resident_gender(resident))}, "
+        f"{resident_name(resident, language)} ({_resident_gender_text(resident)}, "
         f"{str(resident_text(resident, language)['personality'])[:HAKONIWA_PERSONALITY_PROMPT_MAX]}"
         f"; First-person pronoun: {resident_text(resident, language)['pronoun']}"
         f".{address_text(state, resident, language, involved)}"
@@ -1989,7 +2050,7 @@ def confrontation_prompts(
         f"{NO_MALE_ROMANCE_RULE}\n"
         f"{content_rule(nsfw)}\n"
         "Output only one JSON object in this format, with no preface or code fence:\n"
-        f"{_event_schema(pair, language)}\n"
+        f"{_event_schema(pair, language, nsfw=nsfw)}\n"
         f"Write the title, narration and lines in {response_language(language)}."
     )
     user_prompt = (
@@ -1997,12 +2058,26 @@ def confrontation_prompts(
         f"Main characters: {a_name} and {b_name}.\n"
         f"{place_text(state, pair[0].get('current_area'))}\n\n"
         f"World rules:\n{active_rules_text(state, language)}\n\n"
-        f"Residents:\n{residents_text(state, language)}\n\n"
+        f"Residents:\n{residents_text(state, language, nsfw=nsfw)}\n\n"
         f"Recent events:\n{recent_events_text(state)}"
         f"{story_text.memories_context_text(state, pair, language)}"
         f"{memo_section(state)}"
     )
     return system_prompt, user_prompt
+
+
+# NSFW の場面の絵で、指示した行為を描かせるためのタグの指示。行為を抱擁などに和らげると、
+# 2人が並んで立つだけの絵になる(2026-11-29、ユーザーの報告と V5 Full での比較)
+SCENE_EXPLICIT_TAGS_RULE = (
+    "This is an adult scene and explicit tags are allowed. When the event is "
+    "sexual, tags must show the sexual act happening at that moment and the body "
+    "position with explicit Danbooru-style tags (for example sex, vaginal, penis, "
+    "handjob, grabbing another's breast, fellatio, paizuri, cowgirl position, sex "
+    "from behind, standing sex, lying on back), following the ordered scene "
+    "exactly; do not soften it into a hug or a kiss. When they have sex with "
+    "clothes on, add clothed sex. Do not use pov unless the scene is seen through "
+    "a participant's eyes.\n"
+)
 
 
 def scene_tags_prompts(
@@ -2015,24 +2090,34 @@ def scene_tags_prompts(
         for resident_id in event.get("participants") or []
     ]
     options = [attire for attire in HAKONIWA_SCENE_ATTIRES if nsfw or attire != "nude"]
+    # 性行為だけでは脱がせない(指示や地の文に脱ぐとなければ着衣のまま描く)
     undressed = (
-        "bathing or showering: nude or towel; undressing or sex: nude or underwear"
+        "bathing or showering: nude or towel; undressing: nude or underwear; sex "
+        "alone does not undress anyone, so keep as_is unless the event says they "
+        "undress"
         if nsfw
         else "bathing or showering: towel; undressing: underwear"
     )
     attire_shape = ", ".join(f'"{name}": "one of the attire ids"' for name in cast)
-    # 2人以上なら「誰が誰に」を動作のタグに付ける(NovelAI の source#/target#/mutual#)
+    # 2人以上なら「誰が誰に」を動作のタグに付ける(NovelAI の source#/target#/mutual#)。
+    # NSFW では行為のタグも選べるようにし、場面のタグにも入れてよい(行為が描かれないため)
+    action_examples = (
+        "hug, kiss, sex, handjob, grabbing another's breast or dressing another"
+        if nsfw
+        else "hug, kiss, dressing another or hand on another's shoulder"
+    )
     action_rule = (
         "action: the main thing one character does to another at that moment, if "
-        'any, as {"tag": one English Danbooru-style action tag such as hug, kiss, '
-        'dressing another or hand on another\'s shoulder, "by": the name of the one '
+        'any, as {"tag": one English Danbooru-style action tag such as '
+        f'{action_examples}, "by": the name of the one '
         'doing it, "to": the name of the one it is done to, "mutual": true only when '
         "both do it to each other}. Follow the ordered scene and the narration for "
         "who does it and who receives it, and never swap them. Use null when nobody "
-        "acts on another. Do not repeat this tag in tags.\n"
+        f"acts on another.{'' if nsfw else ' Do not repeat this tag in tags.'}\n"
         if len(cast) >= 2
         else ""
     )
+    explicit_rule = SCENE_EXPLICIT_TAGS_RULE if nsfw else ""
     action_shape = (
         ', "action": {"tag": "...", "by": "...", "to": "...", "mutual": false} | null'
     )
@@ -2053,6 +2138,7 @@ def scene_tags_prompts(
         "Danbooru-style clothing tags for what they wear, at most 8. Leave everyone "
         "else out; use {} when nobody needs it.\n"
         f"{action_rule}"
+        f"{explicit_rule}"
         "Output only one JSON object in this format, with no preface or code fence:\n"
         f'{{"tags": "tag, tag, ...", "attire": {{{attire_shape}}}, '
         f'"outfits": {{"name": "clothing tags"}}'
@@ -2198,3 +2284,157 @@ def random_residents_prompts(
         '"appearance_tags": "1girl, solo, ..."}]}'
     )
     return system_prompt, f"Design {count} residents."
+
+
+# --- 住民からの誘い ---
+
+INVITE_KIND_TEXT = {
+    "date": "date (going out or spending a special time together, such as a cafe, "
+    "shopping, a walk in the park or by the sea)",
+    "intimate": "intimate (having sex together; both are consenting adults and the "
+    "resident wants it)",
+}
+
+
+def _player_label(state: dict[str, Any], language: str) -> str:
+    """出来事・誘いの中でのプレイヤーの呼び名(名前が無ければ「あなた」)。"""
+    return play.player_name(state) or ("あなた" if language == "ja" else "You")
+
+
+def invite_plan_prompts(
+    state: dict[str, Any],
+    resident: dict[str, Any],
+    history: list[dict[str, Any]],
+    message: str,
+    language: str,
+    kinds: list[str],
+    *,
+    nsfw: bool,
+) -> tuple[str, str]:
+    """好感度が高い住民が、会話の返事のあとでプレイヤーを誘うかと、誘いの台詞を決める。"""
+    name = resident_name(resident, language)
+    options = "; ".join(INVITE_KIND_TEXT[kind] for kind in kinds)
+    places = "; ".join(
+        f"{location['id']}: {location['scene']}" for location in HAKONIWA_LOCATIONS
+    )
+    system_prompt = (
+        f"{world_brief(state)}\n"
+        f"You decide whether {name}, a resident of the miniature world who is very "
+        f"fond of {story_text.player_presence_text(state)}, invites the player to "
+        "spend time together right after replying to the player's latest message. "
+        f"{name} is close to the player, so lean toward inviting. Do not invite only "
+        "when the moment is clearly wrong (for example the player is sad, angry or "
+        "busy, is saying goodbye, or the talk is serious).\n"
+        f"kind: one of these, the one that fits the mood and {name}'s personality "
+        f"and feelings: {options}.\n"
+        f"line: what {name} says to invite the player, in character and addressed "
+        "to the player directly, 1-2 sentences, at most 60 Japanese characters or 30 "
+        "English words. Output only the spoken words, no quotation marks.\n"
+        f"location: where it would happen, one of these ids, or null: {places}.\n"
+        f"{gender_address_rules(language)}\n"
+        f"{story_text.player_address_rule(state, language, direct=True)}\n"
+        f"{content_rule(nsfw)}\n"
+        "Output only one JSON object, with no preface or code fence: "
+        '{"invite": null} or {"invite": {"kind": "...", "line": "...", '
+        '"location": "id" | null}}.\n'
+        f"Write the line in {response_language(language)}."
+    )
+    user_prompt = (
+        f"{resident_profile_text(state, resident, language, nsfw=nsfw)}"
+        f"{look_hint(state, resident)}\n"
+        f"World rules:\n{active_rules_text(state, language)}"
+        f"{memo_section(state)}\n\n"
+        "Recent conversation:\n"
+        f"{_chat_history_text(history, name, 6)}\n\n"
+        f"The player's latest message: {message}"
+    )
+    return system_prompt, user_prompt
+
+
+def invite_event_prompts(
+    state: dict[str, Any],
+    resident: dict[str, Any],
+    invite: dict[str, Any],
+    player_gender: str,
+    language: str,
+    *,
+    nsfw: bool,
+) -> tuple[str, str]:
+    """住民の誘いを受けて、住民とプレイヤーが一緒に過ごす出来事を1件作る。
+
+    プレイヤーも場面にいて話す(台詞の話し手はプレイヤーの名前)。性別は誘いを受けるときに
+    プレイヤーが選んだもの。
+    """
+    name = resident_name(resident, language)
+    player = _player_label(state, language)
+    body = "a woman" if player_gender == "female" else "a man"
+    if invite.get("kind") == "intimate":
+        # 指示した出来事と同じ強さで書く(弱いと、覆いかぶさる手前で止まる。glm-4-6 で確認)
+        focus = (
+            f"They have sex. Both are consenting adults and {name} wanted it. The "
+            "scene opens in the middle of the act: the narration describes them "
+            "already doing it, explicitly (bodies, how they are joined, sensations), "
+            f"true to {name}'s current body and to the player's body as {body}, and "
+            "every line is spoken while doing it (voices, sensations, words of "
+            "affection). A scene that ends just before the act, skips to afterwards, "
+            "fades out, or stops at kissing, touching or undressing does not "
+            "satisfy this."
+        )
+    else:
+        focus = (
+            "It is a date. Show them enjoying it together, with warm or romantic "
+            "moments and small discoveries that fit their relationship and the place."
+        )
+    lo, hi = HAKONIWA_EVENT_LINES_RANGE[2]
+    location = invite.get("location")
+    place = (
+        place_text(state, str(location))
+        + location_choice_text(str(location), fixed=True)
+        if location in HAKONIWA_LOCATION_MAP
+        else directed_place_text(
+            resident.get("current_area")
+            if resident.get("current_area") in HAKONIWA_AREA_MAP
+            else DEFAULT_AREA_ID
+        )
+    )
+    system_prompt = (
+        f"{world_brief(state)}\n"
+        "You are the narrator of this miniature world.\n"
+        f"Create exactly one event in which {name} and the player spend time "
+        f"together, because {name} invited the player and the player accepted. The "
+        f'player is in the scene in person as {body}: call them "{player}" in the '
+        f'narration and let them speak too, with "{player}" as the speaker. Every '
+        f'speaker must be "{name}" or "{player}"; {name} speaks at least half of the '
+        "lines. Keep the player's lines short and natural, and do not decide deep "
+        "feelings or big choices for the player.\n"
+        f"{focus}\n"
+        f"{DIRECTED_DIALOGUE_CRAFT_GUIDANCE}\n"
+        "Narration must not contain dialogue in quotation marks. Speakers and "
+        "participants must be written exactly as the names given.\n"
+        f"{gender_address_rules(language)}\n"
+        f"{story_text.player_address_rule(state, language, direct=True)}\n"
+        f"{content_rule(nsfw)}\n"
+        "Output only one JSON object in this format, with no preface or code fence:\n"
+        '{"location": "id of the place where it happens (see Place)", '
+        '"title": "short heading", '
+        '"narration": "narration without any dialogue, 2-3 sentences", '
+        f'"lines": [{{"speaker": "{name} or {player}", "text": "one line of dialogue"}}], '
+        f'"participants": ["{name}"], '
+        f'"mood_delta": {{"{name}": mood change (integer -20..20)}}, {_bgm_field()}}}\n'
+        f"Write {lo}-{hi} lines.\n{bgm_guide()}\n"
+        f"Write the title, narration and lines in {response_language(language)}."
+    )
+    user_prompt = (
+        f"Today is day {state['day']} at Stardust House.\n"
+        f"Main character: {name}, with the player ({player}, {body} in this scene).\n"
+        f'{name} invited the player: "{invite.get("line", "")}" '
+        f"({INVITE_KIND_TEXT.get(str(invite.get('kind')), '')}).\n"
+        f"{place}\n\n"
+        f"World rules:\n{active_rules_text(state, language)}\n\n"
+        f"{resident_profile_text(state, resident, language, nsfw=nsfw)}"
+        f"{look_hint(state, resident)}"
+        f"{story_text.memories_context_text(state, [resident], language)}"
+        f"{player_talk_text(state, (resident,), language)}"
+        f"{memo_section(state)}"
+    )
+    return system_prompt, user_prompt

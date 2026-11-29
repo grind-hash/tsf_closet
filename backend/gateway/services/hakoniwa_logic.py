@@ -55,7 +55,9 @@ from ..consts.hakoniwa import (
     HAKONIWA_EVENTS_PER_DAY,
     HAKONIWA_FURNITURE_MAP,
     HAKONIWA_FURNITURE_SLOTS,
+    HAKONIWA_GENDER_LABEL_MAX,
     HAKONIWA_IMAGE_MODEL_DEFAULT,
+    HAKONIWA_INTIMACY_COUNT_MAX,
     HAKONIWA_LOCATION_MAP,
     HAKONIWA_MAX_ACTIVE_RULES,
     HAKONIWA_MAX_RESIDENTS,
@@ -63,6 +65,7 @@ from ..consts.hakoniwa import (
     HAKONIWA_MOOD_MAX,
     HAKONIWA_MOOD_MIN,
     HAKONIWA_PERSONALITY_MAX,
+    HAKONIWA_PLAYER_PARTNER,
     HAKONIWA_PRESET_CHARACTER_REVISIONS,
     HAKONIWA_PRESET_MAP,
     HAKONIWA_PRESET_REVISIONS,
@@ -98,6 +101,10 @@ EVENT_EXTRA_KEYS = (
     "arc_climax",
     # 出来事を見せる間の BGM のキー(LLM が選んだときだけ)
     "bgm",
+    # 性的な行為をした組 [[住民 id | "player", ...]](エッチの記録に数えたもの)
+    "intimate_pairs",
+    # 住民の誘いを受けて、プレイヤーが加わった出来事 {gender, invite_kind}
+    "with_player",
 )
 
 
@@ -979,6 +986,8 @@ def _base_resident(**fields: Any) -> dict[str, Any]:
         "character_preset_id": None,
         "name": "",
         "gender": "female",
+        # 性別の呼び名(「オトコのコ」など)。表示とプロンプトにだけ使い、体の性別は gender のまま
+        "gender_label": "",
         "age": "",
         "job": "",
         "personality": "",
@@ -999,6 +1008,10 @@ def _base_resident(**fields: Any) -> dict[str, Any]:
         "affinities": {},
         # プレイヤーへの好感度(-50..50)。会話の中身で動き、一言・タッチ・会話の口調に効く
         "player_affinity": 0,
+        # エッチの記録 {相手の住民 id | "player": {count, first_day}}。住民どうしは両方に付ける
+        "intimacy": {},
+        # プレイヤーを誘った日(1人につき1日1回まで。hakoniwa_invite)
+        "last_invite_day": None,
         "transformation": None,
         "transformation_history": [],
         # 住民の改変: その住民についての世界の常識 [{id, text, day}]。本人も周りも昔からそうだと受け止める
@@ -1165,6 +1178,7 @@ def custom_resident(
     job: str = "",
     pronoun: str = "",
     address_style: str = "",
+    gender_label: str = "",
 ) -> dict[str, Any]:
     """プレイヤーが書いた住民(おまかせの住民を含む)のエントリ。
 
@@ -1179,6 +1193,12 @@ def custom_resident(
             name, HAKONIWA_RESIDENT_NAME_MAX, required=True, code="invalid_name"
         ),
         gender=gender,
+        gender_label=_clean_text(
+            gender_label,
+            HAKONIWA_GENDER_LABEL_MAX,
+            required=False,
+            code="invalid_gender_label",
+        ),
         personality=_clean_text(
             personality,
             HAKONIWA_PERSONALITY_MAX,
@@ -1326,6 +1346,10 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
             HAKONIWA_AFFINITY_MIN,
             HAKONIWA_AFFINITY_MAX,
         )
+        entry["gender_label"] = " ".join(
+            str(resident.get("gender_label") or "").split()
+        )[:HAKONIWA_GENDER_LABEL_MAX]
+        entry["intimacy"] = _normalize_intimacy(resident.get("intimacy"))
         entry["transformation_history"] = list(
             resident.get("transformation_history") or []
         )
@@ -1348,6 +1372,12 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
         entry = upgrade_preset_resident(entry)
         normalized["residents"].append(entry)
     ids = {resident["id"] for resident in normalized["residents"]}
+    for resident in normalized["residents"]:
+        resident["intimacy"] = {
+            key: value
+            for key, value in resident["intimacy"].items()
+            if key == HAKONIWA_PLAYER_PARTNER or (key in ids and key != resident["id"])
+        }
     if normalized["swap_pair"] and not set(normalized["swap_pair"]) <= ids:
         normalized["swap_pair"] = None
     story.normalize_story(state, normalized)
@@ -1537,6 +1567,7 @@ def update_resident(
         "name",
         "personality",
         "gender",
+        "gender_label",
         "appearance_text",
         "base_tags",
         "dress_text",
@@ -1561,10 +1592,25 @@ def validate_resident_fields(
     appearance_text: Any,
     dress_text: Any,
     address_style: Any = "",
+    gender_label: Any = None,
 ) -> dict[str, str]:
+    """住民の文の項目を整える。gender_label は None なら返さない(編集では今のまま)。"""
     if gender not in GENDERS:
         raise HakoniwaError("invalid_gender", "性別の指定が正しくありません")
+    label = (
+        {
+            "gender_label": _clean_text(
+                gender_label,
+                HAKONIWA_GENDER_LABEL_MAX,
+                required=False,
+                code="invalid_gender_label",
+            )
+        }
+        if gender_label is not None
+        else {}
+    )
     return {
+        **label,
         "address_style": clean_address_style(address_style),
         "name": _clean_text(
             name, HAKONIWA_RESIDENT_NAME_MAX, required=True, code="invalid_name"
@@ -1591,6 +1637,116 @@ def validate_resident_fields(
     }
 
 
+def _normalize_intimacy(raw: Any) -> dict[str, dict[str, Any]]:
+    """エッチの記録を {相手: {count, first_day}} に整える(回数が0以下の相手は落とす)。"""
+    result: dict[str, dict[str, Any]] = {}
+    for key, value in raw.items() if isinstance(raw, dict) else []:
+        if not isinstance(value, dict):
+            continue
+        count = _clamp(_int_or_zero(value.get("count")), 0, HAKONIWA_INTIMACY_COUNT_MAX)
+        if count <= 0:
+            continue
+        first_day = value.get("first_day")
+        result[str(key)] = {
+            "count": count,
+            "first_day": int(first_day) if isinstance(first_day, int) else None,
+        }
+    return result
+
+
+def intimacy_count(resident: dict[str, Any], partner: str) -> int:
+    """住民と相手(住民 id か "player")のエッチの回数。"""
+    entry = (resident.get("intimacy") or {}).get(partner) or {}
+    return int(entry.get("count") or 0)
+
+
+def _set_intimacy(resident: dict[str, Any], partner: str, count: int, day: int) -> None:
+    """回数を書き換える。0なら記録を消し、初めて1回以上にしたらその日を初めての日にする。"""
+    records = resident.setdefault("intimacy", {})
+    if count <= 0:
+        records.pop(partner, None)
+        return
+    first_day = (records.get(partner) or {}).get("first_day")
+    records[partner] = {
+        "count": count,
+        "first_day": first_day if isinstance(first_day, int) else day,
+    }
+
+
+def set_resident_relations(
+    state: dict[str, Any],
+    resident_id: str,
+    *,
+    player_affinity: Any = None,
+    affinities: Any = None,
+    intimacy: Any = None,
+) -> dict[str, Any]:
+    """編集画面から、プレイヤーへの好感度・住民どうしの好感度・エッチの記録を書き換える。
+
+    None の項目は今のまま。住民どうしの値は相手側にも同じ値を付ける。範囲外は丸め、
+    知らない相手は無視する。intimacy は {相手の住民 id | "player": 回数}。
+    """
+    new_state = deepcopy(state)
+    target = find_resident(new_state, resident_id)
+    others = {
+        item["id"]: item for item in new_state["residents"] if item["id"] != resident_id
+    }
+    if player_affinity is not None:
+        target["player_affinity"] = _clamp(
+            _int_or_zero(player_affinity), HAKONIWA_AFFINITY_MIN, HAKONIWA_AFFINITY_MAX
+        )
+    for other_id, value in affinities.items() if isinstance(affinities, dict) else []:
+        other = others.get(str(other_id))
+        if other is None:
+            continue
+        clamped = _clamp(
+            _int_or_zero(value), HAKONIWA_AFFINITY_MIN, HAKONIWA_AFFINITY_MAX
+        )
+        target["affinities"][other["id"]] = clamped
+        other["affinities"][resident_id] = clamped
+    day = int(new_state.get("day") or 1)
+    for partner, value in intimacy.items() if isinstance(intimacy, dict) else []:
+        key = str(partner)
+        if key != HAKONIWA_PLAYER_PARTNER and key not in others:
+            continue
+        count = _clamp(_int_or_zero(value), 0, HAKONIWA_INTIMACY_COUNT_MAX)
+        _set_intimacy(target, key, count, day)
+        if key in others:
+            _set_intimacy(others[key], resident_id, count, day)
+    return new_state
+
+
+def add_intimacy(
+    state: dict[str, Any], pairs: list[tuple[str, str]], day: int
+) -> dict[str, Any]:
+    """出来事で性的な行為をした組の回数を1ずつ足す(住民どうしは両方、プレイヤーは住民の側だけ)。"""
+    if not pairs:
+        return state
+    new_state = deepcopy(state)
+    _count_intimacy({item["id"]: item for item in new_state["residents"]}, pairs, day)
+    return new_state
+
+
+def _count_intimacy(residents: dict[str, dict[str, Any]], pairs: Any, day: int) -> None:
+    """add_intimacy の本体(residents をその場で書き換える)。"""
+    seen: set[frozenset[str]] = set()
+    for first, second in pairs:
+        key = frozenset((first, second))
+        if first == second or key in seen:
+            continue
+        seen.add(key)
+        for own, partner in ((first, second), (second, first)):
+            resident = residents.get(own)
+            if resident is None or (
+                partner != HAKONIWA_PLAYER_PARTNER and partner not in residents
+            ):
+                continue
+            count = min(
+                intimacy_count(resident, partner) + 1, HAKONIWA_INTIMACY_COUNT_MAX
+            )
+            _set_intimacy(resident, partner, count, day)
+
+
 def remove_resident(state: dict[str, Any], resident_id: str) -> dict[str, Any]:
     """住民を外す。好感度の参照を消し、入れ替わり中なら入れ替わりを解く。"""
     find_resident(state, resident_id)
@@ -1604,6 +1760,7 @@ def remove_resident(state: dict[str, Any], resident_id: str) -> dict[str, Any]:
     ]
     for item in new_state["residents"]:
         item["affinities"].pop(resident_id, None)
+        (item.get("intimacy") or {}).pop(resident_id, None)
     if new_state.get("swap_pair") and resident_id in new_state["swap_pair"]:
         # 残った相手は自分の体へ戻る
         for item in new_state["residents"]:
@@ -1850,6 +2007,19 @@ def apply_event(
                     )
     if len(participants) == 2:
         new_state["last_pair"] = list(participants)
+    # 性的な行為をした組を、エッチの記録に数える(参加者とプレイヤーの組だけ)
+    allowed = {*participants, HAKONIWA_PLAYER_PARTNER}
+    intimate = [
+        [str(a), str(b)]
+        for a, b in (
+            pair
+            for pair in event.get("intimate_pairs") or []
+            if isinstance(pair, list | tuple) and len(pair) == 2
+        )
+        if a in allowed and b in allowed and a != b
+    ]
+    _count_intimacy(by_id, intimate, int(state["day"]))
+    event = {**event, "intimate_pairs": intimate}
     for resident in new_state["residents"]:
         resident["mood"] = _clamp(
             resident["mood"] + rng.randint(-2, 2), HAKONIWA_MOOD_MIN, HAKONIWA_MOOD_MAX
@@ -2238,6 +2408,11 @@ def continuation_source(state: dict[str, Any], event_id: str) -> dict[str, Any]:
     if int(event.get("day") or 0) != int(state["day"]):
         raise HakoniwaError(
             "event_not_today", "続きを指示できるのは今日の出来事だけです"
+        )
+    if event.get("with_player"):
+        # 続きの出来事は住民だけで作るので、プレイヤーが加わった場面は続けられない
+        raise HakoniwaError(
+            "event_with_player", "誘いを受けた出来事には続きを指示できません"
         )
     return event
 

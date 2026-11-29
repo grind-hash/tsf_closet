@@ -8,6 +8,7 @@
     player_name: str(住民がプレイヤーを呼ぶときの名前。空なら名前で呼ばない)
     intervention: 次の「1日進める」で効かせる介入(watch は何もしない)
     chat_histories: {住民 id: [{role: player | resident | system, text, kind?}]}
+        (kind が greeting / touch の項目は、会話の外での一言・タッチの反応)
     experiment_theme: {preset_id: プリセット id | None, text: 自由文} | None
     theme_stats: {swap_active_days, dress_active_days}(実験テーマの進み具合)
     observations: {rules_seen, dress_seen, swap_seen, dissonance_max}
@@ -30,6 +31,7 @@ from ..consts.hakoniwa_play import (
     CHAT_CLEAR_PATTERNS,
     CHAT_CONTINUATION_CHARS,
     CHAT_TRANSFORM_PATTERNS,
+    HAKONIWA_CHAT_ASIDE_KINDS,
     HAKONIWA_CHAT_HISTORY_MAX,
     HAKONIWA_CHAT_MESSAGE_MAX,
     HAKONIWA_EVENT_CHAT_CONTEXT,
@@ -400,18 +402,34 @@ def append_chat(
     return {**state, "chat_histories": histories}
 
 
+def append_chat_aside(
+    state: dict[str, Any], resident_id: str, entry: dict[str, Any]
+) -> dict[str, Any]:
+    """一言・タッチの反応(kind が HAKONIWA_CHAT_ASIDE_KINDS)を会話の履歴に足す。
+
+    末尾がすでに一言・タッチなら置き換える(続けて押しても会話が押し出されないように)。
+    """
+    items = chat_history(state, resident_id)
+    if items and items[-1].get("kind") in HAKONIWA_CHAT_ASIDE_KINDS:
+        histories = dict(state.get("chat_histories") or {})
+        histories[resident_id] = items[:-1]
+        state = {**state, "chat_histories": histories}
+    return append_chat(state, resident_id, [entry])
+
+
 def recent_chat_for_events(
     state: dict[str, Any], resident_id: str
 ) -> list[dict[str, Any]]:
     """出来事に渡す、住民とプレイヤーの直近の会話(今日と前日、最大 HAKONIWA_EVENT_CHAT_CONTEXT 件)。
 
-    日の無い古い履歴は、いつ話したか分からないので直近として扱う。
+    日の無い古い履歴は、いつ話したか分からないので直近として扱う。一言・タッチの反応は除く。
     """
     oldest = int(state.get("day") or 1) - HAKONIWA_EVENT_CHAT_DAYS + 1
     items = [
         entry
         for entry in chat_history(state, resident_id)
-        if not isinstance(entry.get("day"), int) or entry["day"] >= oldest
+        if (not isinstance(entry.get("day"), int) or entry["day"] >= oldest)
+        and entry.get("kind") not in HAKONIWA_CHAT_ASIDE_KINDS
     ]
     return items[-HAKONIWA_EVENT_CHAT_CONTEXT:]
 

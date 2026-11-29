@@ -18,6 +18,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { fetchAnlasBalance } from "../apis/anlas";
 import {
+  acceptHakoniwaInvite,
   addHakoniwaCharacterResident,
   addHakoniwaCustomRule,
   addHakoniwaResident,
@@ -29,6 +30,7 @@ import {
   continueHakoniwaEvent,
   createHakoniwaDirectedEvent,
   createHakoniwaWorld,
+  declineHakoniwaInvite,
   deleteHakoniwaCustomRule,
   deleteHakoniwaWorld,
   fetchHakoniwaCatalog,
@@ -49,6 +51,7 @@ import {
   type HakoniwaCustomRuleInput,
   type HakoniwaDirectedEventInput,
   type HakoniwaEvent,
+  type HakoniwaGender,
   type HakoniwaInterventionChoice,
   type HakoniwaMemoLookGroups,
   type HakoniwaPlayerPresence,
@@ -108,6 +111,7 @@ export type HakoniwaBusy =
   | "look"
   | "touch"
   | "chat"
+  | "invite"
   | "random"
   | null;
 
@@ -418,6 +422,10 @@ interface HakoniwaContextValue {
   closeChat: () => void;
   /** 送れたら true(画像の確認待ちも含む) */
   sendChat: (message: string) => Promise<boolean>;
+  /** 会話している住民の誘いを受ける。受けたら会話を閉じて、その出来事を ADV で開く */
+  acceptInvite: (inviteId: string, gender: HakoniwaGender) => Promise<boolean>;
+  /** 会話している住民の誘いを断る */
+  declineInvite: (inviteId: string) => Promise<boolean>;
   /** 再生を終えた出来事を待ち行列から外す */
   finishPlayback: () => void;
   /** 年代記の出来事を部屋でもう一度再生する */
@@ -1494,6 +1502,40 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     }
   }, [chatEvents]);
 
+  const acceptInvite = useCallback(
+    async (inviteId: string, gender: HakoniwaGender) => {
+      if (!worldId || !chatResidentId) return false;
+      const residentId = chatResidentId;
+      const result = await run("invite", () =>
+        acceptHakoniwaInvite(worldId, residentId, inviteId, gender, language),
+      );
+      if (!result) return false;
+      applyWorld(result.world);
+      recordCost(result.cost_usd);
+      // 会話を閉じて、誘いを受けた出来事を ADV で見せる
+      closeChat();
+      const event = result.new_events[0];
+      if (event) setAdvEventId(event.id);
+      return true;
+    },
+    [applyWorld, chatResidentId, closeChat, language, recordCost, run, worldId],
+  );
+
+  const declineInvite = useCallback(
+    async (inviteId: string) => {
+      if (!worldId || !chatResidentId) return false;
+      const residentId = chatResidentId;
+      const result = await run("invite", () =>
+        declineHakoniwaInvite(worldId, residentId, inviteId, language),
+      );
+      if (!result) return false;
+      applyWorld(result.world);
+      setChatHistory(result.history);
+      return true;
+    },
+    [applyWorld, chatResidentId, language, run, worldId],
+  );
+
   const sendChat = useCallback(
     async (message: string) => {
       if (!worldId || !chatResidentId) return false;
@@ -1937,6 +1979,8 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       openChat,
       closeChat,
       sendChat,
+      acceptInvite,
+      declineInvite,
       finishPlayback,
       replayEvent,
       clearPlayback,
@@ -2022,6 +2066,8 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       openChat,
       closeChat,
       sendChat,
+      acceptInvite,
+      declineInvite,
       finishPlayback,
       replayEvent,
       clearPlayback,

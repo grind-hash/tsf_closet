@@ -43,6 +43,11 @@ HAKONIWA_MOOD_MIN = 0
 HAKONIWA_MOOD_MAX = 100
 HAKONIWA_AFFINITY_MIN = -50
 HAKONIWA_AFFINITY_MAX = 50
+# 性別の呼び名(「オトコのコ」など、その世界での呼び方)の上限。体の性別は gender のまま
+HAKONIWA_GENDER_LABEL_MAX = 20
+# エッチの記録: 相手ごとの回数の上限(編集で入れられる値)と、プレイヤーを表す相手のキー
+HAKONIWA_INTIMACY_COUNT_MAX = 9999
+HAKONIWA_PLAYER_PARTNER = "player"
 HAKONIWA_CUSTOM_RESIDENT_INITIAL_MOOD = 55
 
 # 住民がほかの住民を呼ぶときのくせ(話す側に付く)。相手の名前・性別・年の差から呼び方を作る

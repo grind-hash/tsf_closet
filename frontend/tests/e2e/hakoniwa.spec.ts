@@ -82,6 +82,8 @@ async function mockHakoniwa(
       /** メモの姿を確かめた本文と、手で直した本文 */
       memoPlans?: unknown[];
       memoLooks?: unknown[];
+      /** 住民の編集で送った本文 */
+      edits?: Record<string, unknown>[];
     };
     /** 葵が変身していて、その後に有効にしたドレスの掟を重ねられる状態で始める */
     layeredDress?: boolean;
@@ -543,6 +545,68 @@ async function mockHakoniwa(
       });
       return;
     }
+    // 住民の編集(呼び名・好感度・エッチの記録)。送った本文を記録して住民に反映する
+    const editing = path.match(/\/residents\/([^/]+)$/);
+    if (editing && route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON();
+      options.recorded?.edits?.push(body);
+      const target = world.residents.find((item) => item.id === editing[1]);
+      if (target) {
+        target.gender_label = body.gender_label ?? target.gender_label;
+        target.player_affinity = body.player_affinity ?? target.player_affinity;
+        for (const [key, count] of Object.entries(
+          (body.intimacy ?? {}) as Record<string, number>,
+        )) {
+          target.intimacy = {
+            ...(target.intimacy ?? {}),
+            [key]: { count, first_day: world.day },
+          };
+        }
+      }
+      await route.fulfill({ json: { world, resident_id: editing[1] } });
+      return;
+    }
+    if (path.includes("/invites/") && path.endsWith("/accept")) {
+      const residentId = path.split("/").at(-4) ?? "";
+      const body = route.request().postDataJSON();
+      const event = {
+        id: "invite-date",
+        day: world.day,
+        title: "カフェの午後",
+        narration: "窓際の席で、二人は向かい合った。",
+        lines: [
+          { speaker: "aoi", text: "来てくれてうれしいな。" },
+          { speaker: "player", text: "誘ってくれてありがとう。" },
+        ],
+        participants: ["aoi"],
+        mood_delta: {},
+        affinity_delta: 0,
+        source: "player",
+        kind: "invite",
+        favorite: false,
+        area: "living",
+        location: "living",
+        with_player: { gender: body.player_gender, invite_kind: "date" },
+      };
+      world.events.push(event);
+      const history = (chats[residentId] ?? []).map((entry) =>
+        entry.invite
+          ? {
+              ...entry,
+              invite: {
+                ...entry.invite,
+                status: "accepted" as const,
+                event_id: event.id,
+              },
+            }
+          : entry,
+      );
+      chats[residentId] = history;
+      await route.fulfill({
+        json: { world, history, new_events: [event], cost_usd: null },
+      });
+      return;
+    }
     if (path.endsWith("/chat")) {
       const residentId = path.split("/").at(-2) ?? "";
       const history = chats[residentId] ?? [];
@@ -577,6 +641,19 @@ async function mockHakoniwa(
           kind: "alteration",
         });
         reply = { role: "resident", text: "ど、どうかな……似合ってる？" };
+      } else if (message.includes("デート")) {
+        reply = {
+          role: "resident",
+          text: "えへへ、そう言ってもらえるとうれしいな。",
+          invite: {
+            id: "inv1",
+            kind: "date",
+            line: "ねえ、今度一緒にカフェに行かない？",
+            location: "living",
+            genders: ["female", "male"],
+            status: "open",
+          },
+        };
       } else {
         reply = {
           role: "resident",
@@ -1263,6 +1340,22 @@ test("場所の切り替え・家具・1日のまとめ・ADV で読む", async 
   );
   await page.keyboard.press("Enter");
   await expect(adv.locator(".hakoniwa-adv__progress")).toHaveText("3 / 3");
+
+  // 間違えて送ったら「前へ」・← で戻れる。読んだ幕はログから消えない
+  await adv.getByRole("button", { name: "前へ" }).click();
+  await expect(adv.locator(".hakoniwa-adv__progress")).toHaveText("2 / 3");
+  await expect(adv.locator(".hakoniwa-adv__text")).toHaveText(
+    "「今日はいい天気だね。」",
+  );
+  await page.keyboard.press("ArrowLeft");
+  await expect(adv.locator(".hakoniwa-adv__progress")).toHaveText("1 / 3");
+  await expect(adv.getByRole("button", { name: "前へ" })).toBeDisabled();
+  await adv.getByRole("button", { name: "ログ", exact: true }).click();
+  await expect(adv.locator(".hakoniwa-adv__log-lines li")).toHaveCount(3);
+  await adv.getByRole("button", { name: "ログを閉じる" }).click();
+  await adv.getByRole("button", { name: "次へ" }).click();
+  await adv.getByRole("button", { name: "次へ" }).click();
+  await expect(adv.locator(".hakoniwa-adv__progress")).toHaveText("3 / 3");
   await adv.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(adv).toHaveCount(0);
 
@@ -1514,6 +1607,96 @@ test("明日の介入・世界のメモ・立ち絵に触れる・箱庭の中�
   // 会話の中で変身した出来事は、閉じたあと部屋で再生される
   await expect(page.locator(".hakoniwa-caption__title")).toHaveText(
     "高瀬 葵の変身",
+  );
+});
+
+test("親密な住民の誘いを受けると、あなたも加わった場面が ADV で開く", async ({
+  page,
+}) => {
+  await mockHakoniwa(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/hakoniwa");
+  await page.getByRole("button", { name: "この顔ぶれで世界をつくる" }).click();
+  await page.getByRole("tab", { name: "住民", exact: true }).click();
+  await page.getByRole("button", { name: /高瀬 葵/ }).click();
+  await page.getByRole("button", { name: "チャットする" }).click();
+  const chat = page.getByTestId("hakoniwa-chat");
+  await chat.getByLabel("高瀬 葵への言葉").fill("今度デートしたいな");
+  await chat.getByRole("button", { name: "送る" }).click();
+
+  const invite = chat.getByTestId("hakoniwa-invite");
+  await expect(invite).toContainText("高瀬 葵からのデートのお誘い");
+  await expect(invite).toContainText("「ねえ、今度一緒にカフェに行かない？」");
+  await expect(
+    invite.getByRole("button", { name: "女性として受ける" }),
+  ).toBeVisible();
+  await page.screenshot({ path: "/tmp/tsf-hakoniwa-invite-card.png" });
+  await invite.getByRole("button", { name: "男性として受ける" }).click();
+
+  await expect(chat).toHaveCount(0);
+  const adv = page.getByTestId("hakoniwa-adv");
+  await expect(adv).toBeVisible();
+  await expect(adv.locator(".hakoniwa-adv__text")).toHaveText(
+    "窓際の席で、二人は向かい合った。",
+  );
+  await adv.getByRole("button", { name: "次へ" }).click();
+  await adv.getByRole("button", { name: "次へ" }).click();
+  // 話し手がプレイヤーの台詞は、あなたの名前(未設定なら「あなた」)で出す
+  await expect(adv.locator(".hakoniwa-adv__speaker")).toHaveText("あなた");
+  // 誘いの場面には続きを指示できない
+  await expect(adv.getByRole("button", { name: "続きを指示" })).toHaveCount(0);
+});
+
+test("住民の編集で性別の呼び名・好感度・エッチの記録を直せる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const recorded = { settings: [], edits: [] as Record<string, unknown>[] };
+  await mockHakoniwa(page, true, 0, { recorded });
+  // エッチの記録は NSFW モードのときだけ出す
+  await page.route("**/api/settings/user", (route) =>
+    route.fulfill({ json: { nsfw_mode: true } }),
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/hakoniwa");
+  await page.getByRole("button", { name: "この顔ぶれで世界をつくる" }).click();
+  await page.getByRole("tab", { name: "住民", exact: true }).click();
+  await page.getByRole("button", { name: /高瀬 葵/ }).click();
+  await page.getByRole("tab", { name: "姿・編集" }).click();
+  await page.getByRole("button", { name: "編集", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "住民を編集" });
+  await dialog.getByLabel("性別の呼び名（任意）").fill("オトコのコ");
+  await dialog
+    .getByLabel("いつもの姿のタグ")
+    .fill("1girl, brown hair, ponytail");
+  await dialog.getByRole("button", { name: "好感度とエッチの記録" }).click();
+  await dialog.getByLabel("あなたへの好感度").fill("35");
+  await dialog.getByLabel("苑田 蓮とのエッチの回数").fill("3");
+  await page.screenshot({ path: "/tmp/tsf-hakoniwa-resident-relations.png" });
+  // 見出しと保存ボタンが画面に収まっている
+  await expect(
+    dialog.getByRole("button", { name: "保存する" }),
+  ).toBeInViewport();
+  await dialog.getByRole("button", { name: "保存する" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // 触っていない住民どうしの好感度は送らない
+  expect(recorded.edits[0]).toMatchObject({
+    gender_label: "オトコのコ",
+    player_affinity: 35,
+    intimacy: { ren: 3 },
+  });
+  expect(recorded.edits[0].affinities).toBeUndefined();
+  await page.getByRole("tab", { name: "プロフィール" }).click();
+  await expect(page.locator(".hakoniwa-resident__details")).toContainText(
+    "エッチの記録",
+  );
+  await expect(page.locator(".hakoniwa-resident__details")).toContainText(
+    "3回（初めては1日目）",
+  );
+  await expect(page.locator(".hakoniwa-resident").first()).toContainText(
+    "オトコのコ（女性）",
   );
 });
 
