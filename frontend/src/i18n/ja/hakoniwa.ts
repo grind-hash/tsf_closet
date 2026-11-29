@@ -35,6 +35,9 @@ export const hakoniwa = {
     deleteConfirm: "削除する",
     dayAndResidents: "{{day}}日目・住民{{count}}人・{{presence}}",
     createHeading: "新しい世界をつくる",
+    v5RecommendationTitle: "NAI Diffusion V5 がおすすめです",
+    v5Recommendation:
+      "星屑荘の住民と画風をそろえやすく、背景のない立ち絵を作れます。世界を作ったあとに「設定」タブで選べます（生成には V5 の利用上限を使います）。",
     nameLabel: "世界の名前",
     namePlaceholder: "例: 星屑荘・二周目",
     nameNote:
@@ -507,6 +510,7 @@ export const hakoniwa = {
       "TavilyのAPIキーが未設定のため、ONにしてもWeb検索は行いません。",
     imageModelHeading: "姿を生成する画像モデル",
     imageModelDefault: "ユーザー設定に従う（{{model}}）",
+    imageModelRecommended: "{{model}}（おすすめ）",
     transparencyNative:
       "いまの設定では、NAI Diffusion V5 の透過生成で背景のない姿を作ります（V5 の利用上限を使います）。",
     transparencyRemoval:

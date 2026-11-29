@@ -100,10 +100,9 @@ export default function HakoniwaSettingsTab() {
 
   if (!world) return null;
   const usage = settingsState.anlasBalance?.usage;
+  const usesNovelai = settingsState.imageProvider === "novelai";
   const showUsage =
-    settingsState.imageProvider === "novelai" &&
-    isV5ImageModel(world.image_model_effective) &&
-    usage != null;
+    usesNovelai && isV5ImageModel(world.image_model_effective) && usage != null;
 
   return (
     <div className="hakoniwa-settings">
@@ -123,7 +122,11 @@ export default function HakoniwaSettingsTab() {
             </option>
             {world.image_model_options.map((model) => (
               <option key={model} value={model}>
-                {modelLabel(model)}
+                {usesNovelai && isV5ImageModel(model)
+                  ? t("hakoniwa.settings.imageModelRecommended", {
+                      model: modelLabel(model),
+                    })
+                  : modelLabel(model)}
               </option>
             ))}
           </select>

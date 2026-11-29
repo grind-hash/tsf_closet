@@ -93,6 +93,20 @@
   color: var(--hk-warning);
 }
 
+.hakoniwa-model-recommendation {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--warning-border, rgba(255, 193, 7, 0.3));
+  border-radius: 6px;
+  background: var(--warning-bg, rgba(255, 193, 7, 0.1));
+  line-height: 1.6;
+}
+
+.hakoniwa-model-recommendation strong {
+  display: block;
+  color: var(--hk-warning);
+}
+
 .hakoniwa-note--error {
   color: var(--hk-danger);
 }

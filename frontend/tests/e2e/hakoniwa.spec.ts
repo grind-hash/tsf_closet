@@ -747,6 +747,13 @@ async function mockHakoniwa(
     }
     if (path.endsWith("/settings")) {
       const body = route.request().postDataJSON();
+      if (typeof body.image_model === "string") {
+        world.image_model = body.image_model;
+        world.image_model_effective =
+          body.image_model === "default"
+            ? world.image_model_default
+            : body.image_model;
+      }
       if (typeof body.web_search_enabled === "boolean") {
         world.web_search_enabled = body.web_search_enabled;
       }
@@ -908,6 +915,70 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
 });
+
+for (const { provider, nsfw, useV5, showHint } of [
+  { provider: "novelai", nsfw: false, useV5: false, showHint: true },
+  { provider: "novelai", nsfw: true, useV5: true, showHint: false },
+  { provider: "selfhost", nsfw: false, useV5: false, showHint: false },
+]) {
+  test(`V5のおすすめ表示（${provider}・${nsfw ? "NSFW" : "全年齢"}）`, async ({
+    page,
+  }) => {
+    const recorded = { settings: [] as unknown[] };
+    const world = await mockHakoniwa(page, true, 0, { recorded });
+    const variant = nsfw ? "full" : "curated";
+    const v45 = `nai-diffusion-4-5-${variant}`;
+    const v5 = `nai-diffusion-5-${variant}`;
+    world.image_model_default = useV5 ? v5 : v45;
+    world.image_model_effective = world.image_model_default;
+    world.image_model_options = nsfw ? [v45, v5, `${v5}-medium`] : [v45, v5];
+    await page.route("**/health", (route) =>
+      route.fulfill({ json: { status: "ok", image_provider: provider } }),
+    );
+    await page.route("**/novelai/subscription", (route) =>
+      route.fulfill({ json: { tier: 3 } }),
+    );
+    await page.route("**/api/settings/user", (route) =>
+      route.fulfill({
+        json: {
+          nsfw_mode: nsfw,
+          novelai_image_model: "nai-diffusion-5-full",
+          novelai_curated_image_model: "nai-diffusion-4-5-curated",
+        },
+      }),
+    );
+    await page.goto("/hakoniwa");
+    const create = page.getByRole("button", {
+      name: "この顔ぶれで世界をつくる",
+    });
+    await expect(create).toBeEnabled();
+    const hint = page.getByText(/NAI Diffusion V5 がおすすめです/);
+    if (showHint) await expect(hint).toBeVisible();
+    else await expect(hint).toHaveCount(0);
+
+    await create.click();
+    await page.getByRole("tab", { name: "設定", exact: true }).click();
+    const select = page.getByRole("combobox", {
+      name: "姿を生成する画像モデル",
+    });
+    const recommended = select.getByRole("option", { name: /（おすすめ）$/ });
+    const expectedLabels = nsfw
+      ? [
+          "NAI Diffusion V5 Full（おすすめ）",
+          "NAI Diffusion V5 Full (Medium effort)（おすすめ）",
+        ]
+      : ["NAI Diffusion V5 Curated（おすすめ）"];
+    await expect(recommended).toHaveText(
+      provider === "novelai" ? expectedLabels : [],
+    );
+    await expect(select).toHaveValue("default");
+    await select.selectOption(v5);
+    await expect(select).toHaveValue(v5);
+    await expect
+      .poll(() => recorded.settings.at(-1))
+      .toMatchObject({ image_model: v5 });
+  });
+}
 
 for (const configured of [true, false]) {
   test(`Web検索の利用設定を保存する（APIキー${configured ? "設定済み" : "未設定"}）`, async ({

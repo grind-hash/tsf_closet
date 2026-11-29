@@ -129,7 +129,7 @@ export const GUIDE_FEATURES: readonly GuideFeature[] = [
   },
   {
     key: "hakoniwa",
-    // 家具の置き場所と、世界ごとのWeb検索設定・AI発言の注記もdetailsからセレナへ渡す
+    // 推奨画像モデル、家具の置き場所、Web検索設定、AI発言の注記をdetailsからセレナへ渡す
     section: "features",
     icon: "🏠",
     menuIds: ["hakoniwa"],

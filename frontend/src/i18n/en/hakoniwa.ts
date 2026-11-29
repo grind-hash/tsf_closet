@@ -34,6 +34,9 @@ export const hakoniwa = {
     deleteConfirm: "Delete",
     dayAndResidents: "Day {{day}} · {{count}} residents · {{presence}}",
     createHeading: "Create a new world",
+    v5RecommendationTitle: "Recommended image model: NAI Diffusion V5",
+    v5Recommendation:
+      "Create portraits with transparent backgrounds in the style of the Stardust House residents. Choose V5 in the Settings tab after creating your world. Generation counts toward your V5 usage limit.",
     nameLabel: "World name",
     namePlaceholder: "e.g. Stardust House, second run",
     nameNote:
@@ -508,6 +511,7 @@ export const hakoniwa = {
       "A Tavily API key is not configured, so web search will not run even when enabled.",
     imageModelHeading: "Image model for looks",
     imageModelDefault: "Follow user settings ({{model}})",
+    imageModelRecommended: "{{model}} (recommended)",
     transparencyNative:
       "With this setting, looks are generated without a background using NAI Diffusion V5 transparency (uses your V5 allowance).",
     transparencyRemoval:

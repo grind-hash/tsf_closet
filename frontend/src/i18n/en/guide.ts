@@ -211,6 +211,7 @@ export const guide = {
         heading: "Creating a world",
         items: [
           "Besides the 5 residents of Stardust House, you can bring in characters you made on the Characters screen (those with a portrait) or residents you write yourself.",
+          "For NovelAI portraits with transparent backgrounds, we recommend NAI Diffusion V5 (Curated in all-ages mode, Full in NSFW mode). Select it in your world’s Settings tab. Generation counts toward your V5 usage limit.",
           'Open "Advanced settings" on the creation screen to use random residents and an experiment theme. "Random residents" puts together residents with different names, personalities and looks (regenerate any one with "Regenerate"; uses text generation).',
           'With "Also generate portraits and dress looks after creating" (on by default), random residents get their portrait and dress look one resident at a time during the opening (two images each). If it is off, "Generate looks for residents without a portrait" on the Residents tab draws them later.',
           "Pick an experiment theme (keep the swap going, a week of the dress rule, grow the strangeness to a confrontation, transformation experiment, free experiment, or write your own) and its progress appears in the recap. A theme you write also gently shapes events and conversations.",
