@@ -575,19 +575,22 @@ unchanged. Check the agreement rate first, then add `congruence`, `chat_lookup`,
 Edit [backend/images/characters/characters.json](backend/images/characters/characters.json) and place images in the same directory:
 
 ```json
-{
-  "characters": [
-    {
-      "id": "char1",
-      "name": "Protagonist",
-      "description": "An ordinary high school boy",
-      "image_path": "char1.png",
-      "pronoun": "I",
-      "personality": "Shy and serious"
-    }
-  ]
-}
+[
+  {
+    "id": "char1",
+    "name": "Protagonist",
+    "image_path": "images/characters/char1.png",
+    "description": "A 22-year-old office worker with short black hair and black eyes, wearing a white T-shirt and black shorts.",
+    "base_tags": "short black hair, black eyes, white t-shirt, black shorts",
+    "pronoun": "I",
+    "personality": "Shy and serious",
+    "gender": "man",
+    "tsf_attitude": "Feels awkward about dressing as a girl, but is secretly curious about cute clothes."
+  }
+]
 ```
+
+`id`, `name`, `image_path`, and `description` are required; the rest are optional (`gender` is `man` or `woman`, defaulting to `man`). `base_tags` are English appearance tags used for image generation. You don't need to add a gender tag there, because one is added from `gender`.
 
 To play with your own image, upload it as the portrait on the Characters screen and start with "Play as this character".
 
@@ -680,4 +683,4 @@ This project was forked from [wakuwaku-transform-magic](https://github.com/nata-
 
 ## License
 
-[MIT License](License.txt) - Copyright (c) 2026 nata-water
+[MIT License](License.txt) - Copyright (c) 2026 grind-hash (portions from the original fork source, wakuwaku-transform-magic: Copyright (c) 2026 nata-water)

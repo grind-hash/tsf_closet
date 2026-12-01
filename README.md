@@ -572,19 +572,22 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 [backend/images/characters/characters.json](backend/images/characters/characters.json) を編集し、同ディレクトリに画像を配置します:
 
 ```json
-{
-  "characters": [
-    {
-      "id": "char1",
-      "name": "主人公",
-      "description": "普通の男子高校生",
-      "image_path": "char1.png",
-      "pronoun": "僕",
-      "personality": "内気で真面目"
-    }
-  ]
-}
+[
+  {
+    "id": "char1",
+    "name": "主人公",
+    "image_path": "images/characters/char1.png",
+    "description": "22歳の会社員。黒髪の短髪で、瞳は黒。白いTシャツと黒の短パン姿。",
+    "base_tags": "short black hair, black eyes, white t-shirt, black shorts",
+    "pronoun": "僕",
+    "personality": "内気で真面目",
+    "gender": "man",
+    "tsf_attitude": "女の子の格好には抵抗があるが、可愛い服にはこっそり興味がある"
+  }
+]
 ```
+
+`id`・`name`・`image_path`・`description` は必須で、ほかは省略できます（`gender` は `man` / `woman`、既定は `man`）。`base_tags` は画像生成に使う外見の英語タグです。性別のタグは `gender` から付くので書かなくてかまいません。
 
 自分の画像で遊ぶときは、キャラクター画面で画像を立ち絵にアップロードし、「このキャラでプレイ」から始めます。
 
@@ -677,4 +680,4 @@ uv run alembic upgrade head
 
 ## ライセンス
 
-[MIT License](License.txt) - Copyright (c) 2026 nata-water
+[MIT License](License.txt) - Copyright (c) 2026 grind-hash（fork 元 wakuwaku-transform-magic の部分は Copyright (c) 2026 nata-water）
