@@ -93,6 +93,20 @@
   color: var(--hk-warning);
 }
 
+.hakoniwa-model-recommendation {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--warning-border, rgba(255, 193, 7, 0.3));
+  border-radius: 6px;
+  background: var(--warning-bg, rgba(255, 193, 7, 0.1));
+  line-height: 1.6;
+}
+
+.hakoniwa-model-recommendation strong {
+  display: block;
+  color: var(--hk-warning);
+}
+
 .hakoniwa-note--error {
   color: var(--hk-danger);
 }
@@ -662,6 +676,51 @@
 
 .hakoniwa-advanced__body > h3:first-child {
   margin-top: 4px;
+}
+
+/* 住民の編集の「好感度とエッチの記録」: 名前・スライダー(回数)・値を1行に並べる */
+.hakoniwa-relation-edit h3 {
+  margin: 14px 0 6px;
+  font-size: 0.9rem;
+}
+
+.hakoniwa-relation-edit__row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr) 6.5rem;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+/* 回数の行は「回」を欄のすぐ右に置く */
+.hakoniwa-relation-edit__row.is-count {
+  grid-template-columns: minmax(6rem, 9rem) auto minmax(0, 1fr);
+}
+
+.hakoniwa-relation-edit__row input[type="range"] {
+  width: 100%;
+  accent-color: var(--hk-accent);
+}
+
+.hakoniwa-relation-edit__row input[type="number"] {
+  box-sizing: border-box;
+  width: 6rem;
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1px solid var(--hk-border-strong);
+  border-radius: 8px;
+  background: var(--hk-bg);
+  color: var(--hk-text);
+  font: inherit;
+}
+
+.hakoniwa-relation-edit__name {
+  overflow-wrap: anywhere;
+}
+
+.hakoniwa-relation-edit__value {
+  color: var(--hk-muted);
+  font-size: 0.84rem;
 }
 
 /* 住民とあなた(顔なじみ / 見えない存在)。見出しと選択をトグルと同じく左右に並べる */
@@ -1641,10 +1700,12 @@
   gap: 8px;
 }
 
-/* 続きの指示を書いている間と、出典(参照した情報)を開いている間だけは、送るボタンや
-   本文が隠れないよう窓を中身に合わせて伸ばす(幕・返事の文の長さでは変えない) */
+/* 続きの指示を書いている間と、出典(参照した情報)を開いている間、答えていない誘いが
+   ある間だけは、送るボタン・本文・誘いのボタンが隠れないよう窓を中身に合わせて伸ばす
+   (幕・返事の文の長さでは変えない) */
 .hakoniwa-adv__window.is-composing,
-.hakoniwa-adv__window:has(.hakoniwa-message-footer details[open]) {
+.hakoniwa-adv__window:has(.hakoniwa-message-footer details[open]),
+.hakoniwa-adv__window:has(.hakoniwa-invite.is-open) {
   height: auto;
   min-height: var(--hk-adv-window-height);
 }
@@ -2293,6 +2354,62 @@
   justify-self: start;
 }
 
+/* 見出し(または「変えない」の文)と、手で直す・決め直すのボタンを1行に並べる */
+.hakoniwa-settings__memo-look-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.hakoniwa-settings__memo-look-head > .hakoniwa-note {
+  margin: 0;
+}
+
+.hakoniwa-settings__memo-look-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.hakoniwa-settings__memo-look-groups {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9em;
+}
+
+.hakoniwa-settings__memo-look-groups li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  overflow-wrap: anywhere;
+}
+
+.hakoniwa-settings__memo-look-group {
+  flex: none;
+  color: var(--hk-muted);
+  font-weight: 600;
+}
+
+/* メモの姿を手で直すダイアログの、本来の性別ごとの枠 */
+.hakoniwa-memo-look-group {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--hk-border);
+  border-radius: 8px;
+}
+
+.hakoniwa-memo-look-group legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
 /* --- フォームのダイアログ --- */
 
 .hakoniwa-form-dialog {
@@ -2721,6 +2838,69 @@
 
 .hakoniwa-chat__entry.is-player .hakoniwa-chat__entry-speaker {
   color: var(--hk-muted);
+}
+
+/* 会話のログの中の誘い(誘いの種類と台詞) */
+.hakoniwa-chat__entry-invite {
+  display: block;
+  margin-top: 4px;
+  color: var(--hk-accent-strong);
+  font-size: 0.84rem;
+}
+
+/* 好感度が高い住民からの誘い。返事の下に置き、受ける性別をボタンで選ぶ */
+.hakoniwa-invite {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--hk-accent);
+  border-radius: 10px;
+  background: var(--hk-surface-2);
+}
+
+.hakoniwa-invite__label {
+  display: inline-block;
+  color: var(--hk-accent-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.hakoniwa-invite__line {
+  margin: 4px 0 0;
+}
+
+.hakoniwa-invite__place,
+.hakoniwa-invite__status {
+  margin: 4px 0 0;
+  color: var(--hk-muted);
+  font-size: 0.84rem;
+}
+
+.hakoniwa-invite__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hakoniwa-invite__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.hakoniwa-invite__progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+/* 一言・タッチの反応(会話の外での発言)の小さな印 */
+.hakoniwa-chat__entry-aside {
+  margin-left: 0.4rem;
+  color: var(--hk-muted);
+  font-weight: 400;
 }
 
 .hakoniwa-chat__entry.is-system {

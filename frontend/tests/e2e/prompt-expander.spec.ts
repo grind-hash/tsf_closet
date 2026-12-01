@@ -45,6 +45,7 @@ type PromptExpanderEntryPayload = {
   session_id: string;
   kind: "generated" | "uploaded";
   instruction: string | null;
+  synopsis?: string | null;
   positive_expand_mode: "off" | "japanese" | "tags";
   negative_expand_mode: "off" | "japanese" | "tags";
   character_mode: boolean;
@@ -300,6 +301,12 @@ async function mockPromptExpanderApis(page: Page) {
         await route.fulfill({ status: 404, json: { detail: "not found" } });
         return;
       }
+      if (route.request().method() === "PATCH") {
+        const body = route.request().postDataJSON() as { title: string };
+        session.title = body.title;
+        await route.fulfill({ json: session });
+        return;
+      }
       await route.fulfill({
         json: {
           session,
@@ -317,6 +324,7 @@ async function mockPromptExpanderApis(page: Page) {
         negative_prompt?: string;
         character_prompts?: string[];
         instruction?: string | null;
+        synopsis?: string | null;
         positive_expand_mode: "off" | "japanese" | "tags";
         negative_expand_mode: "off" | "japanese" | "tags";
         image_model?: string;
@@ -346,6 +354,7 @@ async function mockPromptExpanderApis(page: Page) {
       const entry = entryPayload({
         id: `pe-entry-new-${generatedCount}`,
         instruction: body.instruction ?? null,
+        synopsis: body.synopsis ?? null,
         final_prompt: body.prompt,
         final_negative_prompt: body.negative_prompt ?? "",
         character_prompts: body.character_prompts ?? [],
@@ -572,6 +581,27 @@ function negativeToolbar(page: Page) {
   return page.getByRole("toolbar", { name: "ネガティブ欄の操作" });
 }
 
+/** 指示（漫画モードではあらすじ）の欄と、ネームの欄 */
+function instructionField(page: Page) {
+  return page.locator("#prompt-expander-instruction");
+}
+
+function scriptField(page: Page) {
+  return page.locator("#prompt-expander-script");
+}
+
+function instructionToolbar(page: Page) {
+  return page.getByRole("toolbar", { name: "指示欄の操作" });
+}
+
+function synopsisToolbar(page: Page) {
+  return page.getByRole("toolbar", { name: "あらすじ欄の操作" });
+}
+
+function scriptToolbar(page: Page) {
+  return page.getByRole("toolbar", { name: "ネーム欄の操作" });
+}
+
 function generateButton(page: Page) {
   return page.getByRole("button", { name: "生成", exact: true });
 }
@@ -628,18 +658,20 @@ test("creating a session opens the composer", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("expand with tags from the field toolbar, edit the inline result and generate", async ({
+test("convert the instruction into the prompt field, edit the prompt and generate", async ({
   page,
 }) => {
   await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
   const state = await mockPromptExpanderApis(page);
   await openSession(page);
 
-  // 正プロンプト欄の右上ツールバー: モード（既定はタグ）+ 拡張 + 提案
-  const toolbar = positiveToolbar(page);
+  // 指示欄の右上: 出力形式（既定はタグ）+ プロンプト化。提案はプロンプト欄の右上
+  const toolbar = instructionToolbar(page);
   await expect(toolbar.getByRole("radio", { name: "タグ" })).toBeChecked();
-  await expect(toolbar.getByRole("button", { name: "✨ 提案" })).toBeEnabled();
-  // 空欄のうちは拡張できない（理由付き）
+  await expect(
+    positiveToolbar(page).getByRole("button", { name: "✨ 提案" }),
+  ).toBeEnabled();
+  // 空欄のうちはプロンプト化できない（理由付き）
   const expandButton = toolbar.getByRole("button", {
     name: "LLMでプロンプト化",
   });
@@ -650,8 +682,9 @@ test("expand with tags from the field toolbar, edit the inline result and genera
   );
 
   const instruction = "猫耳メイドがカフェで微笑む";
-  await positiveField(page).fill(instruction);
-  await expandButton.click();
+  await instructionField(page).fill(instruction);
+  // 欄の中で Ctrl+Enter を押すとボタンと同じくプロンプト化する
+  await instructionField(page).press("Control+Enter");
 
   await expect.poll(() => state.expandBodies.length).toBe(1);
   expect(state.expandBodies[0]).toMatchObject({
@@ -664,31 +697,29 @@ test("expand with tags from the field toolbar, edit the inline result and genera
   });
   expect(state.expandBodies[0]).not.toHaveProperty("current_prompt");
 
-  // 拡張結果は欄の直下にインライン表示され、編集できる
-  const card = page.getByRole("region", { name: "変換結果（プロンプト）" });
-  await expect(card).toBeVisible();
-  const basePrompt = card.getByLabel("ベースプロンプト");
-  await expect(basePrompt).toHaveValue(EXPANDED_PROMPT);
-  // カードが開いている間は下の「生成」は押せない（理由付き）
-  await expect(generateButton(page)).toBeDisabled();
+  // 結果はプロンプト欄へ直接入り、指示はそのまま残る。確認カードは出ない
+  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
+  await expect(instructionField(page)).toHaveValue(instruction);
+  await expect(
+    page.locator('label[for="prompt-expander-positive"]'),
+  ).toContainText("タグで変換");
+  await expect(page.getByRole("region", { name: /変換結果/ })).toHaveCount(0);
+
+  // プロンプト欄を手直しして、そのまま生成する
   const edited = `${EXPANDED_PROMPT}, smile`;
-  await basePrompt.fill(edited);
+  await positiveField(page).fill(edited);
   expect(state.generateBodies).toHaveLength(0);
-  await card.getByRole("button", { name: "この内容で生成" }).click();
+  await generateButton(page).click();
 
   await expect.poll(() => state.generateBodies.length).toBe(1);
   expect(state.generateBodies[0]).toMatchObject({
     prompt: edited,
     instruction,
+    synopsis: null,
     positive_expand_mode: "tags",
     negative_expand_mode: "off",
     image_model: "nai-diffusion-4-5-full",
   });
-  // 確認カードは生成後も残る（同じ内容で繰り返す・微調整して再生成できる）
-  await expect(card).toBeVisible();
-  await expect(basePrompt).toHaveValue(edited);
-  // 「この内容で生成」は欄を書き換えない（指示のまま残る）
-  await expect(positiveField(page)).toHaveValue(instruction);
 
   // 生成したエントリが一覧の先頭に並ぶ
   const entries = page.locator(".prompt-expander__entry-list > li");
@@ -697,38 +728,33 @@ test("expand with tags from the field toolbar, edit the inline result and genera
   await expect(entries.nth(1)).toContainText(ENTRY_INSTRUCTION);
 });
 
-test("apply the expansion to the field and generate with the expand metadata", async ({
+test("creating the prompt again can be undone below the prompt field", async ({
   page,
 }) => {
   await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
   const state = await mockPromptExpanderApis(page);
   await openSession(page);
 
-  const instruction = "雨の日の駅で傘を差す少女";
-  await positiveField(page).fill(instruction);
-  await positiveToolbar(page)
-    .getByRole("button", { name: "LLMでプロンプト化" })
-    .click();
-  const card = page.getByRole("region", { name: "変換結果（プロンプト）" });
-  await expect(card).toBeVisible();
-  await card.getByRole("button", { name: "欄へ反映" }).click();
-
-  await expect(card).toBeHidden();
-  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
-  // 拡張由来であることがラベル横のバッジで分かる
-  await expect(
-    page.locator('label[for="prompt-expander-positive"]'),
-  ).toContainText("タグで変換");
-  expect(state.generateBodies).toHaveLength(0);
-
-  await generateButton(page).click();
-  await expect.poll(() => state.generateBodies.length).toBe(1);
-  expect(state.generateBodies[0]).toMatchObject({
-    prompt: EXPANDED_PROMPT,
-    instruction,
-    positive_expand_mode: "tags",
-    negative_expand_mode: "off",
+  await instructionField(page).fill("雨の日の駅で傘を差す少女");
+  const expandButton = instructionToolbar(page).getByRole("button", {
+    name: "LLMでプロンプト化",
   });
+  await expandButton.click();
+  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
+  // 初めて作ったときは、戻す先が無いので案内は出ない
+  const rebuilt = page.locator(".prompt-expander__draft-done", {
+    hasText: "プロンプトを作り直しました",
+  });
+  await expect(rebuilt).toHaveCount(0);
+
+  // 手直ししたあとで作り直すと、前のプロンプトに戻せる
+  await positiveField(page).fill("1girl, hand written");
+  await expandButton.click();
+  await expect.poll(() => state.expandBodies.length).toBe(2);
+  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
+  await rebuilt.getByRole("button", { name: "元に戻す" }).click();
+  await expect(positiveField(page)).toHaveValue("1girl, hand written");
+  await expect(rebuilt).toHaveCount(0);
 });
 
 test("negative field has its own expand toolbar and inline result", async ({
@@ -836,22 +862,34 @@ test("comic mode is V5-only, its options are sent with expand/generate, and entr
   ).toContainText("3コマ · 縦積み · 右→左 · 日本語");
   // 読み順は日本式（右上始まり）が既定
   await expect(page.getByLabel("読み順")).toHaveValue("rtl");
-  // 指示欄のプレースホルダーが漫画向けに変わり、拡張モードはタグ固定（理由つき）
-  await expect(positiveField(page)).toHaveAttribute(
+  // 指示欄は「あらすじ」になり、ネーム欄が出る。出力形式はタグ固定（理由つき）
+  await expect(instructionField(page)).toHaveAttribute(
     "placeholder",
-    /漫画にしたい流れを入力/,
+    /漫画にしたい話をざっと入力/,
   );
-  const toolbar = positiveToolbar(page);
+  await expect(scriptField(page)).toBeVisible();
+  const toolbar = synopsisToolbar(page);
   await expect(toolbar.getByRole("radio", { name: "タグ" })).toBeChecked();
   await expect(toolbar.getByRole("radio", { name: "日本語文" })).toBeDisabled();
   await expect(
-    page.getByText(/漫画モード中はコマ説明・外見を英語で組み立てます/),
+    page.getByText(/漫画モード中はコマ説明・外見を英語で組み立てます/).first(),
   ).toBeVisible();
 
-  // 拡張に漫画オプションが載る
-  await positiveField(page).fill("男が女の子になる3コマ");
-  await positiveToolbar(page)
-    .getByRole("button", { name: "LLMでプロンプト化" })
+  // あらすじ欄では、次の一歩のネーム下書きが主ボタン（右端）、直接のプロンプト化は枠線のボタン
+  await expect(
+    toolbar.getByRole("button", { name: "あらすじからネームを下書き" }),
+  ).toHaveClass(/prompt-expander__btn--primary/);
+  await expect(
+    toolbar.getByRole("button", { name: "ネームを飛ばしてプロンプト化" }),
+  ).not.toHaveClass(/prompt-expander__btn--primary/);
+  await expect(
+    toolbar.getByRole("button", { name: "LLMでプロンプト化" }),
+  ).toHaveCount(0);
+
+  // あらすじから直接プロンプト化しても、漫画オプションが載る
+  await instructionField(page).fill("男が女の子になる3コマ");
+  await toolbar
+    .getByRole("button", { name: "ネームを飛ばしてプロンプト化" })
     .click();
   await expect.poll(() => state.expandBodies.length).toBe(1);
   expect(state.expandBodies[0]).toMatchObject({
@@ -868,8 +906,8 @@ test("comic mode is V5-only, its options are sent with expand/generate, and entr
   });
 
   // 生成にも印が載り、エントリにバッジが出る
-  const card = page.getByRole("region", { name: "変換結果（プロンプト）" });
-  await card.getByRole("button", { name: "この内容で生成" }).click();
+  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
+  await generateButton(page).click();
   await expect.poll(() => state.generateBodies.length).toBe(1);
   expect(state.generateBodies[0]).toMatchObject({
     manga_mode: true,
@@ -884,7 +922,9 @@ test("comic mode is V5-only, its options are sent with expand/generate, and entr
   await page.getByLabel("画像モデル").selectOption("nai-diffusion-4-5-full");
   await expect(mangaSwitch).toBeDisabled();
   await expect(mangaSwitch).toBeChecked();
-  await positiveToolbar(page)
+  // 漫画モードが効かないので、欄は「指示」に戻り、ネーム欄は出ない
+  await expect(scriptField(page)).toHaveCount(0);
+  await instructionToolbar(page)
     .getByRole("button", { name: "LLMでプロンプト化" })
     .click();
   await expect.poll(() => state.expandBodies.length).toBe(2);
@@ -930,7 +970,10 @@ test("precise reference is off in economy mode, needs an image and an Anlas conf
   const state = await mockPromptExpanderApis(page);
   await openSession(page);
 
-  const heading = page.getByRole("button", { name: "精密参照", exact: true });
+  // 生成バーにも同名のチップがあるため、入力欄の側の見出しに絞る
+  const heading = page
+    .locator(".prompt-expander__composer")
+    .getByRole("button", { name: "精密参照", exact: true });
   await expect(heading).toHaveAttribute("aria-expanded", "false");
   const section = page.locator(
     ".prompt-expander__section[data-section-id='reference']",
@@ -971,6 +1014,13 @@ test("precise reference is off in economy mode, needs an image and an Anlas conf
   const card = section.getByTestId("prompt-expander-reference-card");
   await expect(card).toHaveCount(1);
   await expect(section).toContainText("1 枚 · +5 Anlas");
+  // 名前を付けると、プロンプト欄の上に登場人物のチップが出て、押すと精密参照の欄へ移れる
+  await card.getByLabel("登場人物の名前（任意）").fill("サクラ");
+  const castChips = page.getByRole("group", { name: "登場人物:" });
+  await expect(castChips.getByRole("button", { name: "サクラ" })).toBeVisible();
+  await castChips.getByRole("button", { name: "サクラ" }).click();
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+  await expect(section).toBeInViewport();
   await expect(section).toContainText("1 / 6 枚");
   // V4.5 では衣装の種別は選べない
   await expect(card.getByRole("radio", { name: "衣装" })).toBeDisabled();
@@ -1085,14 +1135,14 @@ test("transparent background is sent with expand/generate and V4.5 entries are c
   );
 
   // 拡張にも生成にもフラグが載る
-  await positiveField(page).fill("銀髪の少女の立ち絵");
-  await positiveToolbar(page)
+  await instructionField(page).fill("銀髪の少女の立ち絵");
+  await instructionToolbar(page)
     .getByRole("button", { name: "LLMでプロンプト化" })
     .click();
   await expect.poll(() => state.expandBodies.length).toBe(1);
   expect(state.expandBodies[0]).toMatchObject({ transparent_background: true });
-  const card = page.getByRole("region", { name: "変換結果（プロンプト）" });
-  await card.getByRole("button", { name: "この内容で生成" }).click();
+  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
+  await generateButton(page).click();
   await expect.poll(() => state.generateBodies.length).toBe(1);
   expect(state.generateBodies[0]).toMatchObject({
     transparent_background: true,
@@ -1220,6 +1270,49 @@ test("the workspace offers a way back to the session list", async ({
   await mockPromptExpanderApis(page);
   await openSession(page);
 
+  // セクションの並び: 登場人物（精密参照）はキャラクタープロンプトの直後、画像の加工（i2i・インペイント）は後ろ
+  const order = await page
+    .locator(".prompt-expander__composer > .prompt-expander__section")
+    .evaluateAll((sections) =>
+      sections.map((el) => el.getAttribute("data-section-id")),
+    );
+  expect(order).toEqual([
+    "params",
+    "manga",
+    "prompt",
+    "characters",
+    "reference",
+    "i2i",
+    "inpaint",
+  ]);
+
+  // 生成バーの要約チップを押すと、その設定のセクションが開いてそこへ移る
+  const bar = page.getByRole("toolbar", { name: "生成操作" });
+  const paramsSection = page.locator(
+    ".prompt-expander__section[data-section-id='params']",
+  );
+  await page
+    .getByRole("button", { name: "生成パラメータ", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "生成パラメータ", exact: true }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await bar
+    .getByRole("button", { name: "NAI Diffusion V4.5 Full", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "生成パラメータ", exact: true }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await expect(paramsSection).toBeInViewport();
+
+  // Anlas はスクロールで隠れない下端の生成バーに出し、作業中の見出しには出さない
+  await expect(page.getByRole("toolbar", { name: "生成操作" })).toContainText(
+    "Anlas: 100",
+  );
+  await expect(page.locator(".prompt-expander__header")).not.toContainText(
+    "Anlas",
+  );
+
   // 作業中はどのセッションを開いているかが分かり、一覧へ戻れる
   const header = page.locator(".prompt-expander__header");
   await expect(header).toContainText("テストセッション");
@@ -1312,12 +1405,12 @@ test("comic notation chips insert markers at the caret and the narration toggle 
     page.getByRole("checkbox", { name: "漫画モード" }),
   ).toBeChecked();
 
-  // 記法チップは漫画モード中だけ欄の上に出る
+  // 記法チップは漫画モード中だけ、ネーム欄の上に出る
   const chips = page.getByRole("toolbar", { name: "漫画の記法を挿入" });
   await expect(chips).toBeVisible();
   await expect(page.getByText(/記法: 「セリフ」『モノローグ』/)).toBeVisible();
 
-  const field = positiveField(page);
+  const field = scriptField(page);
   await field.fill("放課後の教室");
   await field.press("End");
   // コマ番号は行頭に連番で入る（行の途中なら改行してから）
@@ -1357,7 +1450,7 @@ test("comic notation chips insert markers at the caret and the narration toggle 
   await expect(narrationSwitch).toBeChecked();
   await expect.poll(() => state.settings.manga_narration).toBe(true);
 
-  await positiveToolbar(page)
+  await scriptToolbar(page)
     .getByRole("button", { name: "LLMでプロンプト化" })
     .click();
   await expect.poll(() => state.expandBodies.length).toBe(1);
@@ -1396,7 +1489,7 @@ test("character prompt mode is remembered across reloads", async ({ page }) => {
   ).toBeChecked();
 });
 
-test("draft a storyboard from the synopsis, then revert to the original text", async ({
+test("draft a storyboard from the synopsis into the storyboard field, then undo it", async ({
   page,
 }) => {
   await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
@@ -1410,33 +1503,42 @@ test("draft a storyboard from the synopsis, then revert to the original text", a
   const draftButton = page.getByRole("button", {
     name: "あらすじからネームを下書き",
   });
+  // あらすじ欄の次の一歩なので、ネーム下書きはツールバーの右端（直接のプロンプト化より右）に並ぶ
+  const labels = await synopsisToolbar(page)
+    .getByRole("button")
+    .allInnerTexts();
+  expect(labels.indexOf("ネームを飛ばしてプロンプト化")).toBeGreaterThanOrEqual(
+    0,
+  );
+  expect(labels.indexOf("あらすじからネームを下書き")).toBe(labels.length - 1);
   // 空欄では押せない
   await expect(draftButton).toBeDisabled();
-  const field = positiveField(page);
-  await field.fill("放課後、彼女が制服姿に変わってしまい戸惑う");
+  const synopsis = "放課後、彼女が制服姿に変わってしまい戸惑う";
+  await instructionField(page).fill(synopsis);
   await expect(draftButton).toBeEnabled();
   await draftButton.click();
 
   await expect.poll(() => state.scriptBodies.length).toBe(1);
   expect(state.scriptBodies[0]).toMatchObject({
-    instruction: "放課後、彼女が制服姿に変わってしまい戸惑う",
+    instruction: synopsis,
     image_model: "nai-diffusion-5-full",
     manga: { narration: false },
   });
-  const script =
-    "①放課後、彼女が制服姿に変わってしまい戸惑う。彼女が鏡を見る「え…？」\n②体が変わっていく《ドクン》";
-  await expect(field).toHaveValue(script);
-  await expect(field).toBeEditable();
-  await expect(
-    page.getByText("あらすじからネームを下書きしました。", { exact: false }),
-  ).toBeVisible();
+  const script = `①${synopsis}。彼女が鏡を見る「え…？」\n②体が変わっていく《ドクン》`;
+  // ネームはネーム欄へ入り、あらすじは残る
+  await expect(scriptField(page)).toHaveValue(script);
+  await expect(scriptField(page)).toBeEditable();
+  await expect(instructionField(page)).toHaveValue(synopsis);
+  const drafted = page.locator(".prompt-expander__draft-done", {
+    hasText: "ネームを下書きしました。",
+  });
+  await expect(drafted).toBeVisible();
 
-  // 元の文に戻せる。戻すと案内は消える
-  await page.getByRole("button", { name: "元の文に戻す" }).click();
-  await expect(field).toHaveValue("放課後、彼女が制服姿に変わってしまい戸惑う");
-  await expect(page.getByRole("button", { name: "元の文に戻す" })).toHaveCount(
-    0,
-  );
+  // 元に戻すと、下書き前のネーム（ここでは空）に戻り、案内は消える
+  await drafted.getByRole("button", { name: "元に戻す" }).click();
+  await expect(scriptField(page)).toHaveValue("");
+  await expect(drafted).toHaveCount(0);
+  await expect(instructionField(page)).toHaveValue(synopsis);
 });
 
 test("composer sections collapse, expand and persist to localStorage", async ({
@@ -1446,19 +1548,19 @@ test("composer sections collapse, expand and persist to localStorage", async ({
   await mockPromptExpanderApis(page);
   await openSession(page);
 
-  // 並び順: 生成パラメータ → 漫画（コマ割り） → プロンプト／指示 → キャラクタープロンプト
-  //         → i2i設定 → インペイント（部分修正） → 精密参照
+  // 並び順: 生成パラメータ → 漫画（コマ割り） → プロンプト → キャラクタープロンプト
+  //         → 精密参照（登場人物） → i2i設定 → インペイント（部分修正）
   const headings = page.locator(
     ".prompt-expander__composer .prompt-expander__section-toggle",
   );
   await expect(headings).toHaveText([
     /生成パラメータ/,
     /漫画（コマ割り）/,
-    /プロンプト／指示/,
+    /▾プロンプト$/,
     /キャラクタープロンプト/,
+    /精密参照/,
     /i2i設定/,
     /インペイント（部分修正）/,
-    /精密参照/,
   ]);
 
   const paramsToggle = page.getByRole("button", { name: "生成パラメータ" });
@@ -1561,34 +1663,30 @@ test("settings open as a right side panel and remember the state", async ({
     .toBe("false");
 });
 
-test("restore puts the original instruction back and rebuilds the expansion card", async ({
+test("restore puts the instruction and the prompt back into their own fields", async ({
   page,
 }) => {
   await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
   const state = await mockPromptExpanderApis(page);
   await openSession(page);
 
-  const textarea = positiveField(page);
-  await expect(textarea).toHaveValue("");
+  await expect(positiveField(page)).toHaveValue("");
   await page
     .locator(".prompt-expander__entry-list > li")
     .first()
     .getByRole("button", { name: "欄へ復元" })
     .click();
-  // 拡張ありのエントリ: 原文が欄に戻り、変換結果は確認カードとして再現される
-  await expect(textarea).toHaveValue(ENTRY_INSTRUCTION);
+  // 拡張ありのエントリ: 指示は指示欄、最終プロンプトはプロンプト欄へ戻る
+  await expect(instructionField(page)).toHaveValue(ENTRY_INSTRUCTION);
+  await expect(positiveField(page)).toHaveValue(ENTRY_FINAL_PROMPT);
   await expect(negativeField(page)).toHaveValue("lowres");
-  const card = page.getByRole("region", { name: "変換結果（プロンプト）" });
-  await expect(card).toBeVisible();
-  await expect(card.getByLabel("ベースプロンプト")).toHaveValue(
-    ENTRY_FINAL_PROMPT,
-  );
+  await expect(page.getByRole("region", { name: /変換結果/ })).toHaveCount(0);
   // 既定では seed は復元しない（設定の部分更新に seed を含めない）
   await expect.poll(() => state.settingsBodies.length).toBeGreaterThan(0);
   expect(state.settingsBodies.at(-1)).not.toHaveProperty("seed");
 
-  // 再現したカードからそのまま生成すると、原文と拡張モードのメタデータが付く
-  await card.getByRole("button", { name: "この内容で生成" }).click();
+  // そのまま生成すると、元の指示と拡張モードのメタデータが付く
+  await generateButton(page).click();
   await expect.poll(() => state.generateBodies.length).toBe(1);
   expect(state.generateBodies[0]).toMatchObject({
     prompt: ENTRY_FINAL_PROMPT,
@@ -2114,7 +2212,10 @@ test("dropping an image and choosing precise reference is off in economy mode an
       state.settingsBodies.some((b) => b.use_precise_reference === true),
     )
     .toBe(true);
-  const heading = page.getByRole("button", { name: "精密参照", exact: true });
+  // 生成バーにも同名のチップがあるため、入力欄の側の見出しに絞る
+  const heading = page
+    .locator(".prompt-expander__composer")
+    .getByRole("button", { name: "精密参照", exact: true });
   await expect(heading).toHaveAttribute("aria-expanded", "true");
   const section = page.locator(
     ".prompt-expander__section[data-section-id='reference']",
@@ -2124,4 +2225,406 @@ test("dropping an image and choosing precise reference is off in economy mode an
     page.getByRole("checkbox", { name: "精密参照を使う" }),
   ).toBeChecked();
   await expect(section).toBeInViewport();
+});
+
+test("generation shortcuts stay blocked while the API key consent dialog is open", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  const state = await mockPromptExpanderApis(page);
+  // 同意がまだの状態で開く（enableFeatures は同意済みにしているので、その後で消す）
+  await page.addInitScript(() => {
+    window.localStorage.removeItem("novelai_api_key_consent");
+  });
+  await page.goto(`/prompt-expander/${SESSION_ID}`);
+  const dialog = page.getByRole("dialog", { name: "APIキーの利用について" });
+  await expect(dialog).toBeVisible();
+  // 同意ボタンにフォーカスがあり、背後の入力欄へは移れない
+  await expect(
+    dialog.getByRole("button", { name: "同意して続行" }),
+  ).toBeFocused();
+  await expect(positiveField(page)).not.toBeFocused();
+  await positiveField(page)
+    .focus()
+    .catch(() => {});
+  await expect(positiveField(page)).not.toBeFocused();
+  // 生成のショートカットを押しても生成リクエストは飛ばない
+  await page.keyboard.press("Control+Shift+Enter");
+  await page.waitForTimeout(300);
+  expect(state.generateBodies).toHaveLength(0);
+});
+
+test("the generate bar shows the result, clears a hiding filter and moves to the new entry", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  const state = await mockPromptExpanderApis(page);
+  await openSession(page);
+
+  // 新着が隠れる絞り込み（アップロード）にしておく
+  await page
+    .getByRole("group", { name: "履歴の絞り込み" })
+    .getByRole("button", { name: /アップロード/ })
+    .click();
+
+  await positiveField(page).fill("1girl, standing");
+  await generateButton(page).click();
+  await expect.poll(() => state.generateBodies.length).toBe(1);
+
+  const bar = page.getByRole("toolbar", { name: "生成操作" });
+  await expect(bar).toContainText("生成しました");
+  await bar.getByRole("button", { name: "結果を見る" }).click();
+  // 絞り込みが「すべて」に戻り、新着のカードへ移ってフォーカスが入る
+  const newest = page.locator('[data-entry-id="pe-entry-new-1"]');
+  await expect(newest).toBeVisible();
+  await expect(
+    newest.locator(".prompt-expander__entry-image-btn"),
+  ).toBeFocused();
+  // 閉じると消える
+  await bar.getByRole("button", { name: "閉じる" }).click();
+  await expect(bar).not.toContainText("生成しました");
+});
+
+test("chips move keyboard focus to the section heading", async ({ page }) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  await mockPromptExpanderApis(page);
+  await openSession(page);
+  const bar = page.getByRole("toolbar", { name: "生成操作" });
+  await bar
+    .getByRole("button", { name: "NAI Diffusion V4.5 Full", exact: true })
+    .press("Enter");
+  await expect(
+    page
+      .locator(".prompt-expander__composer")
+      .getByRole("button", { name: "生成パラメータ", exact: true }),
+  ).toBeFocused();
+});
+
+test("the workspace becomes one column when the settings panel narrows it", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  await mockPromptExpanderApis(page);
+  await page.setViewportSize({ width: 1101, height: 900 });
+  await openSession(page);
+  const columns = () =>
+    page
+      .locator(".prompt-expander__workspace")
+      .evaluate(
+        (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
+      );
+  // 設定パネルを閉じていれば 2 列
+  expect(await columns()).toBe(2);
+  // 設定パネルを開くと作業域が狭くなるので 1 列
+  await page
+    .locator(".prompt-expander__header")
+    .getByRole("button", { name: "設定" })
+    .click();
+  await expect.poll(columns).toBe(1);
+});
+
+test("the session can be renamed from the workspace header", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  await mockPromptExpanderApis(page);
+  await openSession(page);
+  const header = page.locator(".prompt-expander__header");
+  await header.getByRole("button", { name: "名前変更" }).click();
+  const input = header.getByLabel("セッション名");
+  await expect(input).toBeFocused();
+  // Esc で閉じる
+  await input.press("Escape");
+  await expect(header.getByLabel("セッション名")).toHaveCount(0);
+  await expect(header).toContainText("テストセッション");
+  // Enter で保存すると、見出しと生成履歴の題名が変わる
+  await header.getByRole("button", { name: "名前変更" }).click();
+  await header.getByLabel("セッション名").fill("改名したセッション");
+  await header.getByLabel("セッション名").press("Enter");
+  await expect(header).toContainText("改名したセッション");
+  await expect(header.getByLabel("セッション名")).toHaveCount(0);
+});
+
+test("notifications sit above the generate bar instead of over the header buttons", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  await mockPromptExpanderApis(page);
+  await page.route(
+    (url) => url.pathname.endsWith("/generate"),
+    async (route) => {
+      await route.fulfill({
+        status: 502,
+        json: { detail: { code: "image_failed", message: "timeout" } },
+      });
+    },
+  );
+  await openSession(page);
+  await positiveField(page).fill("1girl, standing");
+  await generateButton(page).click();
+  const toast = page.locator(".notification-toast").first();
+  await expect(toast).toBeVisible();
+  const toastBox = await toast.boundingBox();
+  const barBox = await page
+    .getByRole("toolbar", { name: "生成操作" })
+    .boundingBox();
+  const settingsBox = await page
+    .locator(".prompt-expander__header")
+    .getByRole("button", { name: "設定" })
+    .boundingBox();
+  expect(toastBox && barBox && settingsBox).toBeTruthy();
+  if (!toastBox || !barBox || !settingsBox) return;
+  // 生成バーより上で、見出しの設定ボタンとは重ならない
+  expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(barBox.y);
+  expect(toastBox.y).toBeGreaterThan(settingsBox.y + settingsBox.height);
+  // 見出しの設定ボタンは押せる
+  await page
+    .locator(".prompt-expander__header")
+    .getByRole("button", { name: "設定" })
+    .click();
+});
+
+test("an entry can be set and cleared as the i2i source, and the generate bar shows it", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  await mockPromptExpanderApis(page);
+  await openSession(page);
+  const entry = page.locator(".prompt-expander__entry-list > li").first();
+  const bar = page.getByRole("toolbar", { name: "生成操作" });
+  await expect(bar.getByRole("button", { name: "i2i元あり" })).toHaveCount(0);
+  await entry.getByRole("button", { name: "i2i元にする" }).click();
+  // 選ぶと「解除」に変わり、生成バーにも出る
+  await expect(
+    entry.getByRole("button", { name: "i2i元を解除" }),
+  ).toBeVisible();
+  await expect(bar.getByRole("button", { name: "i2i元あり" })).toBeVisible();
+  await entry.getByRole("button", { name: "i2i元を解除" }).click();
+  await expect(
+    entry.getByRole("button", { name: "i2i元にする" }),
+  ).toBeVisible();
+  await expect(bar.getByRole("button", { name: "i2i元あり" })).toHaveCount(0);
+});
+
+test("the prompt field tells when the instruction changed after creating the prompt", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  const state = await mockPromptExpanderApis(page);
+  await openSession(page);
+  await instructionField(page).fill("赤いドレスの女の子");
+  await instructionToolbar(page)
+    .getByRole("button", { name: "LLMでプロンプト化" })
+    .click();
+  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
+  const notice = page.locator(".prompt-expander__draft-done", {
+    hasText: "プロンプトを作ったあとで指示を変更しました",
+  });
+  await expect(notice).toHaveCount(0);
+  // 指示だけ直すと、プロンプト欄の下に案内と作り直しが出る
+  await instructionField(page).fill("青いドレスの女の子");
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "いまの指示で作り直す" }).click();
+  await expect.poll(() => state.expandBodies.length).toBe(2);
+  expect(state.expandBodies[1]).toMatchObject({
+    instruction: "青いドレスの女の子",
+  });
+  await expect(notice).toHaveCount(0);
+});
+
+test("comic mode keeps the synopsis, storyboard and prompt apart and restores all three", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  const state = await mockPromptExpanderApis(page);
+  await openSession(page);
+  await page.getByLabel("画像モデル").selectOption("nai-diffusion-5-full");
+  await page
+    .locator(".prompt-expander__switch", { hasText: "漫画モード" })
+    .click();
+  const synopsis = "放課後、彼女が制服姿に変わってしまい戸惑う";
+  await instructionField(page).fill(synopsis);
+  await page
+    .getByRole("button", { name: "あらすじからネームを下書き" })
+    .click();
+  await expect(scriptField(page)).not.toHaveValue("");
+  // ネームを手直ししても、あらすじはそのまま見える
+  await scriptField(page).press("End");
+  await scriptField(page).type("！");
+  const script = await scriptField(page).inputValue();
+  await expect(instructionField(page)).toHaveValue(synopsis);
+
+  // ネームからプロンプトを作って生成すると、ネームとあらすじが分けて送られる
+  await scriptToolbar(page)
+    .getByRole("button", { name: "LLMでプロンプト化" })
+    .click();
+  await expect.poll(() => state.expandBodies.length).toBe(1);
+  expect(state.expandBodies[0]).toMatchObject({ instruction: script });
+  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
+  await generateButton(page).click();
+  await expect.poll(() => state.generateBodies.length).toBe(1);
+  expect(state.generateBodies[0]).toMatchObject({
+    instruction: script,
+    synopsis,
+  });
+
+  // 欄を書き換えてから新しいエントリを復元すると、3 つの欄がそれぞれ戻る
+  await instructionField(page).fill("別のあらすじ");
+  await scriptField(page).fill("");
+  await positiveField(page).fill("");
+  await page
+    .locator(".prompt-expander__entry-list > li")
+    .first()
+    .getByRole("button", { name: "欄へ復元" })
+    .click();
+  await expect(instructionField(page)).toHaveValue(synopsis);
+  await expect(scriptField(page)).toHaveValue(script);
+  await expect(positiveField(page)).toHaveValue(EXPANDED_PROMPT);
+});
+
+test("writing directly shows only the prompt field and is remembered", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  const state = await mockPromptExpanderApis(page);
+  await openSession(page);
+
+  const modes = page.getByRole("radiogroup", { name: "プロンプトの入れ方" });
+  await expect(modes.getByRole("radio", { name: "LLMで作る" })).toBeChecked();
+  await expect(instructionField(page)).toBeVisible();
+  await instructionField(page).fill("書きかけの指示");
+
+  // 直接書くと、指示の欄は隠れ、プロンプト欄だけで生成できる
+  await modes
+    .locator(".prompt-expander__radio", { hasText: "直接書く" })
+    .click();
+  await expect(modes.getByRole("radio", { name: "直接書く" })).toBeChecked();
+  await expect(instructionField(page)).toHaveCount(0);
+  await positiveField(page).fill("1girl, maid, cafe");
+  await generateButton(page).click();
+  await expect.poll(() => state.generateBodies.length).toBe(1);
+  expect(state.generateBodies[0]).toMatchObject({
+    prompt: "1girl, maid, cafe",
+    instruction: null,
+    positive_expand_mode: "off",
+  });
+
+  // 再読み込みしても選んだ入れ方は残る
+  await page.reload();
+  await expect(positiveField(page)).toBeVisible();
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "プロンプトの入れ方" })
+      .getByRole("radio", { name: "直接書く" }),
+  ).toBeChecked();
+  await expect(instructionField(page)).toHaveCount(0);
+
+  // LLM で作ったエントリを復元すると、戻した指示が見えるよう「LLMで作る」へ切り替わる
+  await page
+    .locator(".prompt-expander__entry-list > li")
+    .filter({ hasText: ENTRY_INSTRUCTION })
+    .first()
+    .getByRole("button", { name: "欄へ復元" })
+    .click();
+  await expect(instructionField(page)).toHaveValue(ENTRY_INSTRUCTION);
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "プロンプトの入れ方" })
+      .getByRole("radio", { name: "LLMで作る" }),
+  ).toBeChecked();
+});
+
+test("while another session loads, the previous session's fields, history and generate bar are not shown", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  const state = await mockPromptExpanderApis(page);
+  state.sessions.push(
+    sessionPayload({
+      id: "pe-session-2",
+      title: "もうひとつのセッション",
+      entry_count: 0,
+      thumbnail_url: null,
+    }),
+  );
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // 2 つ目のセッションの読み込みだけを止めておく
+  await page.route(
+    (url) => url.pathname === "/api/prompt-expander/sessions/pe-session-2",
+    async (route) => {
+      if (route.request().method() !== "GET") {
+        await route.fallback();
+        return;
+      }
+      await gate;
+      await route.fallback();
+    },
+  );
+  await openSession(page);
+  await positiveField(page).fill("1girl, first session");
+  // 画面を読み込み直さずに、一覧から別のセッションを開く
+  await page.getByRole("button", { name: "← 一覧へ戻る" }).click();
+  await page
+    .getByRole("button", { name: "もうひとつのセッション を開く" })
+    .click();
+  await expect(page).toHaveURL(/\/prompt-expander\/pe-session-2$/);
+
+  // 読み込み中は、前のセッションの欄・生成履歴・生成バーを出さない
+  await expect(
+    page.locator(".prompt-expander__workspace-composer"),
+  ).toContainText("読み込み中…");
+  await expect(
+    page.locator(".prompt-expander__workspace-entries"),
+  ).toContainText("読み込み中…");
+  await expect(positiveField(page)).toHaveCount(0);
+  await expect(generateButton(page)).toHaveCount(0);
+  await expect(page.locator("[data-entry-id]")).toHaveCount(0);
+  await page.keyboard.press("Control+Shift+Enter");
+
+  release();
+  await expect(positiveField(page)).toBeVisible();
+  await expect(positiveField(page)).toHaveValue("");
+  await expect(generateButton(page)).toBeVisible();
+  expect(state.generateBodies).toHaveLength(0);
+});
+
+test("a rename that fails keeps the typed name so it can be saved again", async ({
+  page,
+}) => {
+  await enableFeatures(page, { experimentalPromptExpanderEnabled: true });
+  await mockPromptExpanderApis(page);
+  let failRename = true;
+  await page.route(
+    (url) => url.pathname === `/api/prompt-expander/sessions/${SESSION_ID}`,
+    async (route) => {
+      if (route.request().method() === "PATCH" && failRename) {
+        await route.fulfill({
+          status: 503,
+          json: { detail: { code: "unavailable", message: "unavailable" } },
+        });
+        return;
+      }
+      await route.fallback();
+    },
+  );
+  await openSession(page);
+  const header = page.locator(".prompt-expander__header");
+  await header.getByRole("button", { name: "名前変更" }).click();
+  const input = header.getByLabel("セッション名");
+  await input.fill("改名したセッション");
+  await input.press("Enter");
+  // 失敗しても閉じず、入力した名前が残る
+  await expect(input).toHaveValue("改名したセッション");
+  await expect(input).toBeFocused();
+  await expect(header).not.toContainText("改名したセッション", {
+    useInnerText: true,
+  });
+
+  failRename = false;
+  await input.press("Enter");
+  await expect(header.getByLabel("セッション名")).toHaveCount(0);
+  await expect(header).toContainText("改名したセッション");
 });

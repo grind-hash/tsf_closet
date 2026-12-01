@@ -28,6 +28,7 @@ import PromptExpanderComposer from "./PromptExpanderComposer";
 import PromptExpanderControlBar from "./PromptExpanderControlBar";
 import PromptExpanderEntryList from "./PromptExpanderEntryList";
 import PromptExpanderSessionList from "./PromptExpanderSessionList";
+import PromptExpanderSessionRenameForm from "./PromptExpanderSessionRenameForm";
 import PromptExpanderSettingsPanel, {
   PROMPT_EXPANDER_SETTINGS_PANEL_ID,
 } from "./PromptExpanderSettingsPanel";
@@ -71,6 +72,13 @@ export default function PromptExpanderScreen() {
     const id = segments[2];
     return id ? decodeURIComponent(id) : null;
   }, [location.pathname]);
+  // URL のセッションを読み込み終えるまでは、前に開いていたセッションの欄・生成履歴・生成バーを出さない。
+  // 読み込み中に操作すると、前のセッションの原稿をそのセッションへ生成に送ってしまうため
+  const sessionReady = sessionId !== null && activeSession?.id === sessionId;
+  const sessionPending =
+    sessionId !== null &&
+    !sessionReady &&
+    (loadingSession || activeSession !== null);
 
   const [showSettings, setShowSettings] = usePersistedState<boolean>(
     PROMPT_EXPANDER_SETTINGS_PANEL_OPEN_KEY,
@@ -85,6 +93,12 @@ export default function PromptExpanderScreen() {
     () => !hasApiKeyConsent(),
   );
   const [apiKeyConsentDeclined, setApiKeyConsentDeclined] = useState(false);
+  // 見出しでセッション名を変えている途中か（別のセッションへ移ったら閉じる）
+  const [renamingSession, setRenamingSession] = useState(false);
+  useEffect(() => {
+    void sessionId;
+    setRenamingSession(false);
+  }, [sessionId]);
 
   // ルートに応じて一覧/詳細を読み込む
   useEffect(() => {
@@ -125,12 +139,21 @@ export default function PromptExpanderScreen() {
       showRightPanel={showSettings}
       onToggleRightPanel={toggleSettings}
     >
-      <div className="prompt-expander">
-        <div className="prompt-expander__scroll">
-          <header className="prompt-expander__header">
+      {/* 同意画面（と同意拒否の案内）を出している間は、背後の欄・ボタンへ Tab で入れないようにする */}
+      <div
+        className="prompt-expander"
+        inert={showApiKeyConsent || apiKeyConsentDeclined}
+      >
+        {/* セッション作業中は入力欄と生成履歴を別々にスクロールさせる（幅が広いときだけ。CSS 側） */}
+        <div
+          className={`prompt-expander__scroll${sessionId ? " prompt-expander__scroll--workspace" : ""}`}
+        >
+          <header
+            className={`prompt-expander__header${sessionId ? " prompt-expander__header--compact" : ""}`}
+          >
             <div className="prompt-expander__header-main">
-              {/* セッション作業中は一覧へ戻る導線と、いま開いているセッション名を出す */}
-              {sessionId && (
+              {sessionId ? (
+                // 作業中は入力欄を広く使えるよう、戻る導線・題名・セッション名を 1 行に詰める
                 <div className="prompt-expander__breadcrumb">
                   <button
                     type="button"
@@ -139,33 +162,64 @@ export default function PromptExpanderScreen() {
                   >
                     {t("promptExpander.header.backToList")}
                   </button>
-                  {activeSession && (
-                    <span
-                      className="prompt-expander__breadcrumb-title"
-                      title={activeSession.title}
-                    >
-                      {activeSession.title}
+                  <h1 className="prompt-expander__title">
+                    {t("promptExpander.header.title")}
+                    <span className="feature-chip-experimental">
+                      Experimental
                     </span>
-                  )}
+                  </h1>
+                  {sessionReady &&
+                    activeSession &&
+                    (renamingSession ? (
+                      <PromptExpanderSessionRenameForm
+                        session={activeSession}
+                        onDone={() => setRenamingSession(false)}
+                        className="prompt-expander__header-rename"
+                      />
+                    ) : (
+                      <>
+                        <span
+                          className="prompt-expander__breadcrumb-title"
+                          title={activeSession.title}
+                        >
+                          {activeSession.title ||
+                            t("promptExpander.sessions.untitled")}
+                        </span>
+                        {/* 詳細画面でもセッション名を変えられるようにする（一覧の行と同じ入力欄） */}
+                        <button
+                          type="button"
+                          className="prompt-expander__btn prompt-expander__btn--sm"
+                          onClick={() => setRenamingSession(true)}
+                        >
+                          {t("promptExpander.sessions.rename")}
+                        </button>
+                      </>
+                    ))}
                 </div>
+              ) : (
+                <>
+                  <h1 className="prompt-expander__title">
+                    {t("promptExpander.header.title")}
+                    <span className="feature-chip-experimental">
+                      Experimental
+                    </span>
+                  </h1>
+                  <p className="prompt-expander__subtitle">
+                    {t("promptExpander.header.subtitle")}
+                  </p>
+                </>
               )}
-              <h1 className="prompt-expander__title">
-                {t("promptExpander.header.title")}
-                <span className="feature-chip-experimental">Experimental</span>
-              </h1>
-              <p className="prompt-expander__subtitle">
-                {t("promptExpander.header.subtitle")}
-              </p>
             </div>
             <div className="prompt-expander__header-side">
-              {showUsageBar && anlas?.usage && (
+              {/* 作業中の Anlas と V5 上限は下端の生成バーに常に出すので、ここでは一覧画面だけ */}
+              {!sessionId && showUsageBar && anlas?.usage && (
                 <NovelaiUsageBar
                   usage={anlas.usage}
                   compact
                   className="prompt-expander__usage-bar"
                 />
               )}
-              {anlas && (
+              {!sessionId && anlas && (
                 <span
                   className="prompt-expander__anlas"
                   title={t("promptExpander.header.anlasTitle")}
@@ -199,7 +253,12 @@ export default function PromptExpanderScreen() {
           )}
 
           {errorText && (
-            <div className="prompt-expander__error-row" role="alert">
+            // 生成バーの「詳細を見る」からフォーカスを移せるよう tabIndex を持たせる
+            <div
+              className="prompt-expander__error-row"
+              role="alert"
+              tabIndex={-1}
+            >
               <p className="prompt-expander__error">{errorText}</p>
               <button
                 type="button"
@@ -217,12 +276,12 @@ export default function PromptExpanderScreen() {
                 className="prompt-expander__workspace-composer"
                 aria-label={t("promptExpander.composer.sectionLabel")}
               >
-                {loadingSession && !activeSession ? (
-                  <p className="prompt-expander__empty">
+                {sessionReady ? (
+                  <PromptExpanderComposer />
+                ) : sessionPending ? (
+                  <p className="prompt-expander__empty" role="status">
                     {t("promptExpander.sessions.loading")}
                   </p>
-                ) : activeSession ? (
-                  <PromptExpanderComposer />
                 ) : (
                   <p className="prompt-expander__empty">
                     {t("promptExpander.sessions.notFound")}
@@ -233,7 +292,13 @@ export default function PromptExpanderScreen() {
                 className="prompt-expander__workspace-entries"
                 aria-label={t("promptExpander.entry.sectionLabel")}
               >
-                <PromptExpanderEntryList />
+                {sessionPending ? (
+                  <p className="prompt-expander__empty">
+                    {t("promptExpander.sessions.loading")}
+                  </p>
+                ) : (
+                  <PromptExpanderEntryList />
+                )}
               </section>
             </div>
           ) : (
@@ -241,7 +306,7 @@ export default function PromptExpanderScreen() {
           )}
         </div>
         {/* セクションを開いても生成操作が隠れないよう、下端に固定して置く */}
-        {sessionId && activeSession && <PromptExpanderControlBar />}
+        {sessionReady && <PromptExpanderControlBar />}
       </div>
 
       <AnlasConfirmDialog

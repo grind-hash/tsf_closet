@@ -35,6 +35,9 @@ export const hakoniwa = {
     deleteConfirm: "削除する",
     dayAndResidents: "{{day}}日目・住民{{count}}人・{{presence}}",
     createHeading: "新しい世界をつくる",
+    v5RecommendationTitle: "NAI Diffusion V5 がおすすめです",
+    v5Recommendation:
+      "星屑荘の住民と画風をそろえやすく、背景のない立ち絵を作れます。世界を作ったあとに「設定」タブで選べます（生成には V5 の利用上限を使います）。",
     nameLabel: "世界の名前",
     namePlaceholder: "例: 星屑荘・二周目",
     nameNote:
@@ -68,6 +71,8 @@ export const hakoniwa = {
     female: "女性",
     male: "男性",
   },
+  genderWithLabel: "{{label}}（{{gender}}）",
+
   source: {
     preset: "星屑荘",
     character: "キャラクター",
@@ -142,6 +147,7 @@ export const hakoniwa = {
     continuedMark: "指示した続き",
     instruction: "指示: {{text}}",
     confrontationMark: "対面",
+    inviteMark: "誘い",
     arcContinue: "物語「{{title}}」の続き",
     arcClimax: "物語「{{title}}」の山場",
     arcUnknown: "続いてきた物語",
@@ -150,6 +156,7 @@ export const hakoniwa = {
   },
   adv: {
     narration: "地の文",
+    prev: "前へ",
     generateScene: "場面の絵を生成",
     regenerateScene: "場面の絵を描き直す",
     generating: "場面の絵を生成しています…",
@@ -292,6 +299,9 @@ export const hakoniwa = {
     talking: "考えています…",
     personality: "性格",
     relations: "関係",
+    intimacy: "エッチの記録",
+    intimacyCount: "{{count}}回（初めては{{day}}日目）",
+    intimacyCountNoDay: "{{count}}回",
     callsThem: "（「{{address}}」と呼ぶ）",
     tabsLabel: "{{name}}の詳細",
     tabDirective: "変身・出来事・改変",
@@ -408,6 +418,20 @@ export const hakoniwa = {
     },
     addressNote:
       "出来事や会話のせりふで、この住民がほかの住民を呼ぶときに使います。かなり年上の相手には さん を付けます。",
+    genderLabel: "性別の呼び名（任意）",
+    genderLabelPlaceholder: "例: オトコのコ",
+    genderLabelNote:
+      "表示と、会話・出来事での呼び方に使います。絵に描く体は上で選んだ性別のままです。",
+    relationsHeading: "好感度",
+    relationsHeadingNsfw: "好感度とエッチの記録",
+    playerAffinity: "{{name}}への好感度",
+    residentAffinities: "住民どうしの好感度",
+    affinitiesNote: "住民どうしの値は、相手の側にも同じ値が入ります。",
+    intimacy: "エッチの記録（回数）",
+    intimacyNote:
+      "出来事でエッチな場面があると自動で増えます。0 にすると記録を消します。",
+    intimacyFor: "{{name}}とのエッチの回数",
+    times: "回",
     cancel: "キャンセル",
     save: "保存する",
     saving: "保存しています…",
@@ -450,6 +474,7 @@ export const hakoniwa = {
     appearanceNone: "見た目: 変えない",
     lookStatus: "姿: {{ready}} / {{total}}人",
     lookReady: "姿: 全員ぶん生成済み",
+    lookReadyTargets: "姿: 対象の{{count}}人ぶん生成済み",
     lookStale: "（見た目を変える前の姿が{{count}}人分）",
     synergy: "相性:「{{name}}」と『{{label}}』— {{hint}}",
     synergyActive: "発動中",
@@ -485,6 +510,7 @@ export const hakoniwa = {
       "TavilyのAPIキーが未設定のため、ONにしてもWeb検索は行いません。",
     imageModelHeading: "姿を生成する画像モデル",
     imageModelDefault: "ユーザー設定に従う（{{model}}）",
+    imageModelRecommended: "{{model}}（おすすめ）",
     transparencyNative:
       "いまの設定では、NAI Diffusion V5 の透過生成で背景のない姿を作ります（V5 の利用上限を使います）。",
     transparencyRemoval:
@@ -505,13 +531,33 @@ export const hakoniwa = {
     memoCount: "{{count}} / {{max}}文字",
     memoSave: "メモを保存",
     memoNote:
-      "書いたことは、この世界の常識（みんな昔からそうだと思っていること）として、出来事・一言・会話・反応にすぐ効きます（掟より優先）。住民全員の見た目に関わる内容なら、保存したときに全員の姿も描き直します。",
+      "書いたことは、この世界の常識（みんな昔からそうだと思っていること）として、出来事・一言・会話・反応にすぐ効きます（掟より優先）。住民の見た目に関わる内容なら、住民の本来の性別ごとに判断して、保存したときにその住民の姿も描き直します。",
     memoLookPlanning: "メモが住民の見た目に関わるか確かめています…",
     memoLookHeading: "メモの姿",
     memoLookLabel: "世界のメモの姿",
     memoLookTags: "見た目: {{tags}}",
-    memoLookBodyOnly: "見た目: 体の性別だけ変わる",
     memoLookBody: "体: {{gender}}になる",
+    memoLookBodyKeep: "体はそのまま",
+    memoLookLine: "{{look}}／{{body}}",
+    memoLookUnchanged: "変わらない",
+    memoLookGroup: {
+      female: "本来は女性の住民",
+      male: "本来は男性の住民",
+    },
+    memoLookEdited:
+      "手で直した姿です。「メモから姿を決め直す」で、LLM がメモを読んだ判断に戻せます。",
+    memoLookEdit: "姿を手で直す",
+    memoLookRecheck: "メモから姿を決め直す",
+    memoLookRecheckTitle: "メモから姿を決め直しますか？",
+    memoLookRecheckBody:
+      "手で直した姿は、LLM がメモを読み直して決めた姿に置き換わります。",
+    memoLookEditTitle: "メモの姿を手で直す",
+    memoLookEditSave: "保存する",
+    memoLookEditNote:
+      "住民の本来の性別ごとに、メモで変わる見た目のタグと体の性別を決めます。タグが空で体を「変えない」にした住民は、姿が変わりません。保存すると、姿が変わる住民の姿を描き直します。",
+    memoLookEditTags: "見た目のタグ",
+    memoLookEditTagsPlaceholder:
+      "例: cat ears, maid outfit（空なら見た目は変えない）",
     memoLookNone: "このメモは住民の見た目を変えません（文章にだけ効きます）。",
     memoLookUnchecked: "このメモが見た目に関わるかは、まだ確かめていません。",
     memoLookCheck: "見た目に関わるか確かめる",
@@ -708,11 +754,30 @@ export const hakoniwa = {
       lower: "腰から下",
     },
   },
+  invite: {
+    kind: {
+      date: "{{name}}からのデートのお誘い",
+      intimate: "{{name}}からのエッチのお誘い",
+    },
+    place: "場所: {{place}}",
+    acceptAsFemale: "女性として受ける",
+    acceptAsMale: "男性として受ける",
+    decline: "今回はやめておく",
+    note: "受けると、{{name}}とあなたが一緒に過ごす場面を作って開きます。選んだ性別は、この場面の中だけのものです。",
+    writing: "{{name}}と過ごす場面を書いています…",
+    accepted: "誘いを受けました。",
+    declined: "今回は見送りました。",
+    viewScene: "場面を見る",
+  },
   chat: {
     title: "{{name}}と話す",
     you: "あなた",
     system: "お知らせ",
     affinityChange: "好感度 {{delta}}",
+    aside: {
+      greeting: "一言",
+      touch: "タッチ",
+    },
     log: "ログ",
     logTitle: "会話のログ",
     logClose: "ログを閉じる",

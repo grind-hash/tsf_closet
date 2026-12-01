@@ -10,8 +10,9 @@ import { useTranslation } from "react-i18next";
 import { hakoniwaMediaUrl } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import { useTransparentImages } from "../../hooks/useTransparentImages";
-import { latestExchange } from "./chatExchange";
+import { chatAsideKind, latestExchange } from "./chatExchange";
 import HakoniwaErrorBanner from "./HakoniwaErrorBanner";
+import HakoniwaInviteCard from "./HakoniwaInviteCard";
 import HakoniwaMessageFooter from "./HakoniwaMessageFooter";
 
 // 背景の色は四隅から読み取る(生成画像の背景は白とは限らない)
@@ -75,6 +76,7 @@ export default function HakoniwaChat() {
   const userLine = sending ? draft.trim() : lastPlayerLine;
   const affinityDelta =
     !sending && latest?.role === "resident" ? latest.affinity_delta : null;
+  const latestAside = sending ? null : chatAsideKind(latest);
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -147,6 +149,11 @@ export default function HakoniwaChat() {
             <span className="hakoniwa-adv__speaker">
               {latest ? speakerOf(latest.role) : resident.name}
             </span>
+            {latestAside && (
+              <span className="hakoniwa-adv__progress">
+                {t(`hakoniwa.chat.aside.${latestAside}`)}
+              </span>
+            )}
             {affinityDelta ? (
               <span className="hakoniwa-adv__progress">
                 {t("hakoniwa.chat.affinityChange", {
@@ -204,6 +211,9 @@ export default function HakoniwaChat() {
                 t("hakoniwa.chat.empty", { name: resident.name })
               )}
             </p>
+            {!sending && latest?.invite && (
+              <HakoniwaInviteCard invite={latest.invite} name={resident.name} />
+            )}
           </div>
           <HakoniwaMessageFooter search={sending ? null : latest?.web_search} />
           {/* 入力欄とボタンは1段に並べる(返事の行を残すため、見出しは読み上げ用の名前だけにする) */}
@@ -263,21 +273,39 @@ export default function HakoniwaChat() {
             <p className="hakoniwa-note">{t("hakoniwa.chat.logEmpty")}</p>
           ) : (
             <ol className="hakoniwa-chat__log-list">
-              {chatHistory.map((entry, index) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: 会話は並び順そのものが識別子
-                  key={index}
-                  className={`hakoniwa-chat__entry is-${entry.role}`}
-                >
-                  <span className="hakoniwa-chat__entry-speaker">
-                    {speakerOf(entry.role)}
-                  </span>
-                  <span>{entry.text}</span>
-                  {entry.role === "resident" && (
-                    <HakoniwaMessageFooter search={entry.web_search} />
-                  )}
-                </li>
-              ))}
+              {chatHistory.map((entry, index) => {
+                const aside = chatAsideKind(entry);
+                return (
+                  <li
+                    // biome-ignore lint/suspicious/noArrayIndexKey: 会話は並び順そのものが識別子
+                    key={index}
+                    className={`hakoniwa-chat__entry is-${entry.role}`}
+                  >
+                    <span className="hakoniwa-chat__entry-speaker">
+                      {speakerOf(entry.role)}
+                      {aside && (
+                        <span className="hakoniwa-chat__entry-aside">
+                          {t(`hakoniwa.chat.aside.${aside}`)}
+                        </span>
+                      )}
+                    </span>
+                    <span>{entry.text}</span>
+                    {entry.invite && (
+                      <span className="hakoniwa-chat__entry-invite">
+                        {t(`hakoniwa.invite.kind.${entry.invite.kind}`, {
+                          name: resident.name,
+                        })}
+                        {t("hakoniwa.chronicle.line", {
+                          text: entry.invite.line,
+                        })}
+                      </span>
+                    )}
+                    {entry.role === "resident" && (
+                      <HakoniwaMessageFooter search={entry.web_search} />
+                    )}
+                  </li>
+                );
+              })}
             </ol>
           )}
         </aside>

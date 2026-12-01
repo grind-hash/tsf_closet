@@ -72,6 +72,31 @@ export function openPromptExpanderSection(id: string) {
   setSectionOpen(id, true);
 }
 
+/**
+ * 指定セクションを開き、開いた描画の後でそこまでスクロールする。
+ * 生成バーの要約チップや登場人物のチップから、目当ての欄へ移るときに使う。
+ */
+export function revealPromptExpanderSection(
+  id: string,
+  options: { focus?: boolean } = {},
+) {
+  openPromptExpanderSection(id);
+  if (typeof window === "undefined") return;
+  // 開閉の反映（React の再描画）を待ってから位置を取る
+  window.requestAnimationFrame(() => {
+    const section = document.querySelector<HTMLElement>(
+      `.prompt-expander__section[data-section-id="${id}"]`,
+    );
+    section?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    // キーボードで移ったときも続けてその設定に入れるよう、見出しのボタンへフォーカスを移す
+    if (options.focus !== false) {
+      section
+        ?.querySelector<HTMLElement>(".prompt-expander__section-toggle")
+        ?.focus({ preventScroll: true });
+    }
+  });
+}
+
 /** 表示中のセクションをまとめて開閉する（画面下部のコントロールエリアから呼ぶ） */
 export function setAllPromptExpanderSections(open: boolean) {
   const next = { ...readMap() };

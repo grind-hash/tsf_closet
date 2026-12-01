@@ -114,7 +114,8 @@ export const guide = {
         items: [
           'Add up to 6 reference images under "Precise reference", separate from the i2i source, to keep faces or clothes consistent. The type and strength are set per image. Each reference costs 5 extra Anlas. Available with V4.5 and V5 (except economy mode).',
           'V5 offers the "Outfit" reference type and "Also reference outfit", with strength up to 5.0. With V5 it cannot be combined with inpainting.',
-          "Give a character reference a name and appearance tags to make it part of the cast. When converting with character prompts on, it is matched to a character prompt by name, and traits such as hair color are filled in from the appearance tags only when the prompt lacks them. In manga mode, storyboard drafts use the names as speakers.",
+          "Give a character reference a name and appearance tags to make it part of the cast. When converting with character prompts on, it is matched to a character prompt by name, and missing traits such as hair color are filled in from the appearance tags. Storyboard drafts use the names as speakers.",
+          "In manga, character prompts keep only looks and clothes, while actions and lines go in the panel description, naming each character by looks such as hair color. Restore also brings back precise references (except uploads) with their names.",
           "Only V5 can keep several referenced characters apart (V4.5 blends them into one person). With two or more, a strength around 0.5 is recommended. Characters with similar hair colors blend easily.",
           "References apply to the whole page, so in a manga even panels before a transformation lean toward the referenced look. A panel showing everyone may leave one character out.",
         ],
@@ -123,6 +124,25 @@ export const guide = {
         heading: "Choosing images",
         items: [
           'For the i2i source, the inpaint source and precise reference images, press "Choose from list" to pick from Prompt Expander entries, sessions, favorites or character portraits. A character portrait is used as an uploaded image for the i2i source, and as a character with its name and appearance tags for precise references.',
+        ],
+      },
+      {
+        heading: "Creating the prompt",
+        items: [
+          'The prompt section switches between "Create with the LLM" and "Write directly". Writing directly shows only the prompt field and hides the instruction and storyboard fields (what you wrote in them is kept). Either way, generation sends the prompt field.',
+          'With "Create with the LLM", press "Convert to prompt" on the instruction field and the result goes into the prompt field. The instruction is not changed, so you can edit it and create the prompt again. "Undo" below the prompt field brings back the previous prompt.',
+          'In comic mode, "Draft a storyboard from the synopsis" on the synopsis field puts a suggestion into the storyboard field. Edit the storyboard, then press "Convert to prompt" on the storyboard field. To skip the storyboard, press "Convert without storyboard" on the synopsis field. "Restore to fields" puts the synopsis, storyboard and prompt back into their own fields.',
+          'For the next page of a comic, first pick earlier pages with "Add to story so far" on history cards (up to 5 pages). The storyboard draft and prompt creation then continue the story, carrying over outfits, looks and the location from the last page. Picked pages are listed in story order above the synopsis field and are kept with the session draft.',
+          "If you edit the instruction or storyboard after creating the prompt, a button to create it again from the current text appears below the prompt field. If you generate as it is, the history keeps the text the prompt was made from.",
+        ],
+      },
+      {
+        heading: "Handy controls",
+        items: [
+          "In the instruction or storyboard field, Ctrl+Enter (⌘+Enter on Mac) runs the next step (drafting a storyboard from a comic synopsis, otherwise converting to a prompt), and Ctrl+Shift+Enter generates.",
+          "Click a chip in the generate bar at the bottom (model, comic, precise reference and so on) to open that setting's section and jump to it. Anlas and the V5 limit are always shown in this bar.",
+          'When generation finishes, the generate bar shows "Show result" (or "Show details" on failure) to jump to the new image or the error. If "Restore to fields" replaced what you were writing, use "Undo" below the prompt field.',
+          "What you are writing in the fields (instruction, storyboard and prompt), including edits on the negative conversion card, is kept per session, so it comes back when you switch sessions or reload the page (closing the tab clears it). If you switch sessions while a conversion or storyboard draft is running, the result goes to the session you asked from.",
         ],
       },
       {
@@ -135,7 +155,7 @@ export const guide = {
   },
   characterChat: {
     title: "Character Chat",
-    desc: "Talk one-on-one with a character outside the TSF scenario. The guide character Serena remembers your tastes and past play and looks things up when you ask about recent sessions or tendencies. You can also bring back a character from a past session with the feelings they had at that point, choose the appearance from past images, and ask for a change of clothes to redraw the portrait.",
+    desc: "Talk one-on-one with a character outside the TSF scenario. The guide character Serena remembers your tastes and past play and looks things up when you ask about recent sessions, tendencies or what changed in recent app updates. You can also bring back a character from a past session with the feelings they had at that point, choose the appearance from past images, and ask for a change of clothes to redraw the portrait.",
     note: 'Each reply first decides what to look up, so replies take a little longer than a plain chat. Asking for a change of clothes also runs image generation. Optionally, turning on "Let Serena check the weather" and "Let Serena search the web" in the settings screen lets her look up the weather and recent topics on the web (requires server-side setup).',
     open: "Open Character Chat",
   },
@@ -191,13 +211,15 @@ export const guide = {
         heading: "Creating a world",
         items: [
           "Besides the 5 residents of Stardust House, you can bring in characters you made on the Characters screen (those with a portrait) or residents you write yourself.",
+          "For NovelAI portraits with transparent backgrounds, we recommend NAI Diffusion V5 (Curated in all-ages mode, Full in NSFW mode). Select it in your world’s Settings tab. Generation counts toward your V5 usage limit.",
           'Open "Advanced settings" on the creation screen to use random residents and an experiment theme. "Random residents" puts together residents with different names, personalities and looks (regenerate any one with "Regenerate"; uses text generation).',
           'With "Also generate portraits and dress looks after creating" (on by default), random residents get their portrait and dress look one resident at a time during the opening (two images each). If it is off, "Generate looks for residents without a portrait" on the Residents tab draws them later.',
           "Pick an experiment theme (keep the swap going, a week of the dress rule, grow the strangeness to a confrontation, transformation experiment, free experiment, or write your own) and its progress appears in the recap. A theme you write also gently shapes events and conversations.",
           '"You and the residents" (also on the Settings tab): with Familiar face (default) they know you, and a look you give them in chat raises their feelings toward you if they wanted it, or lowers them if not. With Unseen presence you are a mysterious voice and an invisible hand; as world strangeness grows they look for you, and after the confrontation it works like Familiar face.',
           'Right after you create a world, an opening introduces its residents and "You and the residents" (click to advance; Skip or Esc closes it). Your first world also gets an explanation of rules, getting involved and how a day goes. Replay it with "Replay the opening" on the Settings tab.',
           "Under Dollhouse on the Settings screen, set the defaults for new worlds (web search, your name, You and the residents, world strangeness, portraits for random residents) and whether the opening plays and includes how to play (first world only, every time, never).",
-          "Whatever you write in the world memo on the Settings tab becomes this world’s common sense (what everyone believes has always been true) and applies right away to every generation, ahead of the rules. If it changes how every resident looks, saving it generates a memo look for every resident, one at a time (the same memo is not checked again).",
+          "Whatever you write in the world memo on the Settings tab becomes this world’s common sense (what everyone believes has always been true) and applies right away to every generation, ahead of the rules. If it changes how residents look, it is judged per original sex (female, male), and saving it draws a memo look for each resident who changes, one at a time (the same memo is not rechecked).",
+          "If the memo look is judged wrong, “Set the look by hand” lets you fix the look tags and body sex for each original sex (a sex with empty tags and the body set to “Keep” does not change). “Redecide from the memo” has the LLM judge again.",
         ],
       },
       {
@@ -263,6 +285,8 @@ export const guide = {
           '"Continue scene" lets you order how any of today’s events continues, with the same residents in the same place (your order can move them). It stays in the chronicle as an "Ordered continuation", and world strangeness rises only a little. Turn on "Also draw the scene picture" to have the next scene open with its own picture (on by default when the current scene has one).',
           '"Draw this scene" generates one picture of the event’s residents in their current looks. Events with contact or closeness are marked "Worth a picture".',
           "The outfit changes to fit the scene only in the picture (nude or a towel in the bathroom, a swimsuit at the beach and so on; nude only with NSFW mode on). The residents’ looks and portraits stay the same.",
+          "In sexual scenes with NSFW mode on, the picture shows the act you ordered. Unless the scene says they undress, they keep their clothes on.",
+          "If you advanced by mistake, use “Back” at the bottom or the ← key to go back one beat. Beats you have read stay in the log.",
         ],
       },
       {
@@ -271,6 +295,18 @@ export const guide = {
           'Switch the toggle on the Residents tab to "Rewrite" to rewrite the world’s common sense about that resident (for example, "has been working as a maid for years"). Unlike a transformation, the resident and everyone else take it as always having been true, and a moment of the new everyday life goes into the chronicle (uses text generation).',
           'With "Change the look too" on, one look that fits the rewrite is generated (when off, no image is made and it applies right away). Each resident can have up to 5 rewrites; remove one with × in the list, which also undoes the look it gave.',
           "A rewrite also rewrites the world, so world strangeness builds up.",
+        ],
+      },
+      {
+        heading: "Affinity, records and invitations",
+        items: [
+          "Write a “Gender term” (for example Otokonoko) when editing a resident to use it on screen and in how talks and events refer to them. The body drawn in pictures keeps the gender you chose (female or male).",
+          "Open “Affinity” (“Affinity and intimacy record” in NSFW mode) when editing a resident to change their affinity toward you and between residents. A value between residents is set on both sides.",
+          "In NSFW mode, how many times each pair had a sex scene in events is counted as the “Intimacy record” and shown under Profile. You can also change the counts when editing, and they are reflected in talks and events. Events from before this feature are not counted.",
+          "When you chat with a resident whose affinity toward you is “Close” (30 or more), they may add a date invitation to their reply (and an intimate one in NSFW mode; once a day per resident; in a world where you are unseen, only after the confrontation).",
+          "Pick “Accept as a woman” or “Accept as a man” on the invitation card to choose your gender for that scene; a scene of the two of you is written and opened as a scene (uses text generation). Invitations from residents with a male body can only be accepted as a woman.",
+          "Accepting a date raises affinity a little, and accepting an intimate invitation adds one to the intimacy record. “Not this time” declines it. You cannot order a continuation of an accepted invitation scene.",
+          "Remarks and touch reactions are kept in the conversation history, so the resident remembers them in later chats (marked “Remark” or “Touch” in the log).",
         ],
       },
       {

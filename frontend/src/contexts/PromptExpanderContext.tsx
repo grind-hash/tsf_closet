@@ -20,6 +20,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { fetchAnlasBalance } from "../apis/anlas";
+import { getCharacterPreset } from "../apis/characters";
 import { getMemoryText } from "../apis/memory";
 import {
   createPromptExpanderSession,
@@ -33,6 +34,7 @@ import {
   generatePromptExpanderImage,
   type PromptExpanderCastMember,
   type PromptExpanderEntry,
+  type PromptExpanderEntryReference,
   type PromptExpanderGenerateRequest,
   type PromptExpanderMangaOptions,
   type PromptExpanderReferenceRequest,
@@ -70,6 +72,7 @@ import {
   PROMPT_EXPANDER_IMAGE_MODEL_OPTIONS,
   PROMPT_EXPANDER_IMAGE_SIZES,
   PROMPT_EXPANDER_REFERENCE_MAX_COUNT,
+  PROMPT_EXPANDER_STORY_CONTEXT_MAX,
   type PromptExpanderImageSize,
   type PromptExpanderReferenceType,
   type PromptExpandMode,
@@ -78,12 +81,21 @@ import {
 } from "../constants/promptExpander";
 import { usePersistedState } from "../hooks/usePersistedState";
 import type { AnlasBalance } from "../types";
+import { mediaUrl } from "../utils/adventureFormat";
 import { ApiError } from "../utils/http";
 import {
   clampReferenceStrength,
   isReferenceTypeSupported,
 } from "../utils/preciseReferences";
-import { readStorageFlag, writeStorageFlag } from "../utils/storage";
+import { isEntryFromScript } from "../utils/promptExpanderEntry";
+import { compareEntriesByCreation } from "../utils/promptExpanderStoryContext";
+import {
+  readStorage,
+  readStorageFlag,
+  removeStorage,
+  writeStorage,
+  writeStorageFlag,
+} from "../utils/storage";
 import { useNotification } from "./NotificationContext";
 import { useSettings } from "./SettingsContext";
 
@@ -167,22 +179,26 @@ export interface PromptExpanderMask {
   label: string;
 }
 
-/** LLM 拡張の結果（欄の直下のインラインカードで編集可能） */
-export interface PromptExpanderPendingExpansion {
-  target: PromptExpanderExpansionTarget;
-  /** 拡張時に選ばれていたモード（履歴メタデータ用に保持する） */
-  mode: PromptExpandMode;
-  /** 拡張に使った指示文（target="positive" のとき） */
-  instruction: string | null;
-  positivePrompt: string | null;
-  characterPrompts: string[] | null;
-  negativePrompt: string | null;
-}
+/** 直近の生成の結果。成功は開始元のセッションとエントリ、失敗はエラー文を持つ */
+export type PromptExpanderGenerateOutcome =
+  | { status: "success"; sessionId: string; entryId: string }
+  | { status: "error"; sessionId: string; message: string };
 
-/** 正プロンプト欄の内容が拡張結果由来であることを示す（履歴メタデータ用） */
+/** プロンプトを作る元の欄（指示・あらすじの欄 or ネームの欄） */
+export type PromptExpanderPromptSource = "instruction" | "script";
+
+/** プロンプト欄の入れ方（LLM で作る or 直接書く）。直接書くでは指示・ネームの欄を出さない */
+export type PromptExpanderPromptInputMode = "assist" | "direct";
+
+/** プロンプト欄の内容が LLM で作ったものであることを示す（履歴メタデータ用） */
 export interface PromptExpanderPositiveOrigin {
   mode: PromptExpandMode;
+  /** プロンプトを作った欄の文（指示 or ネーム） */
   instruction: string;
+  /** プロンプトを作った欄 */
+  source: PromptExpanderPromptSource;
+  /** ネームから作ったときの、ネームの下書き元のあらすじ */
+  synopsis: string | null;
 }
 
 /** ネガティブ欄の内容が拡張結果由来であることを示す */
@@ -190,9 +206,295 @@ export interface PromptExpanderNegativeOrigin {
   mode: PromptExpandMode;
 }
 
+/** ネガティブ欄の変換カード（欄の直下で手直しして、欄へ反映するか、そのまま生成する） */
+export interface PromptExpanderNegativeExpansion {
+  mode: PromptExpandMode;
+  negativePrompt: string;
+}
+
+/** プロンプトを作り直す前の内容（「元に戻す」用）。欄が作った内容のままのあいだ戻せる */
+export interface PromptExpanderPromptUndo {
+  prompt: string;
+  characterMode: boolean;
+  characterSlots: string[];
+  origin: PromptExpanderPositiveOrigin | null;
+  /** 作り直して欄に入れた内容 */
+  applied: string;
+}
+
+/** ネームを下書きし直す前の内容（「元に戻す」用） */
+export interface PromptExpanderScriptUndo {
+  script: string;
+  /** 下書きして欄に入れた内容 */
+  applied: string;
+}
+
+/** セッションごとの書きかけ。同じタブの再読み込みでも残るよう sessionStorage に置く */
+interface SessionDraft {
+  version: 2;
+  instructionText: string;
+  scriptText: string;
+  /** プロンプト欄（生成で送る内容） */
+  positiveText: string;
+  negativeText: string;
+  characterSlots: string[];
+  positiveOrigin: PromptExpanderPositiveOrigin | null;
+  negativeOrigin: PromptExpanderNegativeOrigin | null;
+  negativeExpansion: PromptExpanderNegativeExpansion | null;
+  promptUndo: PromptExpanderPromptUndo | null;
+  scriptUndo: PromptExpanderScriptUndo | null;
+  /** これまでの話に選んだエントリの ID（漫画で続きのページを作るときに LLM へ渡す） */
+  storyContextEntryIds: string[];
+}
+
+const EMPTY_SESSION_DRAFT: SessionDraft = {
+  version: 2,
+  instructionText: "",
+  scriptText: "",
+  positiveText: "",
+  negativeText: "",
+  characterSlots: [],
+  positiveOrigin: null,
+  negativeOrigin: null,
+  negativeExpansion: null,
+  promptUndo: null,
+  scriptUndo: null,
+  storyContextEntryIds: [],
+};
+
+const SESSION_DRAFT_KEY_PREFIX = "prompt_expander_draft:";
+
+function sessionDraftKey(sessionId: string): string {
+  return `${SESSION_DRAFT_KEY_PREFIX}${sessionId}`;
+}
+
+function draftText(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isExpandMode(value: unknown): value is PromptExpandMode {
+  return value === "off" || value === "japanese" || value === "tags";
+}
+
+function readPositiveOrigin(
+  value: unknown,
+): PromptExpanderPositiveOrigin | null {
+  if (!isRecord(value) || typeof value.instruction !== "string") return null;
+  return {
+    mode: isExpandMode(value.mode) ? value.mode : "tags",
+    instruction: value.instruction,
+    source: value.source === "script" ? "script" : "instruction",
+    synopsis: typeof value.synopsis === "string" ? value.synopsis : null,
+  };
+}
+
+function readSlots(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((slot): slot is string => typeof slot === "string")
+    : [];
+}
+
+/**
+ * 欄を分ける前（プロンプト欄 1 つに指示・ネーム・プロンプトを順に入れていた形）の書きかけを読み替える。
+ * 拡張結果を反映済みならプロンプト欄へ、ネームを下書きした後ならネーム欄へ、それ以外は指示欄へ入れる
+ */
+function readLegacySessionDraft(data: Record<string, unknown>): SessionDraft {
+  const text = draftText(data.positiveText);
+  const draft: SessionDraft = {
+    ...EMPTY_SESSION_DRAFT,
+    negativeText: draftText(data.negativeText),
+    characterSlots: readSlots(data.characterSlots),
+    negativeOrigin: isRecord(data.negativeOrigin)
+      ? {
+          mode: isExpandMode(data.negativeOrigin.mode)
+            ? data.negativeOrigin.mode
+            : "tags",
+        }
+      : null,
+  };
+  const backup = isRecord(data.scriptDraftBackup)
+    ? {
+        source: draftText(data.scriptDraftBackup.source),
+        script: draftText(data.scriptDraftBackup.script),
+      }
+    : null;
+  const origin = readPositiveOrigin(data.positiveOrigin);
+  if (origin) {
+    const fromScript = backup !== null && backup.script === origin.instruction;
+    draft.positiveText = text;
+    draft.positiveOrigin = {
+      ...origin,
+      source: fromScript ? "script" : "instruction",
+      synopsis: fromScript ? backup.source : null,
+    };
+    if (fromScript) {
+      draft.instructionText = backup.source;
+      draft.scriptText = backup.script;
+    } else {
+      draft.instructionText = origin.instruction;
+    }
+  } else if (backup) {
+    draft.instructionText = backup.source;
+    draft.scriptText = text;
+  } else {
+    draft.instructionText = text;
+  }
+  const cards = isRecord(data.pendingExpansions)
+    ? data.pendingExpansions
+    : null;
+  const negativeCard =
+    cards && isRecord(cards.negative) ? cards.negative : null;
+  if (negativeCard && typeof negativeCard.negativePrompt === "string") {
+    draft.negativeExpansion = {
+      mode: isExpandMode(negativeCard.mode) ? negativeCard.mode : "tags",
+      negativePrompt: negativeCard.negativePrompt,
+    };
+  }
+  return draft;
+}
+
+function readSessionDraft(sessionId: string): SessionDraft | null {
+  const raw = readStorage("session", sessionDraftKey(sessionId));
+  if (!raw) return null;
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (!isRecord(data)) return null;
+    if (data.version !== 2) return readLegacySessionDraft(data);
+    const negativeExpansion = isRecord(data.negativeExpansion)
+      ? {
+          mode: isExpandMode(data.negativeExpansion.mode)
+            ? data.negativeExpansion.mode
+            : "tags",
+          negativePrompt: draftText(data.negativeExpansion.negativePrompt),
+        }
+      : null;
+    const promptUndo = isRecord(data.promptUndo)
+      ? {
+          prompt: draftText(data.promptUndo.prompt),
+          characterMode: data.promptUndo.characterMode === true,
+          characterSlots: readSlots(data.promptUndo.characterSlots),
+          origin: readPositiveOrigin(data.promptUndo.origin),
+          applied: draftText(data.promptUndo.applied),
+        }
+      : null;
+    const scriptUndo = isRecord(data.scriptUndo)
+      ? {
+          script: draftText(data.scriptUndo.script),
+          applied: draftText(data.scriptUndo.applied),
+        }
+      : null;
+    return {
+      version: 2,
+      instructionText: draftText(data.instructionText),
+      scriptText: draftText(data.scriptText),
+      positiveText: draftText(data.positiveText),
+      negativeText: draftText(data.negativeText),
+      characterSlots: readSlots(data.characterSlots),
+      positiveOrigin: readPositiveOrigin(data.positiveOrigin),
+      negativeOrigin: isRecord(data.negativeOrigin)
+        ? {
+            mode: isExpandMode(data.negativeOrigin.mode)
+              ? data.negativeOrigin.mode
+              : "tags",
+          }
+        : null,
+      negativeExpansion,
+      promptUndo,
+      scriptUndo,
+      // これまでの話を足す前の書きかけには無いので、空として読む
+      storyContextEntryIds: readSlots(data.storyContextEntryIds),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isEmptyDraft(draft: SessionDraft): boolean {
+  return (
+    !draft.instructionText &&
+    !draft.scriptText &&
+    !draft.positiveText &&
+    !draft.negativeText &&
+    draft.characterSlots.length === 0 &&
+    !draft.negativeExpansion &&
+    !draft.promptUndo &&
+    !draft.scriptUndo &&
+    draft.storyContextEntryIds.length === 0
+  );
+}
+
+function writeSessionDraft(sessionId: string, draft: SessionDraft): void {
+  if (isEmptyDraft(draft)) {
+    removeStorage("session", sessionDraftKey(sessionId));
+    return;
+  }
+  writeStorage("session", sessionDraftKey(sessionId), JSON.stringify(draft));
+}
+
+/**
+ * 開いていないセッションの書きかけを書き換える。
+ * LLM に頼んだあとで別のセッションへ移ったとき、届いた結果を依頼元のセッションにだけ入れるために使う
+ */
+function updateStoredSessionDraft(
+  sessionId: string,
+  update: (draft: SessionDraft) => SessionDraft,
+): void {
+  writeSessionDraft(
+    sessionId,
+    update(readSessionDraft(sessionId) ?? EMPTY_SESSION_DRAFT),
+  );
+}
+
+/** 「欄へ復元」の前に控える内容 */
+/** 実行中の LLM 呼び出し（ネーム下書き・プロンプト化・ネガティブの変換） */
+interface PendingLlmCall {
+  /** 依頼したセッション */
+  sessionId: string | null;
+  /** 欄を丸ごと置き換えたので、届いた結果もエラーも欄へ入れない */
+  discarded: boolean;
+}
+
+interface RestoreSnapshot {
+  instructionText: string;
+  scriptText: string;
+  positiveText: string;
+  negativeText: string;
+  characterMode: boolean;
+  characterSlots: string[];
+  positiveOrigin: PromptExpanderPositiveOrigin | null;
+  negativeOrigin: PromptExpanderNegativeOrigin | null;
+  negativeExpansion: PromptExpanderNegativeExpansion | null;
+  promptUndo: PromptExpanderPromptUndo | null;
+  scriptUndo: PromptExpanderScriptUndo | null;
+  promptInputMode: PromptExpanderPromptInputMode;
+  settings: PromptExpanderSettingsPatch;
+  references: PromptExpanderReference[];
+  inpaintMask: PromptExpanderMask | null;
+  restoredPositive: string;
+}
+
+/**
+ * 生成履歴でエントリを見せたあとにフォーカスする先。
+ * image はカードの画像（プレビューを開く）、story は「これまでの話に入れる／外す」ボタン
+ */
+export type PromptExpanderEntryRevealFocus = "image" | "story";
+
+/** 生成履歴で見せたいエントリ。同じエントリを続けて見せられるよう連番を付ける */
+export interface PromptExpanderEntryRevealRequest {
+  entryId: string;
+  seq: number;
+  focus: PromptExpanderEntryRevealFocus;
+}
+
 /** 欄の近くに出す拡張エラー */
 export interface PromptExpanderExpansionError {
   target: PromptExpanderExpansionTarget;
+  /** 正プロンプト側のときの、操作した欄（指示・あらすじ or ネーム） */
+  field?: PromptExpanderPromptSource;
   /** API の detail.code（memory_empty / llm_failed 等）または FE 側の検証コード */
   code: string | null;
   message: string;
@@ -233,9 +535,21 @@ interface PromptExpanderContextValue {
   expandingTarget: PromptExpanderExpansionTarget | null;
   /** 「あらすじからネームを下書き」の実行中 */
   draftingScript: boolean;
-  /** 直近のネーム下書き（元の文と結果。欄が結果のままなら「元の文に戻す」が使える） */
-  scriptDraftBackup: { source: string; script: string } | null;
   generating: boolean;
+  /** 生成中のセッション ID（生成中でなければ null）。履歴の「生成しています」はこれが開いているセッションのときだけ出す */
+  generatingSessionId: string | null;
+  /** 直近の生成の結果（生成バーに出す）。次の生成を始めるか、閉じると消える */
+  lastGenerateOutcome: PromptExpanderGenerateOutcome | null;
+  dismissGenerateOutcome: () => void;
+  /** 生成履歴で見せたいエントリ（「結果を見る」で設定し、EntryList が絞り込みを解いてそこへ移る） */
+  entryRevealRequest: PromptExpanderEntryRevealRequest | null;
+  /** focus を story にすると、移った先で「これまでの話に入れる」ボタンを目立たせてフォーカスする */
+  requestEntryReveal: (
+    entryId: string,
+    focus?: PromptExpanderEntryRevealFocus,
+  ) => void;
+  /** EntryList が見せ終えた要求を消す（一覧を開き直したときに、前の要求でもう一度動かないように） */
+  completeEntryReveal: (seq: number) => void;
   uploading: boolean;
   suggesting: boolean;
   error: string | null;
@@ -266,20 +580,36 @@ interface PromptExpanderContextValue {
   inpaintMask: PromptExpanderMask | null;
   /** インペイントが実際に生成へ載る状態か（設定 ON かつ i2i 元あり かつ マスクあり） */
   inpaintActive: boolean;
+  /** プロンプト欄の入れ方（LLM で作る or 直接書く）。localStorage に保つ */
+  promptInputMode: PromptExpanderPromptInputMode;
+  /** 指示（漫画モードではあらすじ）の欄。利用者が書く。LLM は書き換えない */
+  instructionText: string;
+  /** ネームの欄（漫画モード）。LLM の下書きが入り、手直しできる */
+  scriptText: string;
+  /** プロンプト欄（生成で送る内容）。プロンプト化の結果が入り、直接書いてもよい */
   positiveText: string;
   positiveMode: PromptExpandMode;
   positiveOrigin: PromptExpanderPositiveOrigin | null;
+  /** プロンプトを作り直す前の内容（欄が作った内容のままなら「元に戻す」が使える） */
+  promptUndo: PromptExpanderPromptUndo | null;
+  /** ネームを下書きし直す前の内容 */
+  scriptUndo: PromptExpanderScriptUndo | null;
   characterMode: boolean;
   characterSlots: string[];
   characterSlotsOverCap: boolean;
   /** 漫画モードが実際に効く状態か（設定 ON かつ V5 系モデル） */
   mangaActive: boolean;
+  /** これまでの話に選んだエントリ（開いているセッションにあるものだけ、生成した順） */
+  storyContextEntries: PromptExpanderEntry[];
+  /** storyContextEntries の ID（漫画のネーム下書き・プロンプト化に送る） */
+  storyContextEntryIds: string[];
   /** 正プロンプト拡張に実際に使うモード（漫画モード中は "tags" 固定） */
   effectivePositiveMode: PromptExpandMode;
   negativeText: string;
   negativeMode: PromptExpandMode;
   negativeOrigin: PromptExpanderNegativeOrigin | null;
-  pendingExpansion: PromptExpanderPendingExpansion | null;
+  /** ネガティブ欄の変換カード */
+  negativeExpansion: PromptExpanderNegativeExpansion | null;
   pendingUsageWarn: PromptExpanderGenerateRequest | null;
   /** 精密参照の Anlas 確認待ちの生成ペイロード */
   pendingReferenceWarn: PromptExpanderGenerateRequest | null;
@@ -289,7 +619,8 @@ interface PromptExpanderContextValue {
   // アクション: セッション
   loadSessions: () => Promise<void>;
   createSession: (title?: string) => Promise<PromptExpanderSession | null>;
-  renameSession: (id: string, title: string) => Promise<void>;
+  /** 保存できたら true。失敗したら通知を出して false */
+  renameSession: (id: string, title: string) => Promise<boolean>;
   deleteSession: (id: string) => Promise<void>;
   openSession: (id: string) => Promise<void>;
   // アクション: 設定
@@ -307,6 +638,9 @@ interface PromptExpanderContextValue {
   clearReferences: () => void;
   setInpaintMask: (mask: PromptExpanderMask | null) => void;
   clearInpaintMask: () => void;
+  setPromptInputMode: (mode: PromptExpanderPromptInputMode) => void;
+  setInstructionText: (text: string) => void;
+  setScriptText: (text: string) => void;
   setPositiveText: (text: string) => void;
   setPositiveMode: (mode: PromptExpandMode) => void;
   setCharacterMode: (on: boolean) => void;
@@ -320,29 +654,40 @@ interface PromptExpanderContextValue {
     file: File,
     options: PromptExpanderUploadOptions,
   ) => Promise<boolean>;
-  /** 正プロンプト欄の指示を拡張し、欄の直下に確認カードを出す */
-  expandPositive: () => Promise<void>;
+  /** 指示（あらすじ）欄かネーム欄の文から LLM でプロンプトを作り、プロンプト欄へ入れる */
+  expandPositive: (field: PromptExpanderPromptSource) => Promise<void>;
+  /** プロンプトを作り直す前の内容に戻す */
+  undoPrompt: () => void;
   /** ネガティブ欄の内容を拡張し、欄の直下に確認カードを出す */
   expandNegative: () => Promise<void>;
-  /** 正プロンプト欄のあらすじを、記法付きのネームに LLM で書き換える（漫画モード） */
+  /** あらすじ欄から、記法付きのネームを LLM で下書きしてネーム欄へ入れる（漫画モード） */
   draftScript: () => Promise<void>;
-  /** ネーム下書き前の文に戻す */
-  undoScriptDraft: () => void;
-  /** 編集済みの拡張結果を欄へ書き戻してカードを閉じる */
-  applyExpansion: (edited: PromptExpanderPendingExpansion) => void;
-  /** 編集済みの拡張結果からそのまま生成する（欄も確認カードも変更しない） */
-  generateFromExpansion: (
-    edited: PromptExpanderPendingExpansion,
-  ) => Promise<void>;
-  discardExpansion: () => void;
+  /** ネームを下書きし直す前の内容に戻す */
+  undoScript: () => void;
+  /** これまでの話に入れる・外す（上限に達していれば入れない） */
+  toggleStoryContextEntry: (entryId: string) => void;
+  removeStoryContextEntry: (entryId: string) => void;
+  clearStoryContext: () => void;
+  /** ネガティブの変換カードの内容を欄へ書き戻してカードを閉じる */
+  applyNegativeExpansion: () => void;
+  /** ネガティブの変換カードの内容でそのまま生成する（欄もカードも変更しない） */
+  generateFromNegativeExpansion: () => Promise<void>;
+  /** ネガティブの変換カードを閉じる */
+  discardNegativeExpansion: () => void;
+  /** ネガティブの変換カードで手直しした内容を書き戻す（書きかけと一緒に保存される） */
+  editNegativeExpansion: (negativePrompt: string) => void;
   /** 欄の内容をそのまま生成する */
   runGenerate: () => Promise<void>;
   confirmUsageWarn: (suppress: boolean) => Promise<void>;
   cancelUsageWarn: () => void;
   confirmReferenceWarn: (suppress: boolean) => Promise<void>;
   cancelReferenceWarn: () => void;
-  /** 拡張ありのエントリは原文を欄へ戻し、変換結果を確認カードとして再現する */
+  /** 拡張ありのエントリは指示（あらすじ・ネーム）とプロンプトをそれぞれの欄へ戻す */
   restoreEntry: (entry: PromptExpanderEntry) => void;
+  /** 「欄へ復元」で置き換えた内容を控えている間の、復元後の正プロンプト（欄が変わったら案内を消す） */
+  restoreUndo: { restoredPositive: string } | null;
+  /** 「欄へ復元」の前の内容（欄・設定・精密参照・マスク）に戻す */
+  undoRestore: () => void;
   /** エントリのプロンプト・設定のまま、seed だけ新規（ランダム）で生成し直す */
   regenerateEntry: (entry: PromptExpanderEntry) => Promise<void>;
   selectEntryAsSource: (entry: PromptExpanderEntry) => void;
@@ -358,6 +703,10 @@ interface PromptExpanderContextValue {
 /** キャラクタープロンプトの ON/OFF は作業欄の状態だが、セッション切替や再読み込みをまたいで保つ */
 export const PROMPT_EXPANDER_CHARACTER_MODE_KEY =
   "prompt_expander_character_mode";
+
+/** プロンプト欄の入れ方（LLM で作る / 直接書く）も、セッション切替や再読み込みをまたいで保つ */
+export const PROMPT_EXPANDER_PROMPT_INPUT_MODE_KEY =
+  "prompt_expander_prompt_input_mode";
 
 const DEFAULT_SETTINGS: PromptExpanderSettings = {
   text_model: NOVELAI_TEXT_MODEL_OPTIONS[0],
@@ -472,15 +821,21 @@ let referenceIdSeq = 0;
 /** 足した参照に既定の種別・強度などを付ける（衣装も参照するの初期値は OFF） */
 function createReference(
   input: PromptExpanderReferenceInput,
+  settings: Partial<
+    Pick<
+      PromptExpanderReference,
+      "type" | "includeOutfit" | "strength" | "fidelity"
+    >
+  > = {},
 ): PromptExpanderReference {
   referenceIdSeq += 1;
   return {
     ...input,
     id: `ref-${Date.now()}-${referenceIdSeq}`,
-    type: DEFAULT_PROMPT_EXPANDER_REFERENCE_TYPE,
-    includeOutfit: false,
-    strength: DEFAULT_PROMPT_EXPANDER_REFERENCE_STRENGTH,
-    fidelity: DEFAULT_PROMPT_EXPANDER_REFERENCE_FIDELITY,
+    type: settings.type ?? DEFAULT_PROMPT_EXPANDER_REFERENCE_TYPE,
+    includeOutfit: settings.includeOutfit ?? false,
+    strength: settings.strength ?? DEFAULT_PROMPT_EXPANDER_REFERENCE_STRENGTH,
+    fidelity: settings.fidelity ?? DEFAULT_PROMPT_EXPANDER_REFERENCE_FIDELITY,
     name: (input.name ?? "").slice(0, PROMPT_EXPANDER_CAST_NAME_MAX_LENGTH),
     appearanceTags: (input.appearanceTags ?? "").slice(
       0,
@@ -525,6 +880,10 @@ function toReferenceRequest(
   else request.image = ref.uploadDataUrl;
   const name = ref.name.trim();
   if (name && isCharacterReferenceType(ref.type)) request.name = name;
+  const appearanceTags = ref.appearanceTags.trim();
+  if (appearanceTags && isCharacterReferenceType(ref.type)) {
+    request.appearance_tags = appearanceTags;
+  }
   return request;
 }
 
@@ -546,6 +905,8 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
   const [activeSession, setActiveSession] =
     useState<PromptExpanderSession | null>(null);
   const [entries, setEntries] = useState<PromptExpanderEntry[]>([]);
+  // これまでの話に選んだエントリの ID（選んだ順。書きかけとしてセッションごとに持つ）
+  const [storyContextIds, setStoryContextIds] = useState<string[]>([]);
 
   // 設定
   const [settings, setSettings] =
@@ -560,13 +921,18 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
   const [expandingTarget, setExpandingTarget] =
     useState<PromptExpanderExpansionTarget | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [generatingSessionId, setGeneratingSessionId] = useState<string | null>(
+    null,
+  );
+  const [lastGenerateOutcome, setLastGenerateOutcome] =
+    useState<PromptExpanderGenerateOutcome | null>(null);
+  const [entryRevealRequest, setEntryRevealRequest] =
+    useState<PromptExpanderEntryRevealRequest | null>(null);
+  const [restoreSnapshot, setRestoreSnapshot] =
+    useState<RestoreSnapshot | null>(null);
   const [uploading, setUploading] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [draftingScript, setDraftingScript] = useState(false);
-  const [scriptDraftBackup, setScriptDraftBackup] = useState<{
-    source: string;
-    script: string;
-  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expansionError, setExpansionError] =
     useState<PromptExpanderExpansionError | null>(null);
@@ -578,10 +944,27 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
   // インペイントのマスク。ベース画像は i2i 元を使うので、ここには形だけを持つ
   const [inpaintMask, setInpaintMaskState] =
     useState<PromptExpanderMask | null>(null);
+  const [promptInputMode, setPromptInputMode] =
+    usePersistedState<PromptExpanderPromptInputMode>(
+      PROMPT_EXPANDER_PROMPT_INPUT_MODE_KEY,
+      "assist",
+      {
+        serialize: (value) => value,
+        deserialize: (raw) => (raw === "direct" ? "direct" : "assist"),
+      },
+    );
+  const [instructionText, setInstructionText] = useState("");
+  const [scriptText, setScriptText] = useState("");
   const [positiveText, setPositiveText] = useState("");
   const [positiveMode, setPositiveMode] = useState<PromptExpandMode>("tags");
   const [positiveOrigin, setPositiveOrigin] =
     useState<PromptExpanderPositiveOrigin | null>(null);
+  const [promptUndo, setPromptUndo] = useState<PromptExpanderPromptUndo | null>(
+    null,
+  );
+  const [scriptUndo, setScriptUndo] = useState<PromptExpanderScriptUndo | null>(
+    null,
+  );
   // 復元・欄へ反映など内部からの変更も含めて localStorage に保つ
   const [characterMode, setCharacterMode] = usePersistedState<boolean>(
     PROMPT_EXPANDER_CHARACTER_MODE_KEY,
@@ -592,8 +975,8 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
   const [negativeMode, setNegativeMode] = useState<PromptExpandMode>("tags");
   const [negativeOrigin, setNegativeOrigin] =
     useState<PromptExpanderNegativeOrigin | null>(null);
-  const [pendingExpansion, setPendingExpansion] =
-    useState<PromptExpanderPendingExpansion | null>(null);
+  const [negativeExpansion, setNegativeExpansion] =
+    useState<PromptExpanderNegativeExpansion | null>(null);
   const [pendingUsageWarn, setPendingUsageWarn] =
     useState<PromptExpanderGenerateRequest | null>(null);
   const [pendingReferenceWarn, setPendingReferenceWarn] =
@@ -601,6 +984,39 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
   const [anlas, setAnlas] = useState<AnlasBalance | null>(globalAnlas);
 
   const expanding = expandingTarget !== null;
+  // 生成の完了時に「いま開いているセッション」を見るため、最新の ID を ref に写しておく
+  const activeSessionIdRef = useRef<string | null>(null);
+  activeSessionIdRef.current = activeSession?.id ?? null;
+  // 実行中の LLM 呼び出し。ボタンは busy で止めるので同時に1つだけ
+  const pendingLlmCallRef = useRef<PendingLlmCall | null>(null);
+
+  const startLlmCall = useCallback((): PendingLlmCall => {
+    const call: PendingLlmCall = {
+      sessionId: activeSessionIdRef.current,
+      discarded: false,
+    };
+    pendingLlmCallRef.current = call;
+    return call;
+  }, []);
+
+  // 呼び出しが終わったか。欄の置き換えで捨てた呼び出しは、実行中の表示をすでに止めているので false
+  const finishLlmCall = useCallback((call: PendingLlmCall): boolean => {
+    if (pendingLlmCallRef.current !== call) return false;
+    pendingLlmCallRef.current = null;
+    return true;
+  }, []);
+
+  // 欄を丸ごと置き換えたとき（欄へ復元・復元の取り消し）、今のセッションで実行中の
+  // LLM 呼び出しを捨てる。置き換え前の欄に向けた結果が後から届いて欄を上書きしないようにし、
+  // 実行中の表示も止めてすぐ次の呼び出しを始められるようにする
+  const discardPendingLlmCall = useCallback(() => {
+    const call = pendingLlmCallRef.current;
+    if (!call || call.sessionId !== activeSessionIdRef.current) return;
+    call.discarded = true;
+    pendingLlmCallRef.current = null;
+    setExpandingTarget(null);
+    setDraftingScript(false);
+  }, []);
 
   const clearError = useCallback(() => setError(null), []);
   const clearExpansionError = useCallback(() => setExpansionError(null), []);
@@ -613,6 +1029,63 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
     },
     [showNotification],
   );
+
+  // 書きかけ（指示・ネーム・プロンプトの欄、ネガティブの変換カード、元に戻す用の控え）は
+  // セッションごとに持つ。開いているセッションが変わったら、そのセッションの書きかけに入れ替える
+  const activeSessionId = activeSession?.id ?? null;
+  const draftOwnerRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (draftOwnerRef.current === activeSessionId) return;
+    draftOwnerRef.current = activeSessionId;
+    const draft =
+      (activeSessionId ? readSessionDraft(activeSessionId) : null) ??
+      EMPTY_SESSION_DRAFT;
+    setInstructionText(draft.instructionText);
+    setScriptText(draft.scriptText);
+    setPositiveText(draft.positiveText);
+    setNegativeText(draft.negativeText);
+    setCharacterSlots(draft.characterSlots);
+    setPositiveOrigin(draft.positiveOrigin);
+    setNegativeOrigin(draft.negativeOrigin);
+    setNegativeExpansion(draft.negativeExpansion);
+    setPromptUndo(draft.promptUndo);
+    setScriptUndo(draft.scriptUndo);
+    setStoryContextIds(draft.storyContextEntryIds);
+    setRestoreSnapshot(null);
+    setExpansionError(null);
+  }, [activeSessionId]);
+  // 書きかけが変わるたびに、持ち主のセッションへ保存する（セッションを切り替えた描画では
+  // 欄はまだ前のセッションのままなので、ここは欄が変わったときだけ動く）
+  useEffect(() => {
+    const owner = draftOwnerRef.current;
+    if (!owner) return;
+    writeSessionDraft(owner, {
+      version: 2,
+      instructionText,
+      scriptText,
+      positiveText,
+      negativeText,
+      characterSlots,
+      positiveOrigin,
+      negativeOrigin,
+      negativeExpansion,
+      promptUndo,
+      scriptUndo,
+      storyContextEntryIds: storyContextIds,
+    });
+  }, [
+    characterSlots,
+    instructionText,
+    negativeExpansion,
+    negativeOrigin,
+    negativeText,
+    positiveOrigin,
+    positiveText,
+    promptUndo,
+    scriptText,
+    scriptUndo,
+    storyContextIds,
+  ]);
 
   // 欄が空になったら「拡張結果由来」の印は意味を失うので外す
   useEffect(() => {
@@ -765,13 +1238,15 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
   );
 
   const renameSession = useCallback(
-    async (id: string, title: string) => {
+    async (id: string, title: string): Promise<boolean> => {
       try {
         const updated = await renamePromptExpanderSession(id, title);
         setSessions((prev) => prev.map((s) => (s.id === id ? updated : s)));
         setActiveSession((prev) => (prev?.id === id ? updated : prev));
+        return true;
       } catch (err) {
         reportError("Prompt Expander", err);
+        return false;
       }
     },
     [reportError],
@@ -781,6 +1256,7 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
     async (id: string) => {
       try {
         await deletePromptExpanderSession(id);
+        removeStorage("session", sessionDraftKey(id));
         setSessions((prev) => prev.filter((s) => s.id !== id));
         if (activeSession?.id === id) {
           setActiveSession(null);
@@ -794,11 +1270,15 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
     [activeSession?.id, navigate, reportError],
   );
 
+  // 最後に開こうとしたセッション。先に頼んだ読み込みが後から返ってきても、それで上書きしない
+  const requestedSessionIdRef = useRef<string | null>(null);
   const openSession = useCallback(
     async (id: string) => {
+      requestedSessionIdRef.current = id;
       setLoadingSession(true);
       try {
         const detail = await fetchPromptExpanderSession(id);
+        if (requestedSessionIdRef.current !== id) return;
         setActiveSession(detail.session);
         setEntries(detail.entries);
         setSessions((prev) => {
@@ -808,11 +1288,12 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
             : [detail.session, ...prev];
         });
       } catch (err) {
+        if (requestedSessionIdRef.current !== id) return;
         setActiveSession(null);
         setEntries([]);
         reportError("Prompt Expander", err);
       } finally {
-        setLoadingSession(false);
+        if (requestedSessionIdRef.current === id) setLoadingSession(false);
       }
     },
     [reportError],
@@ -908,6 +1389,36 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       settings.manga_text_language,
     ],
   );
+
+  // これまでの話: 開いているセッションの一覧にあるものだけを、生成した順（話の順）に並べる。
+  // 一覧を読み込む前や、ほかのタブで消したエントリの ID は表示にも送信にも使わない
+  const storyContextEntries = useMemo(() => {
+    if (storyContextIds.length === 0) return [];
+    const selected = new Set(storyContextIds);
+    return entries
+      .filter((entry) => selected.has(entry.id))
+      .sort(compareEntriesByCreation);
+  }, [entries, storyContextIds]);
+  const storyContextEntryIds = useMemo(
+    () => storyContextEntries.map((entry) => entry.id),
+    [storyContextEntries],
+  );
+  const toggleStoryContextEntry = useCallback(
+    (entryId: string) => {
+      setStoryContextIds((prev) => {
+        if (prev.includes(entryId)) return prev.filter((id) => id !== entryId);
+        // 一覧に無くなった ID は数えずに捨ててから上限を見る
+        const kept = prev.filter((id) => entries.some((e) => e.id === id));
+        if (kept.length >= PROMPT_EXPANDER_STORY_CONTEXT_MAX) return prev;
+        return [...kept, entryId];
+      });
+    },
+    [entries],
+  );
+  const removeStoryContextEntry = useCallback((entryId: string) => {
+    setStoryContextIds((prev) => prev.filter((id) => id !== entryId));
+  }, []);
+  const clearStoryContext = useCallback(() => setStoryContextIds([]), []);
 
   const setSource = useCallback((next: PromptExpanderSource | null) => {
     setSourceState(next);
@@ -1066,6 +1577,13 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
         character_prompts: slots,
         character_mode: fields.characterMode,
         instruction: fields.positiveOrigin?.instruction ?? null,
+        // ネームから作ったプロンプトなら、ネームの下書き元のあらすじも残す（復元で欄を分けて戻すため）
+        synopsis:
+          fields.positiveOrigin?.source === "script"
+            ? fields.positiveOrigin.synopsis
+            : null,
+        // 書いた欄も残す（あらすじが空のまま手書きしたネームも、復元でネームの欄へ戻すため）
+        instruction_source: fields.positiveOrigin?.source ?? null,
         positive_expand_mode: fields.positiveOrigin?.mode ?? "off",
         negative_expand_mode: fields.negativeOrigin?.mode ?? "off",
         image_model: settings.image_model,
@@ -1127,24 +1645,57 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
   const postGenerate = useCallback(
     async (payload: PromptExpanderGenerateRequest) => {
       if (!activeSession) return;
+      // 生成中に別のセッションを開くことがあるので、開始元のセッションを覚えておく
+      const sessionId = activeSession.id;
       setGenerating(true);
+      setGeneratingSessionId(sessionId);
+      setLastGenerateOutcome(null);
+      // 生成したら復元の取り消しは終わり（生成に使った内容が基準になる）
+      setRestoreSnapshot(null);
       setError(null);
       try {
-        const resp = await generatePromptExpanderImage(
-          activeSession.id,
-          payload,
-        );
-        setEntries((prev) => [resp.entry, ...prev]);
-        bumpSessionEntryCount(activeSession.id, 1, resp.entry.image_url);
+        const resp = await generatePromptExpanderImage(sessionId, payload);
+        // 結果は開始元のセッションのもの。いま開いている履歴が別のセッションなら足さない
+        if (activeSessionIdRef.current === resp.entry.session_id) {
+          setEntries((prev) => [resp.entry, ...prev]);
+        }
+        bumpSessionEntryCount(sessionId, 1, resp.entry.image_url);
         applyAnlas(resp.anlas);
+        setLastGenerateOutcome({
+          status: "success",
+          sessionId,
+          entryId: resp.entry.id,
+        });
       } catch (err) {
         reportError("Prompt Expander", err);
+        setLastGenerateOutcome({
+          status: "error",
+          sessionId,
+          message: toErrorMessage(err),
+        });
       } finally {
         setGenerating(false);
+        setGeneratingSessionId(null);
       }
     },
     [activeSession, applyAnlas, bumpSessionEntryCount, reportError],
   );
+
+  const dismissGenerateOutcome = useCallback(
+    () => setLastGenerateOutcome(null),
+    [],
+  );
+  const entryRevealSeq = useRef(0);
+  const requestEntryReveal = useCallback(
+    (entryId: string, focus: PromptExpanderEntryRevealFocus = "image") => {
+      entryRevealSeq.current += 1;
+      setEntryRevealRequest({ entryId, seq: entryRevealSeq.current, focus });
+    },
+    [],
+  );
+  const completeEntryReveal = useCallback((seq: number) => {
+    setEntryRevealRequest((prev) => (prev?.seq === seq ? null : prev));
+  }, []);
 
   const generate = useCallback(
     async (payload: PromptExpanderGenerateRequest) => {
@@ -1231,97 +1782,194 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
   );
 
   const failExpansion = useCallback(
-    (target: PromptExpanderExpansionTarget, err: unknown) => {
+    (
+      target: PromptExpanderExpansionTarget,
+      err: unknown,
+      field?: PromptExpanderPromptSource,
+    ) => {
       if (err instanceof ApiError) {
-        setExpansionError({ target, code: err.code, message: err.message });
+        setExpansionError({
+          target,
+          field,
+          code: err.code,
+          message: err.message,
+        });
       } else {
-        setExpansionError({ target, code: null, message: toErrorMessage(err) });
+        setExpansionError({
+          target,
+          field,
+          code: null,
+          message: toErrorMessage(err),
+        });
       }
     },
     [],
   );
 
-  const expandPositive = useCallback(async () => {
-    const instruction = positiveText.trim();
-    if (!instruction) {
-      setExpansionError({
-        target: "positive",
-        code: "empty_instruction",
-        message: "empty_instruction",
-      });
-      return;
-    }
-    setExpansionError(null);
-    setPendingExpansion(null);
-    setExpandingTarget("positive");
-    try {
-      const resp = await expandPrompt({
-        instruction,
-        expand_positive: true,
-        positive_mode: effectivePositiveMode,
-        character_mode: characterMode,
-        expand_negative: false,
-        negative_mode: negativeMode,
-        image_model: settings.image_model,
-        text_model: settings.text_model,
-        language,
-        ...sourceFields,
-        inherit_source_prompts: settings.inherit_source_prompts,
-        // 正プロンプト欄は「指示」そのものなので「現在のプロンプト」としては渡さない
-        // （保持すべき現在値は参照元エントリから継承する）。
-        // キャラクタースロットは入力済みの現在値として渡す
-        current_character_prompts: characterMode ? characterSlots : [],
-        manga_mode: mangaActive,
-        ...(mangaActive ? { manga: mangaRequest } : {}),
-        // 背景透過 ON のときは背景・情景を描写しない規則を LLM に足す
-        transparent_background: transparentActive,
-        // 名前を付けた精密参照は、キャラ枠 ON のとき登場人物として渡す
-        ...(characterMode && referenceCast.length > 0
-          ? { cast: referenceCast }
-          : {}),
-      });
-      setPendingExpansion({
-        target: "positive",
-        mode: effectivePositiveMode,
-        instruction,
-        positivePrompt: resp.positive_prompt ?? "",
-        characterPrompts: characterMode ? resp.character_prompts : null,
-        negativePrompt: null,
-      });
-    } catch (err) {
-      failExpansion("positive", err);
-    } finally {
-      setExpandingTarget(null);
-    }
-  }, [
-    characterMode,
-    characterSlots,
-    effectivePositiveMode,
-    failExpansion,
-    language,
-    mangaActive,
-    mangaRequest,
-    negativeMode,
-    positiveText,
-    referenceCast,
-    settings.image_model,
-    settings.inherit_source_prompts,
-    settings.text_model,
-    sourceFields,
-    transparentActive,
-  ]);
+  // 指示（あらすじ）欄かネーム欄の文から LLM でプロンプトを作り、プロンプト欄へ入れる。
+  // 指示・ネームの欄は書き換えない。前のプロンプトは「元に戻す」用に控える
+  const expandPositive = useCallback(
+    async (field: PromptExpanderPromptSource) => {
+      const instruction = (
+        field === "script" ? scriptText : instructionText
+      ).trim();
+      if (!instruction) {
+        setExpansionError({
+          target: "positive",
+          field,
+          code: "empty_instruction",
+          message: "empty_instruction",
+        });
+        return;
+      }
+      // ネームから作るときは、ネームの下書き元のあらすじも履歴に残す
+      const synopsis =
+        field === "script" ? instructionText.trim() || null : null;
+      setExpansionError(null);
+      // 依頼したセッション。応答までに別のセッションへ移っていたら、結果はこのセッションの書きかけにだけ入れる
+      const call = startLlmCall();
+      const requestSessionId = call.sessionId;
+      setExpandingTarget("positive");
+      try {
+        const resp = await expandPrompt({
+          instruction,
+          expand_positive: true,
+          positive_mode: effectivePositiveMode,
+          character_mode: characterMode,
+          expand_negative: false,
+          negative_mode: negativeMode,
+          image_model: settings.image_model,
+          text_model: settings.text_model,
+          language,
+          ...sourceFields,
+          inherit_source_prompts: settings.inherit_source_prompts,
+          // プロンプト欄は作り直す対象なので「現在のプロンプト」としては渡さない
+          // （保持すべき現在値は参照元エントリから継承する）。
+          // キャラクタースロットは入力済みの現在値として渡す
+          current_character_prompts: characterMode ? characterSlots : [],
+          manga_mode: mangaActive,
+          ...(mangaActive ? { manga: mangaRequest } : {}),
+          // 背景透過 ON のときは背景・情景を描写しない規則を LLM に足す
+          transparent_background: transparentActive,
+          // 名前を付けた精密参照は、キャラ枠 ON のとき登場人物として渡す
+          ...(characterMode && referenceCast.length > 0
+            ? { cast: referenceCast }
+            : {}),
+          // これまでの話（前のページ）は漫画モードのときだけ渡す
+          ...(mangaActive && storyContextEntryIds.length > 0
+            ? { context_entry_ids: storyContextEntryIds }
+            : {}),
+        });
+        if (call.discarded) return;
+        const prompt = resp.positive_prompt ?? "";
+        const slots =
+          characterMode && resp.character_prompts?.length
+            ? resp.character_prompts
+            : null;
+        const origin: PromptExpanderPositiveOrigin = {
+          mode: effectivePositiveMode,
+          instruction,
+          source: field,
+          synopsis,
+        };
+        if (activeSessionIdRef.current === requestSessionId) {
+          setPromptUndo(
+            positiveText.trim()
+              ? {
+                  prompt: positiveText,
+                  characterMode,
+                  characterSlots,
+                  origin: positiveOrigin,
+                  applied: prompt,
+                }
+              : null,
+          );
+          setPositiveText(prompt);
+          if (slots) {
+            setCharacterSlots(slots);
+            setCharacterMode(true);
+          }
+          setPositiveOrigin(origin);
+        } else if (requestSessionId) {
+          updateStoredSessionDraft(requestSessionId, (draft) => ({
+            ...draft,
+            positiveText: prompt,
+            characterSlots: slots ?? draft.characterSlots,
+            positiveOrigin: origin,
+            promptUndo: draft.positiveText.trim()
+              ? {
+                  prompt: draft.positiveText,
+                  characterMode,
+                  characterSlots: draft.characterSlots,
+                  origin: draft.positiveOrigin,
+                  applied: prompt,
+                }
+              : null,
+          }));
+        }
+      } catch (err) {
+        // 別のセッションへ移っていたら、そのセッションの欄にエラーを出さない
+        if (
+          !call.discarded &&
+          activeSessionIdRef.current === requestSessionId
+        ) {
+          failExpansion("positive", err, field);
+        }
+      } finally {
+        if (finishLlmCall(call)) setExpandingTarget(null);
+      }
+    },
+    [
+      characterMode,
+      characterSlots,
+      effectivePositiveMode,
+      failExpansion,
+      finishLlmCall,
+      instructionText,
+      language,
+      mangaActive,
+      mangaRequest,
+      negativeMode,
+      positiveOrigin,
+      positiveText,
+      referenceCast,
+      scriptText,
+      setCharacterMode,
+      settings.image_model,
+      settings.inherit_source_prompts,
+      settings.text_model,
+      sourceFields,
+      startLlmCall,
+      storyContextEntryIds,
+      transparentActive,
+    ],
+  );
 
+  const undoPrompt = useCallback(() => {
+    if (!promptUndo) return;
+    setPositiveText(promptUndo.prompt);
+    setCharacterMode(promptUndo.characterMode);
+    setCharacterSlots(promptUndo.characterSlots);
+    setPositiveOrigin(promptUndo.origin);
+    setPromptUndo(null);
+  }, [promptUndo, setCharacterMode]);
+
+  // あらすじ欄から、記法付きのネームを下書きしてネーム欄へ入れる。あらすじ欄は書き換えない
   const draftScript = useCallback(async () => {
-    const synopsis = positiveText.trim();
+    const synopsis = instructionText.trim();
     if (!synopsis) {
       setExpansionError({
         target: "positive",
+        field: "instruction",
         code: "empty_instruction",
         message: "empty_instruction",
       });
       return;
     }
     setExpansionError(null);
+    // 依頼したセッション。応答までに別のセッションへ移っていたら、ネームはこのセッションの書きかけにだけ入れる
+    const call = startLlmCall();
+    const requestSessionId = call.sessionId;
     setDraftingScript(true);
     try {
       const resp = await draftMangaScript({
@@ -1332,31 +1980,49 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
         manga: mangaRequest,
         // 名前を付けた精密参照の登場人物は、ネームの話者名に使わせる
         ...(referenceCast.length > 0 ? { cast: referenceCast } : {}),
+        // これまでの話（前のページ）があれば、その続きとして下書きさせる
+        ...(storyContextEntryIds.length > 0
+          ? { context_entry_ids: storyContextEntryIds }
+          : {}),
       });
-      // 欄をネームで置き換える。元の文は「元の文に戻す」用に保持する
-      setScriptDraftBackup({ source: positiveText, script: resp.script });
-      setPositiveText(resp.script);
-      setPositiveOrigin(null);
+      if (call.discarded) return;
+      if (activeSessionIdRef.current === requestSessionId) {
+        // 前のネームが空でも控える（「下書きしました」の案内と、空に戻す操作のため）
+        setScriptUndo({ script: scriptText, applied: resp.script });
+        setScriptText(resp.script);
+      } else if (requestSessionId) {
+        updateStoredSessionDraft(requestSessionId, (draft) => ({
+          ...draft,
+          scriptText: resp.script,
+          scriptUndo: { script: draft.scriptText, applied: resp.script },
+        }));
+      }
     } catch (err) {
-      failExpansion("positive", err);
+      if (!call.discarded && activeSessionIdRef.current === requestSessionId) {
+        failExpansion("positive", err, "instruction");
+      }
     } finally {
-      setDraftingScript(false);
+      if (finishLlmCall(call)) setDraftingScript(false);
     }
   }, [
     failExpansion,
+    finishLlmCall,
+    instructionText,
     language,
     mangaRequest,
-    positiveText,
     referenceCast,
+    scriptText,
     settings.image_model,
     settings.text_model,
+    startLlmCall,
+    storyContextEntryIds,
   ]);
 
-  const undoScriptDraft = useCallback(() => {
-    if (!scriptDraftBackup) return;
-    setPositiveText(scriptDraftBackup.source);
-    setScriptDraftBackup(null);
-  }, [scriptDraftBackup]);
+  const undoScript = useCallback(() => {
+    if (!scriptUndo) return;
+    setScriptText(scriptUndo.script);
+    setScriptUndo(null);
+  }, [scriptUndo]);
 
   const expandNegative = useCallback(async () => {
     const instruction = negativeText.trim();
@@ -1369,7 +2035,10 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       return;
     }
     setExpansionError(null);
-    setPendingExpansion(null);
+    // 依頼したセッション。応答までに別のセッションへ移っていたら、結果はこのセッションの書きかけにだけ入れる
+    const call = startLlmCall();
+    const requestSessionId = call.sessionId;
+    // 今の変換カードは新しい結果が届くまで残す
     setExpandingTarget("negative");
     try {
       const resp = await expandPrompt({
@@ -1388,23 +2057,31 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
         inherit_source_prompts: settings.inherit_source_prompts,
         current_character_prompts: characterMode ? characterSlots : [],
       });
-      setPendingExpansion({
-        target: "negative",
+      if (call.discarded) return;
+      const card: PromptExpanderNegativeExpansion = {
         mode: negativeMode,
-        instruction: null,
-        positivePrompt: null,
-        characterPrompts: null,
         negativePrompt: resp.negative_prompt ?? "",
-      });
+      };
+      if (activeSessionIdRef.current === requestSessionId) {
+        setNegativeExpansion(card);
+      } else if (requestSessionId) {
+        updateStoredSessionDraft(requestSessionId, (draft) => ({
+          ...draft,
+          negativeExpansion: card,
+        }));
+      }
     } catch (err) {
-      failExpansion("negative", err);
+      if (!call.discarded && activeSessionIdRef.current === requestSessionId) {
+        failExpansion("negative", err);
+      }
     } finally {
-      setExpandingTarget(null);
+      if (finishLlmCall(call)) setExpandingTarget(null);
     }
   }, [
     characterMode,
     characterSlots,
     failExpansion,
+    finishLlmCall,
     language,
     negativeMode,
     negativeText,
@@ -1413,93 +2090,57 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
     settings.inherit_source_prompts,
     settings.text_model,
     sourceFields,
+    startLlmCall,
   ]);
 
-  const applyExpansion = useCallback(
-    (edited: PromptExpanderPendingExpansion) => {
-      if (edited.target === "positive") {
-        setPositiveText(edited.positivePrompt ?? "");
-        if (edited.characterPrompts && edited.characterPrompts.length > 0) {
-          setCharacterSlots(edited.characterPrompts);
-          setCharacterMode(true);
-        }
-        setPositiveOrigin(
-          edited.instruction
-            ? { mode: edited.mode, instruction: edited.instruction }
-            : null,
-        );
-      } else {
-        setNegativeText(edited.negativePrompt ?? "");
-        setNegativeOrigin({ mode: edited.mode });
-      }
-      setPendingExpansion(null);
-      setExpansionError(null);
-    },
-    [setCharacterMode],
-  );
-
-  const generateFromExpansion = useCallback(
-    async (edited: PromptExpanderPendingExpansion) => {
-      let fields: GenerateFields;
-      if (edited.target === "positive") {
-        const slots = edited.characterPrompts ?? characterSlots;
-        const withCharacters =
-          characterMode ||
-          (edited.characterPrompts !== null &&
-            edited.characterPrompts.length > 0);
-        // 原文はクリック時点の入力欄の内容を優先する（拡張後に手直しした分も残す）。
-        // 欄が空なら拡張時のスナップショットへ戻す
-        const liveInstruction =
-          positiveText.trim() || edited.instruction || null;
-        fields = {
-          positive: edited.positivePrompt ?? "",
-          characterMode: withCharacters,
-          slots,
-          negative: negativeText,
-          positiveOrigin: liveInstruction
-            ? { mode: edited.mode, instruction: liveInstruction }
-            : null,
-          negativeOrigin,
-        };
-      } else {
-        fields = {
-          positive: positiveText,
-          characterMode,
-          slots: characterSlots,
-          negative: edited.negativePrompt ?? "",
-          positiveOrigin,
-          negativeOrigin: { mode: edited.mode },
-        };
-      }
-      const reason = validateForGenerate(
-        fields.positive,
-        fields.slots,
-        fields.characterMode,
-      );
-      if (reason) {
-        setError(reason);
-        return;
-      }
-      setError(null);
-      // 確認カードは残す（同じ内容で繰り返す・微調整して再生成するため）
-      await generate(buildGeneratePayload(fields));
-    },
-    [
-      buildGeneratePayload,
-      characterMode,
-      characterSlots,
-      generate,
-      negativeOrigin,
-      negativeText,
-      positiveOrigin,
-      positiveText,
-      validateForGenerate,
-    ],
-  );
-
-  const discardExpansion = useCallback(() => {
-    setPendingExpansion(null);
+  const applyNegativeExpansion = useCallback(() => {
+    if (!negativeExpansion) return;
+    setNegativeText(negativeExpansion.negativePrompt);
+    setNegativeOrigin({ mode: negativeExpansion.mode });
+    setNegativeExpansion(null);
     setExpansionError(null);
+  }, [negativeExpansion]);
+
+  const generateFromNegativeExpansion = useCallback(async () => {
+    if (!negativeExpansion) return;
+    const fields: GenerateFields = {
+      positive: positiveText,
+      characterMode,
+      slots: characterSlots,
+      negative: negativeExpansion.negativePrompt,
+      positiveOrigin,
+      negativeOrigin: { mode: negativeExpansion.mode },
+    };
+    const reason = validateForGenerate(
+      fields.positive,
+      fields.slots,
+      fields.characterMode,
+    );
+    if (reason) {
+      setError(reason);
+      return;
+    }
+    setError(null);
+    // 確認カードは残す（同じ内容で繰り返す・微調整して再生成するため）
+    await generate(buildGeneratePayload(fields));
+  }, [
+    buildGeneratePayload,
+    characterMode,
+    characterSlots,
+    generate,
+    negativeExpansion,
+    positiveOrigin,
+    positiveText,
+    validateForGenerate,
+  ]);
+
+  const discardNegativeExpansion = useCallback(() => {
+    setNegativeExpansion(null);
+    setExpansionError(null);
+  }, []);
+
+  const editNegativeExpansion = useCallback((negativePrompt: string) => {
+    setNegativeExpansion((prev) => (prev ? { ...prev, negativePrompt } : prev));
   }, []);
 
   const confirmUsageWarn = useCallback(
@@ -1548,38 +2189,150 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // 「欄へ復元」で精密参照も戻す。キャラクターは立ち絵の URL を取り直すので非同期になり、
+  // 続けて別のエントリを復元したときは古い結果を捨てる
+  const referenceRestoreSeq = useRef(0);
+  const restoreReferences = useCallback(
+    async (entryRefs: PromptExpanderEntryReference[]) => {
+      referenceRestoreSeq.current += 1;
+      const seq = referenceRestoreSeq.current;
+      const restored = await Promise.all(
+        entryRefs.map(async (ref): Promise<PromptExpanderReference | null> => {
+          const settings = {
+            type: ref.type,
+            includeOutfit: ref.include_outfit ?? false,
+            strength: ref.strength,
+            fidelity:
+              ref.fidelity ?? DEFAULT_PROMPT_EXPANDER_REFERENCE_FIDELITY,
+          };
+          const cast = {
+            name: ref.name ?? "",
+            appearanceTags: ref.appearance_tags ?? "",
+          };
+          if (ref.kind === "entry" && ref.entry_id) {
+            const source = entries.find((e) => e.id === ref.entry_id);
+            return createReference(
+              {
+                kind: "entry",
+                entryId: ref.entry_id,
+                thumbnailUrl: promptExpanderImageUrl(
+                  `/prompt-expander/images/${ref.entry_id}`,
+                ),
+                label:
+                  source?.instruction ||
+                  source?.final_prompt ||
+                  ref.name ||
+                  ref.entry_id,
+                ...cast,
+              },
+              settings,
+            );
+          }
+          if (ref.kind === "history" && ref.history_id) {
+            return createReference(
+              {
+                kind: "history",
+                historyId: ref.history_id,
+                thumbnailUrl: mediaUrl(`/history/images/${ref.history_id}`),
+                label: ref.name || t("promptExpander.picker.playLabelFallback"),
+                ...cast,
+              },
+              settings,
+            );
+          }
+          if (ref.kind === "character" && ref.character_preset_id) {
+            try {
+              const preset = await getCharacterPreset(ref.character_preset_id);
+              const url = preset.portrait_url ?? preset.thumbnail_url;
+              if (!url) return null;
+              return createReference(
+                {
+                  kind: "character",
+                  characterPresetId: preset.id,
+                  thumbnailUrl: mediaUrl(url),
+                  label: preset.name,
+                  name: ref.name ?? preset.name,
+                  appearanceTags:
+                    ref.appearance_tags ?? preset.appearance_tags ?? "",
+                },
+                settings,
+              );
+            } catch {
+              // 削除されたキャラクターは戻せないので外す（件数は下で知らせる）
+              return null;
+            }
+          }
+          // アップロードした参照は画像を保存していないので戻せない
+          return null;
+        }),
+      );
+      if (seq !== referenceRestoreSeq.current) return;
+      const kept = restored
+        .filter((ref): ref is PromptExpanderReference => ref !== null)
+        .slice(0, PROMPT_EXPANDER_REFERENCE_MAX_COUNT);
+      setReferences(kept);
+      const skipped = entryRefs.length - kept.length;
+      if (skipped > 0) {
+        showNotification(
+          "warning",
+          t("promptExpander.reference.restoreSkippedTitle"),
+          t("promptExpander.reference.restoreSkippedBody", { count: skipped }),
+        );
+      }
+    },
+    [entries, showNotification, t],
+  );
+
   const restoreEntry = useCallback(
     (entry: PromptExpanderEntry) => {
+      // 欄に書きかけの内容があれば、復元で置き換わるものを控えて「元に戻す」を出す
+      const hasDraft =
+        instructionText.trim().length > 0 ||
+        scriptText.trim().length > 0 ||
+        positiveText.trim().length > 0 ||
+        negativeText.trim().length > 0 ||
+        characterSlots.some((slot) => slot.trim().length > 0) ||
+        negativeExpansion !== null;
       const expandMode = entry.positive_expand_mode;
       const instruction = (entry.instruction ?? "").trim();
+      const synopsis = (entry.synopsis ?? "").trim();
       const finalPrompt = entry.final_prompt ?? "";
-      // 拡張を経て生成したエントリは、原文を欄へ戻し、変換結果を確認カードとして再現する
-      // （そのまま再生成も、原文を直して再プロンプト化もできる）
+      // LLM で作ったエントリは、指示（ネームから作ったならあらすじとネーム）とプロンプトを
+      // それぞれの欄へ戻す（そのまま再生成も、指示を直して作り直しもできる）
       const expanded =
         entry.kind === "generated" &&
         expandMode !== "off" &&
         instruction.length > 0 &&
         instruction !== finalPrompt.trim();
-      setPositiveText(expanded ? instruction : finalPrompt);
+      // ネームの欄で書いたものはネームの欄へ戻す（あらすじが空のまま手書きしたネームも含む）
+      const fromScript = expanded && isEntryFromScript(entry);
+      const restoredPositive = finalPrompt;
+      setInstructionText(expanded ? (fromScript ? synopsis : instruction) : "");
+      setScriptText(fromScript ? instruction : "");
+      setPositiveText(restoredPositive);
       setNegativeText(entry.final_negative_prompt ?? "");
       const slots = entry.character_prompts ?? [];
       setCharacterMode(slots.length > 0);
       setCharacterSlots(slots);
-      setPositiveOrigin(null);
+      setPositiveOrigin(
+        expanded
+          ? {
+              mode: expandMode,
+              instruction,
+              source: fromScript ? "script" : "instruction",
+              synopsis: fromScript ? synopsis || null : null,
+            }
+          : null,
+      );
       setNegativeOrigin(null);
       setExpansionError(null);
-      if (expanded) {
-        setPendingExpansion({
-          target: "positive",
-          mode: expandMode,
-          instruction,
-          positivePrompt: finalPrompt,
-          characterPrompts: slots.length > 0 ? slots : null,
-          negativePrompt: null,
-        });
-      } else {
-        setPendingExpansion(null);
-      }
+      // 欄を丸ごと置き換えるので、実行中の変換の結果・変換カード・元に戻す用の控えも手放す
+      discardPendingLlmCall();
+      setNegativeExpansion(null);
+      setPromptUndo(null);
+      setScriptUndo(null);
+      // 「直接書く」のままだと戻した指示やネームが見えないので、LLM で作るへ切り替える
+      if (expanded) setPromptInputMode("assist");
       const patch: PromptExpanderSettingsPatch = {};
       if (entry.image_model) patch.image_model = entry.image_model;
       if (entry.image_size) patch.image_size = entry.image_size;
@@ -1607,6 +2360,7 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       patch.transparent_background = Boolean(entry.transparent_background);
       if ((entry.references?.length ?? 0) > 0) {
         patch.use_precise_reference = true;
+        void restoreReferences(entry.references);
       }
       // インペイントのマスクは保存済みなので、同じ領域で差分を作り続けられるよう戻す
       // （ベース画像は i2i 元と同じく復元しない。インペイントでないエントリでは触らない）
@@ -1618,11 +2372,103 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
           label: entry.instruction || entry.id,
         });
       }
+      if (hasDraft) {
+        // 戻すのは、この復元で変える設定の今の値だけ
+        const previousSettings: Record<string, unknown> = {};
+        for (const key of Object.keys(patch) as Array<
+          keyof PromptExpanderSettings
+        >) {
+          previousSettings[key] = settings[key];
+        }
+        setRestoreSnapshot({
+          instructionText,
+          scriptText,
+          positiveText,
+          negativeText,
+          characterMode,
+          characterSlots,
+          positiveOrigin,
+          negativeOrigin,
+          negativeExpansion,
+          promptUndo,
+          scriptUndo,
+          promptInputMode,
+          settings: previousSettings as PromptExpanderSettingsPatch,
+          references,
+          inpaintMask,
+          restoredPositive,
+        });
+      } else {
+        setRestoreSnapshot(null);
+      }
       if (Object.keys(patch).length > 0) {
         void updateSettings(patch);
       }
     },
-    [setCharacterMode, settings.restore_seed, updateSettings],
+    [
+      characterMode,
+      characterSlots,
+      discardPendingLlmCall,
+      inpaintMask,
+      instructionText,
+      negativeExpansion,
+      negativeOrigin,
+      negativeText,
+      positiveOrigin,
+      positiveText,
+      promptInputMode,
+      promptUndo,
+      references,
+      restoreReferences,
+      scriptText,
+      scriptUndo,
+      setCharacterMode,
+      setPromptInputMode,
+      settings,
+      updateSettings,
+    ],
+  );
+
+  const undoRestore = useCallback(() => {
+    const snapshot = restoreSnapshot;
+    if (!snapshot) return;
+    // 復元で始めた精密参照の読み直しが後から終わっても、戻した参照を上書きしないようにする
+    referenceRestoreSeq.current += 1;
+    // 復元のあとに始めた変換の結果も、戻した欄を上書きしないよう捨てる
+    discardPendingLlmCall();
+    setInstructionText(snapshot.instructionText);
+    setScriptText(snapshot.scriptText);
+    setPositiveText(snapshot.positiveText);
+    setNegativeText(snapshot.negativeText);
+    setCharacterMode(snapshot.characterMode);
+    setCharacterSlots(snapshot.characterSlots);
+    setPositiveOrigin(snapshot.positiveOrigin);
+    setNegativeOrigin(snapshot.negativeOrigin);
+    setNegativeExpansion(snapshot.negativeExpansion);
+    setPromptUndo(snapshot.promptUndo);
+    setScriptUndo(snapshot.scriptUndo);
+    setPromptInputMode(snapshot.promptInputMode);
+    setExpansionError(null);
+    setReferences(snapshot.references);
+    setInpaintMaskState(snapshot.inpaintMask);
+    if (Object.keys(snapshot.settings).length > 0) {
+      void updateSettings(snapshot.settings);
+    }
+    setRestoreSnapshot(null);
+  }, [
+    discardPendingLlmCall,
+    restoreSnapshot,
+    setCharacterMode,
+    setPromptInputMode,
+    updateSettings,
+  ]);
+
+  const restoreUndo = useMemo(
+    () =>
+      restoreSnapshot
+        ? { restoredPositive: restoreSnapshot.restoredPositive }
+        : null,
+    [restoreSnapshot],
   );
 
   const regenerateEntry = useCallback(
@@ -1638,6 +2484,14 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
         character_mode: entry.character_mode || slots.length > 0,
         instruction:
           entry.positive_expand_mode !== "off" ? entry.instruction : null,
+        synopsis:
+          entry.positive_expand_mode !== "off"
+            ? (entry.synopsis ?? null)
+            : null,
+        instruction_source:
+          entry.positive_expand_mode !== "off"
+            ? (entry.instruction_source ?? null)
+            : null,
         positive_expand_mode: entry.positive_expand_mode,
         negative_expand_mode: entry.negative_expand_mode,
         image_model: entry.image_model ?? settings.image_model,
@@ -1675,6 +2529,9 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
           strength: ref.strength,
           fidelity: ref.fidelity ?? DEFAULT_PROMPT_EXPANDER_REFERENCE_FIDELITY,
           ...(ref.name ? { name: ref.name } : {}),
+          ...(ref.appearance_tags
+            ? { appearance_tags: ref.appearance_tags }
+            : {}),
         }));
       }
       const skipped = entryReferences.length - reproducible.length;
@@ -1733,6 +2590,7 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
         if (source?.kind === "entry" && source.entryId === id) {
           setSourceState(null);
         }
+        setStoryContextIds((prev) => prev.filter((storyId) => storyId !== id));
         // 消したエントリを指す参照だけ外す（他の参照は残す）
         setReferences((prev) =>
           prev.filter((ref) => !(ref.kind === "entry" && ref.entryId === id)),
@@ -1752,7 +2610,9 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
     async (count: number, mode: PromptExpandMode) => {
       setSuggesting(true);
       try {
-        const draft = positiveText.trim();
+        // プロンプト → ネーム → 指示の順に、最初に書いてある欄を下書きとして渡す
+        const draft =
+          positiveText.trim() || scriptText.trim() || instructionText.trim();
         const resp = await suggestCharacterPrompts({
           text_model: settings.text_model,
           image_model: settings.image_model,
@@ -1767,7 +2627,14 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
         setSuggesting(false);
       }
     },
-    [language, positiveText, settings.image_model, settings.text_model],
+    [
+      instructionText,
+      language,
+      positiveText,
+      scriptText,
+      settings.image_model,
+      settings.text_model,
+    ],
   );
 
   // 生成ボタンの活性条件（理由は画面側で i18n キーに変換する）
@@ -1775,7 +2642,7 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
     if (!options.novelaiConfigured) return "novelai_not_configured";
     if (!activeSession) return "no_session";
     if (expanding || generating || draftingScript) return "busy";
-    if (pendingExpansion) return "pending_expansion";
+    if (negativeExpansion) return "pending_expansion";
     if (characterSlotsOverCap) return "too_many_characters";
     if (!positiveText.trim()) return "empty_prompt";
     return null;
@@ -1785,8 +2652,8 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
     draftingScript,
     expanding,
     generating,
+    negativeExpansion,
     options.novelaiConfigured,
-    pendingExpansion,
     positiveText,
   ]);
 
@@ -1804,8 +2671,13 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       expanding,
       expandingTarget,
       draftingScript,
-      scriptDraftBackup,
       generating,
+      generatingSessionId,
+      lastGenerateOutcome,
+      dismissGenerateOutcome,
+      entryRevealRequest,
+      requestEntryReveal,
+      completeEntryReveal,
       uploading,
       suggesting,
       error,
@@ -1824,18 +2696,25 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       transparentActive,
       inpaintMask,
       inpaintActive,
+      promptInputMode,
+      instructionText,
+      scriptText,
       positiveText,
+      promptUndo,
+      scriptUndo,
       positiveMode,
       positiveOrigin,
       characterMode,
       characterSlots,
       characterSlotsOverCap,
       mangaActive,
+      storyContextEntries,
+      storyContextEntryIds,
       effectivePositiveMode,
       negativeText,
       negativeMode,
       negativeOrigin,
-      pendingExpansion,
+      negativeExpansion,
       pendingUsageWarn,
       pendingReferenceWarn,
       anlas,
@@ -1858,6 +2737,9 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       clearReferences,
       setInpaintMask,
       clearInpaintMask,
+      setPromptInputMode,
+      setInstructionText,
+      setScriptText,
       setPositiveText,
       setPositiveMode,
       setCharacterMode,
@@ -1870,16 +2752,23 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       expandPositive,
       expandNegative,
       draftScript,
-      undoScriptDraft,
-      applyExpansion,
-      generateFromExpansion,
-      discardExpansion,
+      undoScript,
+      toggleStoryContextEntry,
+      removeStoryContextEntry,
+      clearStoryContext,
+      undoPrompt,
+      applyNegativeExpansion,
+      generateFromNegativeExpansion,
+      discardNegativeExpansion,
+      editNegativeExpansion,
       runGenerate,
       confirmUsageWarn,
       cancelUsageWarn,
       confirmReferenceWarn,
       cancelReferenceWarn,
       restoreEntry,
+      restoreUndo,
+      undoRestore,
       regenerateEntry,
       selectEntryAsSource,
       selectEntryAsReference,
@@ -1899,8 +2788,13 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       expanding,
       expandingTarget,
       draftingScript,
-      scriptDraftBackup,
       generating,
+      generatingSessionId,
+      lastGenerateOutcome,
+      dismissGenerateOutcome,
+      entryRevealRequest,
+      requestEntryReveal,
+      completeEntryReveal,
       uploading,
       suggesting,
       error,
@@ -1919,18 +2813,25 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       transparentActive,
       inpaintMask,
       inpaintActive,
+      promptInputMode,
+      instructionText,
+      scriptText,
       positiveText,
+      promptUndo,
+      scriptUndo,
       positiveMode,
       positiveOrigin,
       characterMode,
       characterSlots,
       characterSlotsOverCap,
       mangaActive,
+      storyContextEntries,
+      storyContextEntryIds,
       effectivePositiveMode,
       negativeText,
       negativeMode,
       negativeOrigin,
-      pendingExpansion,
+      negativeExpansion,
       pendingUsageWarn,
       pendingReferenceWarn,
       anlas,
@@ -1953,6 +2854,7 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       setInpaintMask,
       clearInpaintMask,
       setCharacterMode,
+      setPromptInputMode,
       addCharacterSlot,
       updateCharacterSlot,
       removeCharacterSlot,
@@ -1960,16 +2862,23 @@ export function PromptExpanderProvider({ children }: { children: ReactNode }) {
       expandPositive,
       expandNegative,
       draftScript,
-      undoScriptDraft,
-      applyExpansion,
-      generateFromExpansion,
-      discardExpansion,
+      undoScript,
+      toggleStoryContextEntry,
+      removeStoryContextEntry,
+      clearStoryContext,
+      undoPrompt,
+      applyNegativeExpansion,
+      generateFromNegativeExpansion,
+      discardNegativeExpansion,
+      editNegativeExpansion,
       runGenerate,
       confirmUsageWarn,
       cancelUsageWarn,
       confirmReferenceWarn,
       cancelReferenceWarn,
       restoreEntry,
+      restoreUndo,
+      undoRestore,
       regenerateEntry,
       selectEntryAsSource,
       selectEntryAsReference,

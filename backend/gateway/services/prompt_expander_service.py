@@ -80,10 +80,12 @@ from .clothing_layers import normalize_tag_for_match
 from .image_generation import ImageGenerationResult, image_service
 from .llm_service import llm_service
 from .prompt_expander_prompts import (
+    CastLook,
     CastMember,
     ExpandMode,
     MangaOptions,
     PromptExpanderOutputError,
+    StoryPage,
     build_manga_script_prompts,
     build_negative_system_prompt,
     build_negative_user_prompt,
@@ -95,11 +97,14 @@ from .prompt_expander_prompts import (
     extract_manga_notation,
     normalize_cast_name,
     parse_character_json_named,
+    parse_manga_cast_json,
     parse_manga_json_named,
     parse_suggestions_json,
+    replace_cast_tokens,
     replace_false_friend_tokens,
     sanitize_by_mode,
     sanitize_manga_script,
+    strip_quoted_segments,
 )
 from .session import DEFAULT_USER_ID, session_store
 from .settings_service import settings_service
@@ -480,6 +485,7 @@ def _load_entry_references(entry: PromptExpanderEntry) -> list[dict[str, Any]]:
                     "strength": strength,
                     "fidelity": _optional_float(item.get("fidelity")),
                     "name": _optional_str(item.get("name")),
+                    "appearance_tags": _optional_str(item.get("appearance_tags")),
                 }
             )
         return items
@@ -500,6 +506,7 @@ def _load_entry_references(entry: PromptExpanderEntry) -> list[dict[str, Any]]:
             ),
             "fidelity": entry.reference_fidelity,
             "name": None,
+            "appearance_tags": None,
         }
     ]
 
@@ -510,12 +517,25 @@ def entry_nsfw(entry: PromptExpanderEntry) -> bool | None:
     return get_image_model_info(entry.image_model, nsfw_mode=True).family == "full"
 
 
+def entry_is_from_script(entry: PromptExpanderEntry) -> bool:
+    """instruction がネームの欄で書かれたか。
+
+    記録前の古いエントリ（instruction_source が NULL）は、ネームから作ったときだけ
+    入る synopsis の有無で見分ける。
+    """
+    if entry.instruction_source:
+        return entry.instruction_source == "script"
+    return bool((entry.synopsis or "").strip())
+
+
 def entry_to_dict(entry: PromptExpanderEntry) -> dict[str, Any]:
     return {
         "id": entry.id,
         "session_id": entry.session_id,
         "kind": entry.kind,
         "instruction": entry.instruction,
+        "synopsis": entry.synopsis,
+        "instruction_source": entry.instruction_source,
         "positive_expand_mode": entry.positive_expand_mode or "off",
         "negative_expand_mode": entry.negative_expand_mode or "off",
         "character_mode": bool(entry.character_mode),
@@ -947,6 +967,51 @@ async def resolve_source(
     raise PromptExpanderError("invalid_source", "参照元の種別が不正です")
 
 
+async def load_story_pages(
+    db: AsyncSession,
+    *,
+    entry_ids: Sequence[str],
+    user_id: str = DEFAULT_USER_ID,
+) -> list[StoryPage]:
+    """これまでの話に選んだエントリを、生成した順の StoryPage にする。
+
+    重複した ID は 1 つにまとめる。見つからない（削除済み・他の利用者の）ID は
+    entry_not_found で止める。文を何も持たないエントリ（アップロード画像など）は除く。
+    """
+    entries: list[PromptExpanderEntry] = []
+    seen: set[str] = set()
+    for entry_id in entry_ids:
+        if entry_id in seen:
+            continue
+        seen.add(entry_id)
+        entries.append(
+            await PromptExpanderService.get_entry(
+                db, entry_id=entry_id, user_id=user_id
+            )
+        )
+    entries.sort(key=lambda entry: (entry.created_at, entry.id))
+    pages: list[StoryPage] = []
+    for entry in entries:
+        synopsis = (entry.synopsis or "").strip()
+        instruction = (entry.instruction or "").strip()
+        from_script = entry_is_from_script(entry)
+        page = StoryPage(
+            # ネームから作ったページは下書き元のあらすじとネームを分け、
+            # あらすじから直接作ったページは指示をあらすじとして渡す。
+            # あらすじを空のまま手書きしたネームも、あらすじとしては渡さない
+            # （プロンプト化には台詞を含むネームを渡さないため）
+            synopsis=synopsis if from_script else instruction,
+            script=instruction if from_script else "",
+            character_prompts=tuple(
+                _load_character_prompts(entry.character_prompts_json)
+            ),
+            final_prompt=(entry.final_prompt or "").strip(),
+        )
+        if page.synopsis or page.script or page.character_prompts or page.final_prompt:
+            pages.append(page)
+    return pages
+
+
 # ---------------------------------------------------------------------------
 # LLM: プロンプト拡張 / キャラクター提案
 # ---------------------------------------------------------------------------
@@ -977,6 +1042,8 @@ class ExpandParams:
     transparent_background: bool = False
     # 名前を付けた精密参照の登場人物（キャラ枠 ON のときだけ使う）
     cast: Sequence[CastMember] = ()
+    # これまでの話に選んだエントリ ID（漫画モードのときだけ使う）
+    context_entry_ids: Sequence[str] = ()
 
 
 @dataclass
@@ -1035,6 +1102,20 @@ async def _call_llm(system_prompt: str, user_prompt: str, text_model: str) -> st
     return content
 
 
+def _cast_looks(cast: Sequence[CastMember]) -> list[CastLook]:
+    """キャストごとに、コマ説明で指す見た目の言い回しと名詞（girl など）を作る。"""
+    # identity_signature → source_snapshot → この module の順に import されるため遅延 import する
+    from .identity_signature import describe_identity, identity_noun
+
+    return [
+        CastLook(
+            description=describe_identity(member.appearance_tags),
+            noun=identity_noun(member.appearance_tags),
+        )
+        for member in cast
+    ]
+
+
 def _fill_cast_appearance(
     prompts: list[str], names: Sequence[str], cast: Sequence[CastMember]
 ) -> list[str]:
@@ -1082,6 +1163,14 @@ async def expand_prompts(
             user_id=user_id,
             load_image=False,
         )
+        # これまでの話は漫画のプロンプト化でだけ使う
+        story_pages = (
+            await load_story_pages(
+                db, entry_ids=params.context_entry_ids, user_id=user_id
+            )
+            if params.manga is not None and params.expand_positive
+            else []
+        )
 
     memory_text = pe_settings.memory_text if pe_settings.use_memory else ""
     nsfw = _image_model_nsfw(params.image_model)
@@ -1100,6 +1189,8 @@ async def expand_prompts(
     )
     context_description = source.context_description if inherit else None
     cast = dedupe_cast(params.cast) if params.character_mode else []
+    cast_looks = _cast_looks(cast)
+    cast_descriptions = [look.description for look in cast_looks]
 
     result = ExpandResult(text_model=params.text_model)
 
@@ -1125,6 +1216,7 @@ async def expand_prompts(
                 params.transparent_background and params.manga is None
             ),
             with_cast=bool(cast),
+            with_story=bool(story_pages),
         )
         user_prompt = build_positive_user_prompt(
             instruction=instruction,
@@ -1135,18 +1227,43 @@ async def expand_prompts(
             manga=params.manga is not None,
             manga_notation=notation,
             cast=cast,
+            cast_descriptions=cast_descriptions,
+            story_pages=story_pages,
         )
         raw = await _call_llm(system_prompt, user_prompt, params.text_model)
         character_names: list[str] = []
         try:
-            if params.manga is not None:
+            if params.manga is not None and cast:
+                # キャストのいる漫画はコマごとの JSON からコマ説明を組み立てる
+                base, cast_items = parse_manga_cast_json(
+                    raw,
+                    max_characters=max_characters,
+                    looks=cast_looks,
+                    cast_names=[member.name for member in cast],
+                    reading_direction=params.manga.reading_direction,
+                    layout=params.manga.layout,
+                )
+                items: list[tuple[str, str]] | None = cast_items
+            elif params.manga is not None:
                 base, items = parse_manga_json_named(
                     raw,
                     max_characters=max_characters,
                     character_mode=params.character_mode,
                 )
+            if params.manga is not None:
+                if items is not None and cast:
+                    # キャラ枠は全コマに効くので、台詞が残っていたら除く（台詞はコマ説明へ）
+                    items = [(n, strip_quoted_segments(p)) for n, p in items]
+                    items = [(n, p) for n, p in items if p]
                 characters = None if items is None else [p for _, p in items]
                 character_names = [] if items is None else [n for n, _ in items]
+                if cast:
+                    base = replace_cast_tokens(base, cast_descriptions)
+                    if characters is not None:
+                        characters = [
+                            replace_cast_tokens(c, cast_descriptions)
+                            for c in characters
+                        ]
                 if notation is not None:
                     base = ensure_manga_notation_texts(base, characters, notation)
                 result.positive_prompt = base
@@ -1155,6 +1272,11 @@ async def expand_prompts(
                 base, items = parse_character_json_named(
                     raw, max_characters=max_characters, mode=params.positive_mode
                 )
+                if cast:
+                    base = replace_cast_tokens(base, cast_descriptions)
+                    items = [
+                        (n, replace_cast_tokens(p, cast_descriptions)) for n, p in items
+                    ]
                 result.positive_prompt = base
                 result.character_prompts = [p for _, p in items]
                 character_names = [n for n, _ in items]
@@ -1219,6 +1341,8 @@ class MangaScriptParams:
     manga: MangaOptions = field(default_factory=MangaOptions)
     # 名前を付けた精密参照の登場人物（ネームの話者名に使わせる）
     cast: Sequence[CastMember] = ()
+    # これまでの話に選んだエントリ ID（続きのページとして下書きさせる）
+    context_entry_ids: Sequence[str] = ()
 
 
 @dataclass
@@ -1246,6 +1370,9 @@ async def draft_manga_script(
         )
     async with async_session_factory() as db:
         pe_settings = await PromptExpanderService.get_settings(db, user_id=user_id)
+        story_pages = await load_story_pages(
+            db, entry_ids=params.context_entry_ids, user_id=user_id
+        )
     memory_text = pe_settings.memory_text if pe_settings.use_memory else ""
     system_prompt, user_prompt = build_manga_script_prompts(
         synopsis=synopsis,
@@ -1254,6 +1381,7 @@ async def draft_manga_script(
         memory_text=memory_text,
         language=params.language,
         cast=dedupe_cast(params.cast),
+        story_pages=story_pages,
     )
     raw = await _call_llm(system_prompt, user_prompt, params.text_model)
     try:
@@ -1337,8 +1465,9 @@ class ReferenceParams:
     include_outfit: bool = False
     strength: float = DEFAULT_PROMPT_EXPANDER_REFERENCE_STRENGTH
     fidelity: float = DEFAULT_PROMPT_EXPANDER_REFERENCE_FIDELITY
-    # 登場人物としての名前（エントリの表示用。生成には影響しない）
+    # 登場人物としての名前と外見タグ（エントリの表示・「欄へ復元」用。生成には影響しない）
     name: str | None = None
+    appearance_tags: str | None = None
 
 
 @dataclass
@@ -1348,6 +1477,10 @@ class GenerateParams:
     character_prompts: Sequence[str] = ()
     character_mode: bool = False
     instruction: str = ""
+    # 漫画のネームから作ったときの、ネームの下書き元のあらすじ
+    synopsis: str = ""
+    # instruction を書いた欄（instruction | script）。拡張しないときは None
+    instruction_source: str | None = None
     positive_expand_mode: str = "off"
     negative_expand_mode: str = "off"
     image_model: str = DEFAULT_PROMPT_EXPANDER_IMAGE_MODEL
@@ -1507,6 +1640,7 @@ def _reference_record(
         "strength": reference.strength,
         "fidelity": None if reference_is_v5 else reference.fidelity,
         "name": (reference.name or "").strip() or None,
+        "appearance_tags": (reference.appearance_tags or "").strip() or None,
     }
 
 
@@ -1664,6 +1798,12 @@ async def generate_entry(
             session_id=session_id,
             kind="generated",
             instruction=(params.instruction or "").strip() or prompt,
+            synopsis=(params.synopsis or "").strip() or None,
+            instruction_source=(
+                params.instruction_source
+                if (params.instruction or "").strip()
+                else None
+            ),
             positive_expand_mode=params.positive_expand_mode or "off",
             negative_expand_mode=params.negative_expand_mode or "off",
             character_mode=bool(params.character_mode or character_prompts),

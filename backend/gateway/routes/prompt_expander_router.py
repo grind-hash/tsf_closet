@@ -277,6 +277,8 @@ async def generate_image(session_id: str, body: PromptExpanderGenerateRequest):
         character_prompts=body.character_prompts,
         character_mode=body.character_mode,
         instruction=body.instruction or "",
+        synopsis=body.synopsis or "",
+        instruction_source=body.instruction_source,
         positive_expand_mode=body.positive_expand_mode,
         negative_expand_mode=body.negative_expand_mode,
         image_model=body.image_model,
@@ -303,6 +305,7 @@ async def generate_image(session_id: str, body: PromptExpanderGenerateRequest):
                 strength=item.strength,
                 fidelity=item.fidelity,
                 name=item.name,
+                appearance_tags=item.appearance_tags,
             )
             for item in body.references
         ],
@@ -473,6 +476,7 @@ async def expand_prompt(body: PromptExpandRequest):
         ),
         transparent_background=body.transparent_background,
         cast=[member.to_cast_member() for member in body.cast],
+        context_entry_ids=list(body.context_entry_ids),
     )
     try:
         result = await pe_service.expand_prompts(params, user_id=DEFAULT_USER_ID)
@@ -495,6 +499,7 @@ async def draft_manga_script(body: MangaScriptRequest):
         language=body.language,
         manga=(body.manga or MangaOptionsModel()).to_options(),
         cast=[member.to_cast_member() for member in body.cast],
+        context_entry_ids=list(body.context_entry_ids),
     )
     try:
         result = await pe_service.draft_manga_script(params, user_id=DEFAULT_USER_ID)

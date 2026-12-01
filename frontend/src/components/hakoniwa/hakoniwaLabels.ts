@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import type { HakoniwaArcKind } from "../../apis/hakoniwa";
+import type { HakoniwaArcKind, HakoniwaResident } from "../../apis/hakoniwa";
 
 /** 気分(0〜100)と好感度(-50〜50)、適応の段階、物語の題名を言葉にする */
 
@@ -61,4 +61,14 @@ export function affinityLevel(value: number): HakoniwaAffinityLevel {
   if (value <= 10) return "neutral";
   if (value < 30) return "friendly";
   return "close";
+}
+
+/** 住民の性別の表示。呼び名(例: オトコのコ)があれば「オトコのコ（男性）」 */
+export function genderText(
+  t: TFunction,
+  resident: Pick<HakoniwaResident, "gender" | "gender_label">,
+): string {
+  const base = t(`hakoniwa.gender.${resident.gender}`);
+  const label = resident.gender_label?.trim();
+  return label ? t("hakoniwa.genderWithLabel", { label, gender: base }) : base;
 }

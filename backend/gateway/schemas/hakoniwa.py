@@ -7,11 +7,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from ..consts.hakoniwa import (
+    HAKONIWA_AFFINITY_MAX,
+    HAKONIWA_AFFINITY_MIN,
     HAKONIWA_APPEARANCE_TEXT_MAX,
     HAKONIWA_CUSTOM_RULE_NAME_MAX,
     HAKONIWA_CUSTOM_RULE_TEXT_MAX,
     HAKONIWA_DIRECTED_EVENT_PARTNERS_MAX,
     HAKONIWA_DIRECTED_EVENT_TEXT_MAX,
+    HAKONIWA_GENDER_LABEL_MAX,
     HAKONIWA_MANUAL_TAGS_INPUT_MAX,
     HAKONIWA_MAX_RESIDENTS,
     HAKONIWA_PERSONALITY_MAX,
@@ -194,6 +197,33 @@ class HakoniwaCustomRuleRequest(HakoniwaLanguageRequest):
     )
 
 
+class HakoniwaMemoLookGroup(BaseModel):
+    tags: str = Field(
+        "",
+        max_length=HAKONIWA_MANUAL_TAGS_INPUT_MAX,
+        description="この性別の住民に足す見た目のタグ(空なら見た目は変えない)",
+    )
+    body_gender: Gender | None = Field(
+        None, description="この性別の住民の体の性別(None は本来の性別のまま)"
+    )
+
+
+class HakoniwaMemoLookPlanRequest(HakoniwaLanguageRequest):
+    force: bool = Field(
+        False,
+        description="確かめ済み・手で直した姿でも、LLM にメモから判断し直させる",
+    )
+
+
+class HakoniwaMemoLookEditRequest(HakoniwaLanguageRequest):
+    female: HakoniwaMemoLookGroup | None = Field(
+        None, description="本来は女性の住民の姿(null は変わらない)"
+    )
+    male: HakoniwaMemoLookGroup | None = Field(
+        None, description="本来は男性の住民の姿(null は変わらない)"
+    )
+
+
 class HakoniwaLookRequest(HakoniwaLanguageRequest):
     regenerate: bool = Field(
         False, description="生成済みの住民も描き直す。false はまだの住民だけ"
@@ -224,6 +254,25 @@ class HakoniwaResidentRequest(HakoniwaLanguageRequest):
     address_style: AddressStyle | None = Field(
         None,
         description="ほかの住民を呼ぶときのくせ。未指定ならプリセットか既定のまま",
+    )
+    gender_label: str | None = Field(
+        None,
+        max_length=HAKONIWA_GENDER_LABEL_MAX,
+        description="性別の呼び名(例: オトコのコ)。体の性別は gender。未指定なら今のまま、空で消す",
+    )
+    player_affinity: int | None = Field(
+        None,
+        ge=HAKONIWA_AFFINITY_MIN,
+        le=HAKONIWA_AFFINITY_MAX,
+        description="プレイヤーへの好感度。未指定なら今のまま(住民の編集だけで使う)",
+    )
+    affinities: dict[str, int] | None = Field(
+        None,
+        description="住民どうしの好感度 {相手の住民 id: 値}。相手側にも同じ値を付ける",
+    )
+    intimacy: dict[str, int] | None = Field(
+        None,
+        description='エッチの回数 {相手の住民 id | "player": 回数}。0で記録を消す',
     )
     base_tags: str = Field(
         "",
@@ -339,6 +388,11 @@ class HakoniwaWebSearch(BaseModel):
     sources: list[HakoniwaWebSource] = Field(default_factory=list)
 
 
+class HakoniwaEventWithPlayer(BaseModel):
+    gender: Gender = Field(..., description="この出来事でのあなたの性別")
+    invite_kind: Literal["date", "intimate"]
+
+
 class HakoniwaEvent(BaseModel):
     id: str
     day: int
@@ -376,6 +430,13 @@ class HakoniwaEvent(BaseModel):
     bgm: str | None = Field(
         None,
         description="出来事を見せる間の BGM のキー(LLM が選んだときだけ。無ければふだんの曲)",
+    )
+    with_player: HakoniwaEventWithPlayer | None = Field(
+        None,
+        description='住民の誘いを受けてプレイヤーが加わった出来事(台詞の話し手 "player")',
+    )
+    intimate_pairs: list[list[str]] | None = Field(
+        None, description="エッチの記録に数えた組"
     )
 
 
@@ -445,6 +506,11 @@ class HakoniwaReality(BaseModel):
     day: int
 
 
+class HakoniwaIntimacy(BaseModel):
+    count: int
+    first_day: int | None = None
+
+
 class HakoniwaResident(BaseModel):
     id: str
     source: str = Field(..., description="preset / character / custom")
@@ -452,6 +518,9 @@ class HakoniwaResident(BaseModel):
     character_preset_id: str | None
     name: str
     gender: Gender
+    gender_label: str = Field(
+        "", description="性別の呼び名(例: オトコのコ)。空なら gender の表示"
+    )
     body_gender: Gender = Field(..., description="いま見えている体の性別")
     age: str
     job: str
@@ -472,6 +541,10 @@ class HakoniwaResident(BaseModel):
     affinities: dict[str, int]
     player_affinity: int = Field(
         0, description="プレイヤーへの好感度(-50..50)。会話の中身で動く"
+    )
+    intimacy: dict[str, HakoniwaIntimacy] = Field(
+        default_factory=dict,
+        description='エッチの記録 {相手の住民 id | "player": 回数と初めての日}',
     )
     transformation: HakoniwaTransformation | None
     transformation_history: list[HakoniwaTransformation]
@@ -530,6 +603,10 @@ class HakoniwaLookStatus(BaseModel):
         default_factory=list,
         description="まだ生成していないか、見た目を変える前の姿の住民の id(住民の並び順)",
     )
+    resident_ids: list[str] = Field(
+        default_factory=list,
+        description="この姿になる住民の id(住民の並び順)。total はこの人数",
+    )
 
 
 class HakoniwaRuleCard(BaseModel):
@@ -557,13 +634,20 @@ class HakoniwaComboLook(HakoniwaLookStatus):
     includes_dress: bool
 
 
+class HakoniwaMemoLookGroups(BaseModel):
+    female: HakoniwaMemoLookGroup | None = Field(
+        None, description="本来は女性の住民の姿(null は変わらない)"
+    )
+    male: HakoniwaMemoLookGroup | None = Field(
+        None, description="本来は男性の住民の姿(null は変わらない)"
+    )
+
+
 class HakoniwaMemoLook(HakoniwaLookStatus):
-    tags: str = Field(
-        ..., description="世界のメモから作った、住民全員に効く見た目のタグ"
+    groups: HakoniwaMemoLookGroups = Field(
+        ..., description="世界のメモが住民の本来の性別ごとに与える姿"
     )
-    body_gender: str | None = Field(
-        None, description="メモが定める体の性別(None は住民それぞれのまま)"
-    )
+    edited: bool = Field(False, description="プレイヤーが手で直した姿か")
 
 
 class HakoniwaSlot(BaseModel):
@@ -648,7 +732,7 @@ class HakoniwaWorldResponse(BaseModel):
     )
     memo_look: HakoniwaMemoLook | None = Field(
         None,
-        description="世界のメモが住民全員に与える姿(メモが姿を変えていなければ null)",
+        description="世界のメモが住民に与える姿(メモが姿を変えていなければ null)",
     )
     memo_look_planned: bool = Field(
         False, description="いまの世界のメモが姿に関わるかを、もう確かめたか"
@@ -767,7 +851,9 @@ class HakoniwaImageResponse(BaseModel):
 
 class HakoniwaMemoLookPlanResponse(BaseModel):
     world: HakoniwaWorldResponse
-    changes_look: bool = Field(..., description="世界のメモが住民全員の姿を変えるか")
+    changes_look: bool = Field(
+        ..., description="世界のメモが住民の姿を変えるか(どちらかの性別だけでも)"
+    )
     cost_usd: float | None = None
 
 
@@ -820,15 +906,48 @@ class HakoniwaChatRequest(HakoniwaLanguageRequest):
     )
 
 
+class HakoniwaChatInvite(BaseModel):
+    id: str
+    kind: Literal["date", "intimate"]
+    line: str = Field(..., description="住民の誘いの台詞")
+    location: str | None = Field(None, description="誘った先の場所の id(無ければ null)")
+    genders: list[Gender] = Field(
+        ..., description="誘いを受けるときに選べるプレイヤーの性別"
+    )
+    status: Literal["open", "accepted", "declined"]
+    event_id: str | None = Field(None, description="受けて起きた出来事の id")
+
+
 class HakoniwaChatEntry(BaseModel):
     role: Literal["player", "resident", "system"]
     text: str
-    kind: str | None = Field(None, description="alteration / alteration_reaction")
+    kind: str | None = Field(
+        None,
+        description=(
+            "alteration / alteration_reaction / greeting(一言) / touch(タッチの反応)"
+        ),
+    )
     source: str | None = None
     web_search: HakoniwaWebSearch | None = None
     affinity_delta: int | None = Field(
         None, description="この返事で動いたプレイヤーへの好感度(動かなければ無し)"
     )
+    invite: HakoniwaChatInvite | None = Field(
+        None, description="好感度が高い住民が返事に添えた誘い(デート・エッチ)"
+    )
+
+
+class HakoniwaInviteAcceptRequest(HakoniwaLanguageRequest):
+    player_gender: Gender = Field(..., description="誘いを受けるあなたの性別")
+
+
+class HakoniwaInviteResponse(BaseModel):
+    world: HakoniwaWorldResponse
+    history: list[HakoniwaChatEntry]
+    new_events: list[HakoniwaEvent] = Field(
+        default_factory=list, description="誘いを受けて年代記に積んだ出来事"
+    )
+    cost_usd: float | None = None
 
 
 class HakoniwaChatAlteration(BaseModel):

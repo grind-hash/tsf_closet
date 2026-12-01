@@ -56,7 +56,7 @@ export default function HakoniwaHub() {
     createWorld,
     deleteWorld,
   } = useHakoniwa();
-  const { state: settingsState } = useSettings();
+  const { state: settingsState, isNovelaiV5Active } = useSettings();
   // 設定画面「AI箱庭」の新しい世界の既定(住民とあなた・違和感は、ここで変えられる)
   const defaults = settingsState.hakoniwaPreferences;
   const nameId = useId();
@@ -189,6 +189,12 @@ export default function HakoniwaHub() {
 
         <section className="hakoniwa-card">
           <h2>{t("hakoniwa.hub.createHeading")}</h2>
+          {settingsState.imageProvider === "novelai" && !isNovelaiV5Active && (
+            <p className="hakoniwa-model-recommendation">
+              <strong>{t("hakoniwa.hub.v5RecommendationTitle")}</strong>
+              {t("hakoniwa.hub.v5Recommendation")}
+            </p>
+          )}
           <label className="hakoniwa-field" htmlFor={nameId}>
             <span>{t("hakoniwa.hub.nameLabel")}</span>
             <input

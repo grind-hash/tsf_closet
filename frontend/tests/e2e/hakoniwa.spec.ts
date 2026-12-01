@@ -79,6 +79,11 @@ async function mockHakoniwa(
       create?: Record<string, unknown>;
       settings: unknown[];
       avatars?: string[];
+      /** メモの姿を確かめた本文と、手で直した本文 */
+      memoPlans?: unknown[];
+      memoLooks?: unknown[];
+      /** 住民の編集で送った本文 */
+      edits?: Record<string, unknown>[];
     };
     /** 葵が変身していて、その後に有効にしたドレスの掟を重ねられる状態で始める */
     layeredDress?: boolean;
@@ -540,6 +545,68 @@ async function mockHakoniwa(
       });
       return;
     }
+    // 住民の編集(呼び名・好感度・エッチの記録)。送った本文を記録して住民に反映する
+    const editing = path.match(/\/residents\/([^/]+)$/);
+    if (editing && route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON();
+      options.recorded?.edits?.push(body);
+      const target = world.residents.find((item) => item.id === editing[1]);
+      if (target) {
+        target.gender_label = body.gender_label ?? target.gender_label;
+        target.player_affinity = body.player_affinity ?? target.player_affinity;
+        for (const [key, count] of Object.entries(
+          (body.intimacy ?? {}) as Record<string, number>,
+        )) {
+          target.intimacy = {
+            ...(target.intimacy ?? {}),
+            [key]: { count, first_day: world.day },
+          };
+        }
+      }
+      await route.fulfill({ json: { world, resident_id: editing[1] } });
+      return;
+    }
+    if (path.includes("/invites/") && path.endsWith("/accept")) {
+      const residentId = path.split("/").at(-4) ?? "";
+      const body = route.request().postDataJSON();
+      const event = {
+        id: "invite-date",
+        day: world.day,
+        title: "カフェの午後",
+        narration: "窓際の席で、二人は向かい合った。",
+        lines: [
+          { speaker: "aoi", text: "来てくれてうれしいな。" },
+          { speaker: "player", text: "誘ってくれてありがとう。" },
+        ],
+        participants: ["aoi"],
+        mood_delta: {},
+        affinity_delta: 0,
+        source: "player",
+        kind: "invite",
+        favorite: false,
+        area: "living",
+        location: "living",
+        with_player: { gender: body.player_gender, invite_kind: "date" },
+      };
+      world.events.push(event);
+      const history = (chats[residentId] ?? []).map((entry) =>
+        entry.invite
+          ? {
+              ...entry,
+              invite: {
+                ...entry.invite,
+                status: "accepted" as const,
+                event_id: event.id,
+              },
+            }
+          : entry,
+      );
+      chats[residentId] = history;
+      await route.fulfill({
+        json: { world, history, new_events: [event], cost_usd: null },
+      });
+      return;
+    }
     if (path.endsWith("/chat")) {
       const residentId = path.split("/").at(-2) ?? "";
       const history = chats[residentId] ?? [];
@@ -574,6 +641,19 @@ async function mockHakoniwa(
           kind: "alteration",
         });
         reply = { role: "resident", text: "ど、どうかな……似合ってる？" };
+      } else if (message.includes("デート")) {
+        reply = {
+          role: "resident",
+          text: "えへへ、そう言ってもらえるとうれしいな。",
+          invite: {
+            id: "inv1",
+            kind: "date",
+            line: "ねえ、今度一緒にカフェに行かない？",
+            location: "living",
+            genders: ["female", "male"],
+            status: "open",
+          },
+        };
       } else {
         reply = {
           role: "resident",
@@ -604,14 +684,76 @@ async function mockHakoniwa(
       return;
     }
     if (path.endsWith("/memo-look/plan")) {
+      options.recorded?.memoPlans?.push(route.request().postDataJSON());
       world.memo_look_planned = true;
+      // 「オトコのコ」のメモは、本来は男性の住民だけの姿を変える
+      world.memo_look = world.world_memo.includes("オトコのコ")
+        ? {
+            groups: {
+              female: null,
+              male: {
+                tags: "large breasts, feminine face, blouse, skirt",
+                body_gender: null,
+              },
+            },
+            edited: false,
+            ready: 0,
+            stale: 0,
+            total: 1,
+            pending: ["ren"],
+            resident_ids: ["ren"],
+          }
+        : null;
       await route.fulfill({
-        json: { world, changes_look: false, cost_usd: null },
+        json: {
+          world,
+          changes_look: world.memo_look !== null,
+          cost_usd: null,
+        },
+      });
+      return;
+    }
+    if (path.endsWith("/memo-look")) {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON();
+        options.recorded?.memoLooks?.push(body);
+        const ids = world.residents
+          .filter((item) => body[item.gender] !== null)
+          .map((item) => item.id);
+        world.memo_look = {
+          groups: { female: body.female, male: body.male },
+          edited: true,
+          ready: 0,
+          stale: 0,
+          total: ids.length,
+          pending: ids,
+          resident_ids: ids,
+        };
+        await route.fulfill({ json: world });
+        return;
+      }
+      const look = world.memo_look;
+      for (const item of world.residents) {
+        if (look?.resident_ids?.includes(item.id)) item.display_kind = "memo";
+      }
+      if (look) {
+        look.ready = look.total;
+        look.pending = [];
+      }
+      await route.fulfill({
+        json: { world, generated: look?.total ?? 0, failed: 0, cost_usd: null },
       });
       return;
     }
     if (path.endsWith("/settings")) {
       const body = route.request().postDataJSON();
+      if (typeof body.image_model === "string") {
+        world.image_model = body.image_model;
+        world.image_model_effective =
+          body.image_model === "default"
+            ? world.image_model_default
+            : body.image_model;
+      }
       if (typeof body.web_search_enabled === "boolean") {
         world.web_search_enabled = body.web_search_enabled;
       }
@@ -773,6 +915,70 @@ test.beforeEach(({ page }) => {
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
 });
+
+for (const { provider, nsfw, useV5, showHint } of [
+  { provider: "novelai", nsfw: false, useV5: false, showHint: true },
+  { provider: "novelai", nsfw: true, useV5: true, showHint: false },
+  { provider: "selfhost", nsfw: false, useV5: false, showHint: false },
+]) {
+  test(`V5のおすすめ表示（${provider}・${nsfw ? "NSFW" : "全年齢"}）`, async ({
+    page,
+  }) => {
+    const recorded = { settings: [] as unknown[] };
+    const world = await mockHakoniwa(page, true, 0, { recorded });
+    const variant = nsfw ? "full" : "curated";
+    const v45 = `nai-diffusion-4-5-${variant}`;
+    const v5 = `nai-diffusion-5-${variant}`;
+    world.image_model_default = useV5 ? v5 : v45;
+    world.image_model_effective = world.image_model_default;
+    world.image_model_options = nsfw ? [v45, v5, `${v5}-medium`] : [v45, v5];
+    await page.route("**/health", (route) =>
+      route.fulfill({ json: { status: "ok", image_provider: provider } }),
+    );
+    await page.route("**/novelai/subscription", (route) =>
+      route.fulfill({ json: { tier: 3 } }),
+    );
+    await page.route("**/api/settings/user", (route) =>
+      route.fulfill({
+        json: {
+          nsfw_mode: nsfw,
+          novelai_image_model: "nai-diffusion-5-full",
+          novelai_curated_image_model: "nai-diffusion-4-5-curated",
+        },
+      }),
+    );
+    await page.goto("/hakoniwa");
+    const create = page.getByRole("button", {
+      name: "この顔ぶれで世界をつくる",
+    });
+    await expect(create).toBeEnabled();
+    const hint = page.getByText(/NAI Diffusion V5 がおすすめです/);
+    if (showHint) await expect(hint).toBeVisible();
+    else await expect(hint).toHaveCount(0);
+
+    await create.click();
+    await page.getByRole("tab", { name: "設定", exact: true }).click();
+    const select = page.getByRole("combobox", {
+      name: "姿を生成する画像モデル",
+    });
+    const recommended = select.getByRole("option", { name: /（おすすめ）$/ });
+    const expectedLabels = nsfw
+      ? [
+          "NAI Diffusion V5 Full（おすすめ）",
+          "NAI Diffusion V5 Full (Medium effort)（おすすめ）",
+        ]
+      : ["NAI Diffusion V5 Curated（おすすめ）"];
+    await expect(recommended).toHaveText(
+      provider === "novelai" ? expectedLabels : [],
+    );
+    await expect(select).toHaveValue("default");
+    await select.selectOption(v5);
+    await expect(select).toHaveValue(v5);
+    await expect
+      .poll(() => recorded.settings.at(-1))
+      .toMatchObject({ image_model: v5 });
+  });
+}
 
 for (const configured of [true, false]) {
   test(`Web検索の利用設定を保存する（APIキー${configured ? "設定済み" : "未設定"}）`, async ({
@@ -1205,6 +1411,22 @@ test("場所の切り替え・家具・1日のまとめ・ADV で読む", async 
   );
   await page.keyboard.press("Enter");
   await expect(adv.locator(".hakoniwa-adv__progress")).toHaveText("3 / 3");
+
+  // 間違えて送ったら「前へ」・← で戻れる。読んだ幕はログから消えない
+  await adv.getByRole("button", { name: "前へ" }).click();
+  await expect(adv.locator(".hakoniwa-adv__progress")).toHaveText("2 / 3");
+  await expect(adv.locator(".hakoniwa-adv__text")).toHaveText(
+    "「今日はいい天気だね。」",
+  );
+  await page.keyboard.press("ArrowLeft");
+  await expect(adv.locator(".hakoniwa-adv__progress")).toHaveText("1 / 3");
+  await expect(adv.getByRole("button", { name: "前へ" })).toBeDisabled();
+  await adv.getByRole("button", { name: "ログ", exact: true }).click();
+  await expect(adv.locator(".hakoniwa-adv__log-lines li")).toHaveCount(3);
+  await adv.getByRole("button", { name: "ログを閉じる" }).click();
+  await adv.getByRole("button", { name: "次へ" }).click();
+  await adv.getByRole("button", { name: "次へ" }).click();
+  await expect(adv.locator(".hakoniwa-adv__progress")).toHaveText("3 / 3");
   await adv.getByRole("button", { name: "閉じる", exact: true }).click();
   await expect(adv).toHaveCount(0);
 
@@ -1317,6 +1539,84 @@ test("自作の掟の姿と、ドレスの掟と重ねた複合の姿を生成�
   );
 });
 
+test("世界のメモの姿を本来の性別ごとに表示し、手で直せる", async ({ page }) => {
+  const recorded = {
+    settings: [] as unknown[],
+    memoPlans: [] as unknown[],
+    memoLooks: [] as unknown[],
+  };
+  await mockHakoniwa(page, true, 0, { recorded });
+  await page.goto("/hakoniwa");
+  await page.getByRole("button", { name: "この顔ぶれで世界をつくる" }).click();
+  await page.getByRole("tab", { name: "設定", exact: true }).click();
+  await page
+    .getByLabel("世界のメモ")
+    .fill("オトコのコは美少女の巨乳で、男性器はそのまま");
+  await page.getByRole("button", { name: "メモを保存" }).click();
+
+  const memoLook = page.locator(".hakoniwa-settings__memo-look");
+  const groups = memoLook.locator(".hakoniwa-settings__memo-look-groups li");
+  await expect(groups.nth(0)).toHaveText(/本来は女性の住民\s*変わらない/);
+  await expect(groups.nth(1)).toHaveText(
+    /本来は男性の住民\s*見た目: large breasts, feminine face, blouse, skirt／体はそのまま/,
+  );
+  // 姿を作るのは、姿が変わる住民(蓮)だけ
+  await expect(memoLook).toContainText("姿: 対象の1人ぶん生成済み");
+  await memoLook.getByRole("button", { name: "住民を選んで描き直す" }).click();
+  const chips = memoLook.locator(
+    ".hakoniwa-rule__look-pick-body .hakoniwa-areas__chip",
+  );
+  await expect(chips).toHaveCount(1);
+  await expect(chips).toContainText("苑田 蓮");
+
+  await memoLook.getByRole("button", { name: "姿を手で直す" }).click();
+  const dialog = page.getByRole("dialog", { name: "メモの姿を手で直す" });
+  const female = dialog.getByRole("group", { name: "本来は女性の住民" });
+  const male = dialog.getByRole("group", { name: "本来は男性の住民" });
+  await expect(female.getByLabel("見た目のタグ")).toHaveValue("");
+  await expect(male.getByLabel("見た目のタグ")).toHaveValue(
+    "large breasts, feminine face, blouse, skirt",
+  );
+  // 体の選択肢は「変えない」と、もう一方の性別だけ
+  await expect(male.getByRole("button", { name: "女性にする" })).toBeVisible();
+  await expect(male.getByRole("button", { name: "男性にする" })).toHaveCount(0);
+  await expect(male.getByRole("button", { name: "変えない" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  await page.screenshot({ path: "/tmp/tsf-hakoniwa-memo-look-dialog.png" });
+  await male
+    .getByLabel("見た目のタグ")
+    .fill("large breasts, cute face, sailor uniform");
+  await dialog.getByRole("button", { name: "保存する" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(recorded.memoLooks.at(-1)).toMatchObject({
+    female: null,
+    male: {
+      tags: "large breasts, cute face, sailor uniform",
+      body_gender: null,
+    },
+  });
+  await expect(groups.nth(1)).toContainText("sailor uniform");
+  await expect(memoLook).toContainText("手で直した姿です。");
+
+  // 手で直した姿を決め直すときは、置き換わることを確かめる
+  await memoLook.getByRole("button", { name: "メモから姿を決め直す" }).click();
+  const confirm = page.getByRole("dialog", {
+    name: "メモから姿を決め直しますか？",
+  });
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "メモから姿を決め直す" }).click();
+  await expect
+    .poll(() => recorded.memoPlans.at(-1))
+    .toMatchObject({
+      force: true,
+    });
+  await expect(memoLook).not.toContainText("手で直した姿です。");
+  await page.screenshot({ path: "/tmp/tsf-hakoniwa-memo-look.png" });
+});
+
 test("明日の介入・世界のメモ・立ち絵に触れる・箱庭の中で話す", async ({
   page,
 }) => {
@@ -1378,6 +1678,96 @@ test("明日の介入・世界のメモ・立ち絵に触れる・箱庭の中�
   // 会話の中で変身した出来事は、閉じたあと部屋で再生される
   await expect(page.locator(".hakoniwa-caption__title")).toHaveText(
     "高瀬 葵の変身",
+  );
+});
+
+test("親密な住民の誘いを受けると、あなたも加わった場面が ADV で開く", async ({
+  page,
+}) => {
+  await mockHakoniwa(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/hakoniwa");
+  await page.getByRole("button", { name: "この顔ぶれで世界をつくる" }).click();
+  await page.getByRole("tab", { name: "住民", exact: true }).click();
+  await page.getByRole("button", { name: /高瀬 葵/ }).click();
+  await page.getByRole("button", { name: "チャットする" }).click();
+  const chat = page.getByTestId("hakoniwa-chat");
+  await chat.getByLabel("高瀬 葵への言葉").fill("今度デートしたいな");
+  await chat.getByRole("button", { name: "送る" }).click();
+
+  const invite = chat.getByTestId("hakoniwa-invite");
+  await expect(invite).toContainText("高瀬 葵からのデートのお誘い");
+  await expect(invite).toContainText("「ねえ、今度一緒にカフェに行かない？」");
+  await expect(
+    invite.getByRole("button", { name: "女性として受ける" }),
+  ).toBeVisible();
+  await page.screenshot({ path: "/tmp/tsf-hakoniwa-invite-card.png" });
+  await invite.getByRole("button", { name: "男性として受ける" }).click();
+
+  await expect(chat).toHaveCount(0);
+  const adv = page.getByTestId("hakoniwa-adv");
+  await expect(adv).toBeVisible();
+  await expect(adv.locator(".hakoniwa-adv__text")).toHaveText(
+    "窓際の席で、二人は向かい合った。",
+  );
+  await adv.getByRole("button", { name: "次へ" }).click();
+  await adv.getByRole("button", { name: "次へ" }).click();
+  // 話し手がプレイヤーの台詞は、あなたの名前(未設定なら「あなた」)で出す
+  await expect(adv.locator(".hakoniwa-adv__speaker")).toHaveText("あなた");
+  // 誘いの場面には続きを指示できない
+  await expect(adv.getByRole("button", { name: "続きを指示" })).toHaveCount(0);
+});
+
+test("住民の編集で性別の呼び名・好感度・エッチの記録を直せる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const recorded = { settings: [], edits: [] as Record<string, unknown>[] };
+  await mockHakoniwa(page, true, 0, { recorded });
+  // エッチの記録は NSFW モードのときだけ出す
+  await page.route("**/api/settings/user", (route) =>
+    route.fulfill({ json: { nsfw_mode: true } }),
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/hakoniwa");
+  await page.getByRole("button", { name: "この顔ぶれで世界をつくる" }).click();
+  await page.getByRole("tab", { name: "住民", exact: true }).click();
+  await page.getByRole("button", { name: /高瀬 葵/ }).click();
+  await page.getByRole("tab", { name: "姿・編集" }).click();
+  await page.getByRole("button", { name: "編集", exact: true }).click();
+
+  const dialog = page.getByRole("dialog", { name: "住民を編集" });
+  await dialog.getByLabel("性別の呼び名（任意）").fill("オトコのコ");
+  await dialog
+    .getByLabel("いつもの姿のタグ")
+    .fill("1girl, brown hair, ponytail");
+  await dialog.getByRole("button", { name: "好感度とエッチの記録" }).click();
+  await dialog.getByLabel("あなたへの好感度").fill("35");
+  await dialog.getByLabel("苑田 蓮とのエッチの回数").fill("3");
+  await page.screenshot({ path: "/tmp/tsf-hakoniwa-resident-relations.png" });
+  // 見出しと保存ボタンが画面に収まっている
+  await expect(
+    dialog.getByRole("button", { name: "保存する" }),
+  ).toBeInViewport();
+  await dialog.getByRole("button", { name: "保存する" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // 触っていない住民どうしの好感度は送らない
+  expect(recorded.edits[0]).toMatchObject({
+    gender_label: "オトコのコ",
+    player_affinity: 35,
+    intimacy: { ren: 3 },
+  });
+  expect(recorded.edits[0].affinities).toBeUndefined();
+  await page.getByRole("tab", { name: "プロフィール" }).click();
+  await expect(page.locator(".hakoniwa-resident__details")).toContainText(
+    "エッチの記録",
+  );
+  await expect(page.locator(".hakoniwa-resident__details")).toContainText(
+    "3回（初めては1日目）",
+  );
+  await expect(page.locator(".hakoniwa-resident").first()).toContainText(
+    "オトコのコ（女性）",
   );
 });
 

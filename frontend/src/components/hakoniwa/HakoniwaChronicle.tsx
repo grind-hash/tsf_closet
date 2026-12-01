@@ -1,6 +1,9 @@
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { HakoniwaEvent } from "../../apis/hakoniwa";
+import {
+  HAKONIWA_PLAYER_PARTNER,
+  type HakoniwaEvent,
+} from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import HakoniwaDigest from "./HakoniwaDigest";
 import HakoniwaMessageFooter from "./HakoniwaMessageFooter";
@@ -30,7 +33,11 @@ export default function HakoniwaChronicle() {
   }, [favoritesOnly, world?.events]);
 
   if (!world) return null;
-  const nameOf = (id: string) => names[id] ?? "?";
+  // 誘いの出来事では、話し手 "player" はプレイヤー
+  const nameOf = (id: string) =>
+    id === HAKONIWA_PLAYER_PARTNER
+      ? world.player_name || t("hakoniwa.chat.you")
+      : (names[id] ?? "?");
   // エリアの外で起きた出来事は、その場所(浴室・商店街など)を出す
   const placeName = (event: HakoniwaEvent) =>
     (event.location &&
@@ -88,6 +95,11 @@ export default function HakoniwaChronicle() {
                 {event.kind === "confrontation" && (
                   <span className="hakoniwa-badge hakoniwa-badge--accent">
                     {t("hakoniwa.chronicle.confrontationMark")}
+                  </span>
+                )}
+                {event.kind === "invite" && (
+                  <span className="hakoniwa-badge hakoniwa-badge--accent">
+                    {t("hakoniwa.chronicle.inviteMark")}
                   </span>
                 )}
 

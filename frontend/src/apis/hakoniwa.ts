@@ -66,6 +66,13 @@ export interface HakoniwaEvent {
   arc_climax?: boolean | null;
   /** 出来事を見せる間の BGM のキー(LLM が選んだときだけ。無ければふだんの曲) */
   bgm?: string | null;
+  /** 住民の誘いを受けてプレイヤーが加わった出来事(台詞の話し手 "player" はプレイヤー) */
+  with_player?: {
+    gender: HakoniwaGender;
+    invite_kind: HakoniwaInviteKind;
+  } | null;
+  /** エッチの記録に数えた組 */
+  intimate_pairs?: string[][] | null;
 }
 
 export type HakoniwaAdaptationKind = "swap" | "transform";
@@ -326,6 +333,14 @@ export interface HakoniwaReality {
   day: number;
 }
 
+/** エッチの記録でプレイヤーを表す相手のキー */
+export const HAKONIWA_PLAYER_PARTNER = "player";
+
+export interface HakoniwaIntimacy {
+  count: number;
+  first_day: number | null;
+}
+
 export interface HakoniwaResident {
   id: string;
   source: HakoniwaResidentSource;
@@ -333,6 +348,8 @@ export interface HakoniwaResident {
   character_preset_id: string | null;
   name: string;
   gender: HakoniwaGender;
+  /** 性別の呼び名(例: オトコのコ)。空なら gender の表示。体の性別は gender のまま */
+  gender_label?: string;
   /** いま見えている体の性別(入れ替わり・変身を反映) */
   body_gender: HakoniwaGender;
   age: string;
@@ -353,6 +370,8 @@ export interface HakoniwaResident {
   affinities: Record<string, number>;
   /** プレイヤーへの好感度(-50..50)。会話の中身で動く */
   player_affinity?: number;
+  /** エッチの記録 {相手の住民 id | "player": 回数と初めての日} */
+  intimacy?: Record<string, HakoniwaIntimacy>;
   transformation: HakoniwaTransformation | null;
   transformation_history: HakoniwaTransformation[];
   /** 変身の上に重ねる掟の姿(無ければ null。古い応答では無い) */
@@ -386,6 +405,8 @@ export interface HakoniwaLookStatus {
   total: number;
   /** まだ生成していないか、見た目を変える前の姿の住民の id(住民の並び順) */
   pending: string[];
+  /** この姿になる住民の id(住民の並び順)。total はこの人数 */
+  resident_ids?: string[];
 }
 
 export interface HakoniwaRuleCard {
@@ -434,6 +455,21 @@ export interface HakoniwaTouchResult {
 
 export type HakoniwaTouchPart = "head" | "chest" | "lower";
 
+export type HakoniwaInviteKind = "date" | "intimate";
+
+/** 好感度が高い住民が返事に添えた誘い */
+export interface HakoniwaChatInvite {
+  id: string;
+  kind: HakoniwaInviteKind;
+  /** 住民の誘いの台詞 */
+  line: string;
+  location?: string | null;
+  /** 誘いを受けるときに選べるあなたの性別 */
+  genders: HakoniwaGender[];
+  status: "open" | "accepted" | "declined";
+  event_id?: string | null;
+}
+
 export interface HakoniwaChatEntry {
   role: "player" | "resident" | "system";
   text: string;
@@ -442,6 +478,15 @@ export interface HakoniwaChatEntry {
   web_search?: HakoniwaWebSearch | null;
   /** この返事で動いたプレイヤーへの好感度(動かなければ無し) */
   affinity_delta?: number | null;
+  invite?: HakoniwaChatInvite | null;
+}
+
+export interface HakoniwaInviteResult {
+  world: HakoniwaWorld;
+  history: HakoniwaChatEntry[];
+  /** 誘いを受けて年代記に積んだ出来事 */
+  new_events: HakoniwaEvent[];
+  cost_usd: number | null;
 }
 
 export interface HakoniwaChatResult {
@@ -468,16 +513,30 @@ export interface HakoniwaComboLook extends HakoniwaLookStatus {
   includes_dress: boolean;
 }
 
-/** 世界のメモが住民全員に与える姿と、その生成状況 */
-export interface HakoniwaMemoLook extends HakoniwaLookStatus {
+/** 世界のメモが、本来の性別が同じ住民たちに与える姿 */
+export interface HakoniwaMemoLookGroup {
+  /** 足す見た目のタグ(空なら見た目は変えない) */
   tags: string;
-  /** メモが定める体の性別(null は住民それぞれのまま) */
+  /** 体の性別(null は本来の性別のまま) */
   body_gender: HakoniwaGender | null;
+}
+
+/** 本来の性別ごとのメモの姿(null はその性別の住民の姿が変わらない) */
+export interface HakoniwaMemoLookGroups {
+  female: HakoniwaMemoLookGroup | null;
+  male: HakoniwaMemoLookGroup | null;
+}
+
+/** 世界のメモが住民に与える姿(本来の性別ごと)と、その生成状況 */
+export interface HakoniwaMemoLook extends HakoniwaLookStatus {
+  groups: HakoniwaMemoLookGroups;
+  /** プレイヤーが手で直した姿か */
+  edited: boolean;
 }
 
 export interface HakoniwaMemoLookPlanResult {
   world: HakoniwaWorld;
-  /** 世界のメモが住民全員の姿を変えるか */
+  /** 世界のメモが住民の姿を変えるか(どちらかの性別だけでも) */
   changes_look: boolean;
   cost_usd: number | null;
 }
@@ -633,6 +692,14 @@ export interface HakoniwaResidentInput {
   base_tags: string;
   /** ドレス姿の画像タグ。空ならドレス姿を生成するときにいつもの姿から考える */
   dress_tags: string;
+  /** 性別の呼び名。省略なら今のまま、空文字で消す */
+  gender_label?: string;
+  /** 以下は編集だけで使う。送った項目だけを書き換える */
+  player_affinity?: number;
+  /** 住民どうしの好感度 {相手の住民 id: 値}。相手の側にも同じ値が入る */
+  affinities?: Record<string, number>;
+  /** エッチの回数 {相手の住民 id | "player": 回数}。0 で記録を消す */
+  intimacy?: Record<string, number>;
 }
 
 /** 掟の見た目のタグを作る元。本文か見た目の説明のどちらかが要る */
@@ -873,14 +940,30 @@ export function generateHakoniwaLayeredLook(
   );
 }
 
-/** 世界のメモが住民全員の姿を変えるかを確かめる(同じメモで確かめ済みなら LLM を呼ばない) */
+/**
+ * 世界のメモが住民の姿を変えるかを、本来の性別ごとに確かめる
+ * (同じメモで確かめ済みなら LLM を呼ばない。force なら手で直した姿も含めて判断し直す)
+ */
 export function planHakoniwaMemoLook(
   worldId: string,
   language: string,
+  force = false,
 ): Promise<HakoniwaMemoLookPlanResult> {
   return requestJson<HakoniwaMemoLookPlanResult>(
     `${WORLDS}/${worldId}/memo-look/plan`,
-    jsonInit("POST", { language }),
+    jsonInit("POST", { language, force }),
+  );
+}
+
+/** 世界のメモの姿を、本来の性別ごとに手で直す */
+export function updateHakoniwaMemoLook(
+  worldId: string,
+  groups: HakoniwaMemoLookGroups,
+  language: string,
+): Promise<HakoniwaWorld> {
+  return requestJson<HakoniwaWorld>(
+    `${WORLDS}/${worldId}/memo-look`,
+    jsonInit("PUT", { ...groups, language }),
   );
 }
 
@@ -1198,6 +1281,33 @@ export async function fetchHakoniwaChat(
     `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/chat`,
   );
   return data.history ?? [];
+}
+
+/** 住民の誘いを受ける(あなたの性別は誘いのカードで選んだもの) */
+export function acceptHakoniwaInvite(
+  worldId: string,
+  residentId: string,
+  inviteId: string,
+  playerGender: HakoniwaGender,
+  language: string,
+): Promise<HakoniwaInviteResult> {
+  return requestJson<HakoniwaInviteResult>(
+    `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/invites/${encodeURIComponent(inviteId)}/accept`,
+    jsonInit("POST", { player_gender: playerGender, language }),
+  );
+}
+
+/** 住民の誘いを断る */
+export function declineHakoniwaInvite(
+  worldId: string,
+  residentId: string,
+  inviteId: string,
+  language: string,
+): Promise<HakoniwaInviteResult> {
+  return requestJson<HakoniwaInviteResult>(
+    `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/invites/${encodeURIComponent(inviteId)}/decline`,
+    jsonInit("POST", { language }),
+  );
 }
 
 /**

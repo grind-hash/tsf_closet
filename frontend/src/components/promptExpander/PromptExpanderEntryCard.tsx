@@ -25,13 +25,17 @@ import {
   getPromptExpanderImageModelShortLabel,
   PROMPT_EXPANDER_ALPHA_OPTIONS,
   PROMPT_EXPANDER_REFERENCE_MAX_COUNT,
+  PROMPT_EXPANDER_STORY_CONTEXT_MAX,
   referenceTypeI18nKey,
 } from "../../constants/promptExpander";
 import { useNotification } from "../../contexts/NotificationContext";
 import { usePromptExpander } from "../../contexts/PromptExpanderContext";
 import { useSettings } from "../../contexts/SettingsContext";
+import { revealPromptExpanderSection } from "../../hooks/usePersistedSectionState";
 import { useTransparentImage } from "../../hooks/useTransparentImage";
 import { ROUTES } from "../../routes";
+import { isEntryFromScript } from "../../utils/promptExpanderEntry";
+import { entryHasStoryText } from "../../utils/promptExpanderStoryContext";
 import { EMPTY_CHARACTER_PROFILE } from "../characters/characterMaker";
 import PromptExpanderDeleteButton from "./PromptExpanderDeleteButton";
 import "./PromptExpanderShared.css";
@@ -71,11 +75,16 @@ export default function PromptExpanderEntryCard({
     restoreEntry,
     regenerateEntry,
     selectEntryAsSource,
+    clearSource,
     selectEntryAsReference,
     deleteEntry,
     source,
     references,
     generating,
+    mangaActive,
+    promptInputMode,
+    storyContextEntryIds,
+    toggleStoryContextEntry,
   } = usePromptExpander();
   const [expanded, setExpanded] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -122,6 +131,13 @@ export default function PromptExpanderEntryCard({
   );
   const referenceFull =
     references.length >= PROMPT_EXPANDER_REFERENCE_MAX_COUNT;
+  // これまでの話は、漫画モードを LLM で作るときだけ選べる（文を持たないアップロードは除く）
+  const storyPageIndex = storyContextEntryIds.indexOf(entry.id);
+  const isStoryPage = storyPageIndex >= 0;
+  const showStoryToggle =
+    mangaActive && promptInputMode === "assist" && entryHasStoryText(entry);
+  const storyFull =
+    storyContextEntryIds.length >= PROMPT_EXPANDER_STORY_CONTEXT_MAX;
 
   const badges: string[] = [];
   if (entry.image_model) {
@@ -287,9 +303,20 @@ export default function PromptExpanderEntryCard({
         </div>
         {expanded && (
           <dl className="prompt-expander__entry-details">
+            {/* ネームから作ったエントリは、下書き元のあらすじとネームを分けて見せる */}
+            {entry.synopsis?.trim() && (
+              <>
+                <dt>{t("promptExpander.entry.synopsis")}</dt>
+                <dd>{entry.synopsis}</dd>
+              </>
+            )}
             {entry.instruction?.trim() && (
               <>
-                <dt>{t("promptExpander.entry.instruction")}</dt>
+                <dt>
+                  {isEntryFromScript(entry)
+                    ? t("promptExpander.entry.script")
+                    : t("promptExpander.entry.instruction")}
+                </dt>
                 <dd>{entry.instruction}</dd>
               </>
             )}
@@ -368,7 +395,16 @@ export default function PromptExpanderEntryCard({
           <button
             type="button"
             className="prompt-expander__btn prompt-expander__btn--sm"
-            onClick={() => restoreEntry(entry)}
+            onClick={() => {
+              restoreEntry(entry);
+              // 復元した欄へ移り、そのまま書き直せるようプロンプト欄へフォーカスする
+              revealPromptExpanderSection("prompt", { focus: false });
+              window.requestAnimationFrame(() =>
+                document
+                  .getElementById("prompt-expander-positive")
+                  ?.focus({ preventScroll: true }),
+              );
+            }}
             disabled={isUploaded && !entry.final_prompt}
           >
             {t("promptExpander.entry.restore")}
@@ -383,12 +419,39 @@ export default function PromptExpanderEntryCard({
             {t("promptExpander.entry.regenerate")}
           </button>
           <FavoritePromptSaveButton text={entry.final_prompt ?? ""} />
+          {showStoryToggle && (
+            <button
+              type="button"
+              className={`prompt-expander__btn prompt-expander__btn--sm prompt-expander__entry-story-toggle ${isStoryPage ? "prompt-expander__btn--primary" : ""}`}
+              onClick={() => toggleStoryContextEntry(entry.id)}
+              disabled={!isStoryPage && storyFull}
+              title={
+                isStoryPage
+                  ? t("promptExpander.entry.storyPageTitle", {
+                      page: storyPageIndex + 1,
+                    })
+                  : storyFull
+                    ? t("promptExpander.entry.storyMaxReached", {
+                        max: PROMPT_EXPANDER_STORY_CONTEXT_MAX,
+                      })
+                    : t("promptExpander.entry.addToStoryTitle")
+              }
+            >
+              {isStoryPage
+                ? t("promptExpander.entry.removeFromStory")
+                : t("promptExpander.entry.addToStory")}
+            </button>
+          )}
           <button
             type="button"
             className={`prompt-expander__btn prompt-expander__btn--sm ${isCurrentSource ? "prompt-expander__btn--primary" : ""}`}
-            onClick={() => selectEntryAsSource(entry)}
+            onClick={() =>
+              isCurrentSource ? clearSource() : selectEntryAsSource(entry)
+            }
           >
-            {t("promptExpander.entry.useAsSource")}
+            {isCurrentSource
+              ? t("promptExpander.entry.clearSource")
+              : t("promptExpander.entry.useAsSource")}
           </button>
           <button
             type="button"

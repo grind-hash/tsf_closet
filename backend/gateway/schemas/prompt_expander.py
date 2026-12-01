@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -32,6 +32,7 @@ from ..consts.prompt_expander import (
     PROMPT_EXPANDER_REFERENCE_KINDS,
     PROMPT_EXPANDER_REFERENCE_MAX_COUNT,
     PROMPT_EXPANDER_REFERENCE_TYPES,
+    PROMPT_EXPANDER_STORY_CONTEXT_MAX,
     PROMPT_EXPANDER_SUGGESTION_COUNT_DEFAULT,
     PROMPT_EXPANDER_SUGGESTION_COUNT_MAX,
     PROMPT_EXPANDER_SUGGESTION_COUNT_MIN,
@@ -49,6 +50,9 @@ ExpandModeLiteral = Literal["japanese", "tags"]
 StoredExpandModeLiteral = Literal["off", "japanese", "tags"]
 
 SourceKindLiteral = Literal["none", "history", "entry", "upload"]
+
+# instruction を書いた欄（指示・あらすじの欄 | ネームの欄）
+InstructionSourceLiteral = Literal["instruction", "script"]
 
 ReferenceKindLiteral = Literal["history", "entry", "upload", "character"]
 
@@ -235,6 +239,8 @@ class PromptExpanderEntryReference(BaseModel):
     # 忠実度（V4.5 の参照のときだけ値を持つ）
     fidelity: float | None = None
     name: str | None = None
+    # 登場人物の外見タグ（「欄へ復元」で参照カードへ戻すため）
+    appearance_tags: str | None = None
 
 
 class PromptExpanderEntryResponse(BaseModel):
@@ -242,6 +248,8 @@ class PromptExpanderEntryResponse(BaseModel):
     session_id: str
     kind: str
     instruction: str | None = None
+    synopsis: str | None = None
+    instruction_source: str | None = None
     positive_expand_mode: str
     negative_expand_mode: str
     character_mode: bool
@@ -319,6 +327,9 @@ class PromptExpanderReferenceItem(BaseModel):
     )
     fidelity: float = Field(DEFAULT_PROMPT_EXPANDER_REFERENCE_FIDELITY, ge=0.0, le=1.0)
     name: str | None = Field(None, max_length=PROMPT_EXPANDER_CAST_NAME_MAX_LEN)
+    appearance_tags: str | None = Field(
+        None, max_length=PROMPT_EXPANDER_CAST_TAGS_MAX_LEN
+    )
 
     @model_validator(mode="after")
     def _check(self) -> PromptExpanderReferenceItem:
@@ -331,6 +342,10 @@ class PromptExpanderReferenceItem(BaseModel):
         if self.kind == "character" and not self.character_preset_id:
             raise ValueError("character_preset_id が必要です")
         return self
+
+
+# これまでの話に選んだエントリの ID
+ContextEntryId = Annotated[str, Field(min_length=1, max_length=80)]
 
 
 class PromptExpandRequest(BaseModel):
@@ -362,6 +377,10 @@ class PromptExpandRequest(BaseModel):
     # 名前を付けた精密参照の登場人物。キャラ枠 ON のときだけ使う
     cast: list[CastMemberModel] = Field(
         default_factory=list, max_length=PROMPT_EXPANDER_CAST_MAX
+    )
+    # これまでの話（同じ利用者のエントリ ID）。漫画モードのときだけ使う
+    context_entry_ids: list[ContextEntryId] = Field(
+        default_factory=list, max_length=PROMPT_EXPANDER_STORY_CONTEXT_MAX
     )
 
     @model_validator(mode="after")
@@ -400,6 +419,10 @@ class MangaScriptRequest(BaseModel):
     cast: list[CastMemberModel] = Field(
         default_factory=list, max_length=PROMPT_EXPANDER_CAST_MAX
     )
+    # これまでの話（同じ利用者のエントリ ID）。続きのページとして下書きさせる
+    context_entry_ids: list[ContextEntryId] = Field(
+        default_factory=list, max_length=PROMPT_EXPANDER_STORY_CONTEXT_MAX
+    )
 
 
 class MangaScriptResponse(BaseModel):
@@ -416,6 +439,10 @@ class PromptExpanderGenerateRequest(BaseModel):
     instruction: str | None = Field(
         None, max_length=PROMPT_EXPANDER_INSTRUCTION_MAX_LEN
     )
+    # 漫画のネームから作ったときの、ネームの下書き元のあらすじ（それ以外は null）
+    synopsis: str | None = Field(None, max_length=PROMPT_EXPANDER_INSTRUCTION_MAX_LEN)
+    # instruction を書いた欄。あらすじが空のままネームを手書きしても、復元でネームの欄へ戻すため
+    instruction_source: InstructionSourceLiteral | None = None
     positive_expand_mode: StoredExpandModeLiteral = "off"
     negative_expand_mode: StoredExpandModeLiteral = "off"
     image_model: NovelAIImageModel

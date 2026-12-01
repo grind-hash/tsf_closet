@@ -34,6 +34,9 @@ export const hakoniwa = {
     deleteConfirm: "Delete",
     dayAndResidents: "Day {{day}} · {{count}} residents · {{presence}}",
     createHeading: "Create a new world",
+    v5RecommendationTitle: "Recommended image model: NAI Diffusion V5",
+    v5Recommendation:
+      "Create portraits with transparent backgrounds in the style of the Stardust House residents. Choose V5 in the Settings tab after creating your world. Generation counts toward your V5 usage limit.",
     nameLabel: "World name",
     namePlaceholder: "e.g. Stardust House, second run",
     nameNote:
@@ -67,6 +70,8 @@ export const hakoniwa = {
     female: "Female",
     male: "Male",
   },
+  genderWithLabel: "{{label}} ({{gender}})",
+
   source: {
     preset: "Stardust",
     character: "Character",
@@ -141,6 +146,7 @@ export const hakoniwa = {
     continuedMark: "Ordered continuation",
     instruction: "Order: {{text}}",
     confrontationMark: "Confrontation",
+    inviteMark: "Invitation",
     arcContinue: "Continues the story “{{title}}”",
     arcClimax: "Climax of the story “{{title}}”",
     arcUnknown: "an ongoing story",
@@ -149,6 +155,7 @@ export const hakoniwa = {
   },
   adv: {
     narration: "Narration",
+    prev: "Back",
     generateScene: "Draw this scene",
     regenerateScene: "Redraw this scene",
     generating: "Drawing the scene…",
@@ -292,6 +299,9 @@ export const hakoniwa = {
     talking: "Thinking…",
     personality: "Personality",
     relations: "Relationships",
+    intimacy: "Intimacy record",
+    intimacyCount: "{{count}} times (first on day {{day}})",
+    intimacyCountNoDay: "{{count}} times",
     callsThem: "(calls them “{{address}}”)",
     tabsLabel: "{{name}} details",
     tabDirective: "Transform / Event / Rewrite",
@@ -408,6 +418,20 @@ export const hakoniwa = {
     },
     addressNote:
       "Used when this resident calls the others in event and chat lines. Much older housemates get an honorific.",
+    genderLabel: "Gender term (optional)",
+    genderLabelPlaceholder: "e.g. Otokonoko",
+    genderLabelNote:
+      "Used for display and for how talks and events refer to them. The body drawn in pictures keeps the gender chosen above.",
+    relationsHeading: "Affinity",
+    relationsHeadingNsfw: "Affinity and intimacy record",
+    playerAffinity: "Affinity toward {{name}}",
+    residentAffinities: "Affinity between residents",
+    affinitiesNote: "A value between residents is set on both sides.",
+    intimacy: "Intimacy record (times)",
+    intimacyNote:
+      "Goes up on its own when an event has a sex scene. Set 0 to clear the record.",
+    intimacyFor: "Times with {{name}}",
+    times: "times",
     cancel: "Cancel",
     save: "Save",
     saving: "Saving…",
@@ -451,6 +475,7 @@ export const hakoniwa = {
     appearanceNone: "Look: unchanged",
     lookStatus: "Looks: {{ready}} / {{total}}",
     lookReady: "Looks: ready for everyone",
+    lookReadyTargets: "Looks: done for all affected residents ({{count}})",
     lookStale: "({{count}} drawn before the look changed)",
     synergy: "Combo with “{{name}}”: {{label}} — {{hint}}",
     synergyActive: "In effect",
@@ -486,6 +511,7 @@ export const hakoniwa = {
       "A Tavily API key is not configured, so web search will not run even when enabled.",
     imageModelHeading: "Image model for looks",
     imageModelDefault: "Follow user settings ({{model}})",
+    imageModelRecommended: "{{model}} (recommended)",
     transparencyNative:
       "With this setting, looks are generated without a background using NAI Diffusion V5 transparency (uses your V5 allowance).",
     transparencyRemoval:
@@ -506,13 +532,33 @@ export const hakoniwa = {
     memoCount: "{{count}} / {{max}} characters",
     memoSave: "Save memo",
     memoNote:
-      "What you write becomes this world's common sense (what everyone believes has always been true) and applies right away to events, greetings, conversations and reactions, ahead of the rules. If it changes how every resident looks, everyone's look is redrawn when you save.",
+      "What you write becomes this world's common sense (what everyone believes has always been true) and applies right away to events, greetings, conversations and reactions, ahead of the rules. If it changes how residents look (judged separately by each resident's original sex), their looks are redrawn when you save.",
     memoLookPlanning: "Checking whether the memo changes how residents look…",
     memoLookHeading: "Memo look",
     memoLookLabel: "the world memo's look",
     memoLookTags: "Look: {{tags}}",
-    memoLookBodyOnly: "Look: only the body's sex changes",
-    memoLookBody: "Body: {{gender}}",
+    memoLookBody: "Body: becomes {{gender}}",
+    memoLookBodyKeep: "Body: unchanged",
+    memoLookLine: "{{look}} / {{body}}",
+    memoLookUnchanged: "No change",
+    memoLookGroup: {
+      female: "Originally female residents",
+      male: "Originally male residents",
+    },
+    memoLookEdited:
+      "You set this look by hand. “Redecide from the memo” goes back to what the LLM decides from the memo.",
+    memoLookEdit: "Set the look by hand",
+    memoLookRecheck: "Redecide from the memo",
+    memoLookRecheckTitle: "Redecide the look from the memo?",
+    memoLookRecheckBody:
+      "The look you set by hand is replaced by what the LLM decides when it reads the memo again.",
+    memoLookEditTitle: "Set the memo look by hand",
+    memoLookEditSave: "Save",
+    memoLookEditNote:
+      "For each original sex, set the look tags the memo adds and the body's sex. Residents whose tags are empty and whose body is set to “Keep” do not change. When you save, the residents whose look changes are redrawn.",
+    memoLookEditTags: "Look tags",
+    memoLookEditTagsPlaceholder:
+      "e.g. cat ears, maid outfit (leave empty to keep the look)",
     memoLookNone:
       "This memo does not change how residents look (it only affects the writing).",
     memoLookUnchecked:
@@ -720,11 +766,30 @@ export const hakoniwa = {
       lower: "Below the waist",
     },
   },
+  invite: {
+    kind: {
+      date: "A date invitation from {{name}}",
+      intimate: "An intimate invitation from {{name}}",
+    },
+    place: "Place: {{place}}",
+    acceptAsFemale: "Accept as a woman",
+    acceptAsMale: "Accept as a man",
+    decline: "Not this time",
+    note: "Accepting writes a scene of you and {{name}} together and opens it. The gender you pick applies only to this scene.",
+    writing: "Writing your time with {{name}}…",
+    accepted: "You accepted the invitation.",
+    declined: "You let it pass this time.",
+    viewScene: "View the scene",
+  },
   chat: {
     title: "Talk with {{name}}",
     you: "You",
     system: "Notice",
     affinityChange: "Affinity {{delta}}",
+    aside: {
+      greeting: "Remark",
+      touch: "Touch",
+    },
     log: "Log",
     logTitle: "Conversation log",
     logClose: "Close the log",

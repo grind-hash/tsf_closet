@@ -7,7 +7,7 @@ import HakoniwaCharacterAdder from "./HakoniwaCharacterAdder";
 import HakoniwaPortrait from "./HakoniwaPortrait";
 import HakoniwaResidentModal from "./HakoniwaResidentModal";
 import HakoniwaResidentPanel from "./HakoniwaResidentPanel";
-import { moodLevel } from "./hakoniwaLabels";
+import { genderText, moodLevel } from "./hakoniwaLabels";
 
 const MAX_RESIDENTS = 10;
 
@@ -73,7 +73,7 @@ export default function HakoniwaResidentsTab() {
               <span className="hakoniwa-resident-row__text">
                 <strong>{resident.name}</strong>
                 <span>
-                  {t(`hakoniwa.gender.${resident.gender}`)}・
+                  {genderText(t, resident)}・
                   {t(
                     `hakoniwa.residents.moodLabels.${moodLevel(resident.mood)}`,
                   )}

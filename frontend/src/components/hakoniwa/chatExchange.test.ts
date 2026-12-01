@@ -20,6 +20,26 @@ describe("latestExchange", () => {
     expect(result.lastPlayerLine).toBe("今日は晴れだね");
   });
 
+  it("does not pair a greeting with an older player line", () => {
+    const result = latestExchange([
+      player("おはよう"),
+      resident("おはよう！"),
+      { role: "resident", text: "このブラウス、窮屈だなぁ", kind: "greeting" },
+    ]);
+    expect(result.latest?.text).toBe("このブラウス、窮屈だなぁ");
+    expect(result.lastPlayerLine).toBeUndefined();
+  });
+
+  it("pairs the reply after a greeting with the player's line", () => {
+    const result = latestExchange([
+      { role: "resident", text: "このブラウス、窮屈だなぁ", kind: "greeting" },
+      player("他の服に変えようか？"),
+      resident("うん、お願いしたいな"),
+    ]);
+    expect(result.latest?.text).toBe("うん、お願いしたいな");
+    expect(result.lastPlayerLine).toBe("他の服に変えようか？");
+  });
+
   it("skips the system notice after a transformation", () => {
     const result = latestExchange([
       player("メイド服に着替えて"),

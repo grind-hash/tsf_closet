@@ -9,14 +9,18 @@
  * 背景透過エントリのプレビューはカードと同じく切り抜き後の画像を出す。
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type PromptExpanderEntry,
   promptExpanderImageUrl,
 } from "../../apis/promptExpander";
 import { PROMPT_EXPANDER_ALPHA_OPTIONS } from "../../constants/promptExpander";
-import { usePromptExpander } from "../../contexts/PromptExpanderContext";
+import {
+  type PromptExpanderEntryRevealFocus,
+  usePromptExpander,
+} from "../../contexts/PromptExpanderContext";
+import { revealPromptExpanderSection } from "../../hooks/usePersistedSectionState";
 import { usePersistedState } from "../../hooks/usePersistedState";
 import { useTransparentImage } from "../../hooks/useTransparentImage";
 import ImagePreviewModal from "../ImagePreviewModal";
@@ -24,9 +28,23 @@ import PromptExpanderEntryCard from "./PromptExpanderEntryCard";
 import PromptExpanderProgress from "./PromptExpanderProgress";
 import PromptExpanderSection from "./PromptExpanderSection";
 import "./PromptExpanderShared.css";
+
+/** 生成履歴の列が独立してスクロールしているか（2 列表示。幅は CSS のコンテナクエリで決まる） */
+function scrollsOnItsOwn(element: HTMLElement | null): boolean {
+  const column = element?.closest<HTMLElement>(
+    ".prompt-expander__workspace-entries",
+  );
+  if (!column) return false;
+  const overflowY = window.getComputedStyle(column).overflowY;
+  return overflowY === "auto" || overflowY === "scroll";
+}
+
 import "./PromptExpanderEntryList.css";
 
 export const PROMPT_EXPANDER_ENTRY_FILTER_KEY = "prompt_expander_entry_filter";
+
+/** 「生成履歴から選ぶ」のあと、これまでの話のボタンを目立たせておく時間（CSS の点滅 3 回分より少し長く） */
+const STORY_PICK_HIGHLIGHT_MS = 2000;
 
 const ENTRY_FILTERS = ["all", "normal", "manga", "uploaded"] as const;
 export type PromptExpanderEntryFilter = (typeof ENTRY_FILTERS)[number];
@@ -55,8 +73,17 @@ function escapeSelector(value: string): string {
 
 export default function PromptExpanderEntryList() {
   const { t } = useTranslation();
-  const { entries, activeSession, loadingSession, generating } =
-    usePromptExpander();
+  const {
+    entries,
+    activeSession,
+    loadingSession,
+    generatingSessionId,
+    entryRevealRequest,
+    completeEntryReveal,
+  } = usePromptExpander();
+  // 生成中の表示は、生成を始めたセッションを開いているときだけ出す
+  const generating =
+    generatingSessionId !== null && generatingSessionId === activeSession?.id;
   const [filter, setFilterState] = usePersistedState<PromptExpanderEntryFilter>(
     PROMPT_EXPANDER_ENTRY_FILTER_KEY,
     "all",
@@ -137,6 +164,85 @@ export default function PromptExpanderEntryList() {
     [filteredEntries, previewIndex],
   );
 
+  // 2 列表示（生成履歴の列が独立してスクロールする幅）では、生成を始めたら
+  // 「画像を生成しています…」が見える位置まで列を寄せる。1 列のときは画面ごと動いて
+  // 入力の邪魔になるので寄せない（生成バーにも進捗が出る）
+  const generatingRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!generating) return;
+    if (!scrollsOnItsOwn(generatingRef.current)) return;
+    generatingRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [generating]);
+
+  // 生成バーの「結果を見る」: 生成履歴を開き、絞り込みで隠れていれば「すべて」に戻して
+  // そのカードへ移る。セッションを移った直後はまだ一覧が届いていないので、届くまで待つ。
+  // 見せ終えた要求は消す（セッションを開き直して一覧を作り直したとき、同じ要求でもう一度動かないように）
+  const [focusTarget, setFocusTarget] = useState<{
+    entryId: string;
+    focus: PromptExpanderEntryRevealFocus;
+  } | null>(null);
+  // 「生成履歴から選ぶ」: カードの「これまでの話に入れる」ボタンをしばらく目立たせ、どこで選ぶかを示す
+  // （2 列表示では生成履歴が最初から見えているので、移るだけでは何も起きないように見える）
+  const [storyPickHighlight, setStoryPickHighlight] = useState(false);
+  const storyPickTimer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (storyPickTimer.current !== null) {
+        window.clearTimeout(storyPickTimer.current);
+      }
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!entryRevealRequest) return;
+    const target = entries.find(
+      (entry) => entry.id === entryRevealRequest.entryId,
+    );
+    if (!target) return;
+    completeEntryReveal(entryRevealRequest.seq);
+    if (filter !== "all" && classifyEntry(target) !== filter) {
+      setFilter("all");
+    }
+    revealPromptExpanderSection("history", { focus: false });
+    // 続けて押したときも点滅が始めからになるよう、いったん外してから付け直す
+    if (entryRevealRequest.focus === "story") setStoryPickHighlight(false);
+    setFocusTarget({ entryId: target.id, focus: entryRevealRequest.focus });
+  }, [completeEntryReveal, entries, entryRevealRequest, filter, setFilter]);
+  // 絞り込みを戻した描画の後でカードが現れるので、現れてからスクロールとフォーカスをする
+  useEffect(() => {
+    if (!focusTarget) return;
+    const { entryId, focus } = focusTarget;
+    if (!filteredEntries.some((entry) => entry.id === entryId)) return;
+    const frame = window.requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>(
+        `[data-entry-id="${escapeSelector(entryId)}"]`,
+      );
+      if (!card) return;
+      card.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      if (focus === "story") {
+        // 続けて Enter でそのページを入れられるよう、ボタンへフォーカスする
+        card
+          .querySelector<HTMLElement>(".prompt-expander__entry-story-toggle")
+          ?.focus({ preventScroll: true });
+        setStoryPickHighlight(true);
+        if (storyPickTimer.current !== null) {
+          window.clearTimeout(storyPickTimer.current);
+        }
+        storyPickTimer.current = window.setTimeout(() => {
+          storyPickTimer.current = null;
+          setStoryPickHighlight(false);
+        }, STORY_PICK_HIGHLIGHT_MS);
+      } else {
+        // カードの画像（プレビューを開くボタン）へフォーカスし、続けて Enter で拡大できるようにする
+        card
+          .querySelector<HTMLElement>(".prompt-expander__entry-image-btn")
+          ?.focus({ preventScroll: true });
+      }
+      setFocusTarget(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [filteredEntries, focusTarget]);
+
   // プレビューで移動した先のカードを一覧上でも見つけられるようスクロールする
   useEffect(() => {
     if (!previewId) return;
@@ -147,7 +253,9 @@ export default function PromptExpanderEntryList() {
   }, [previewId]);
 
   return (
-    <div className="prompt-expander__entries">
+    <div
+      className={`prompt-expander__entries${storyPickHighlight ? " is-story-pick" : ""}`}
+    >
       <PromptExpanderSection
         id="history"
         headingLevel="h2"
@@ -162,10 +270,12 @@ export default function PromptExpanderEntryList() {
         }
       >
         {generating && (
-          <PromptExpanderProgress
-            className="prompt-expander__progress--block"
-            label={t("promptExpander.entry.generatingNotice")}
-          />
+          <div ref={generatingRef}>
+            <PromptExpanderProgress
+              className="prompt-expander__progress--block"
+              label={t("promptExpander.entry.generatingNotice")}
+            />
+          </div>
         )}
 
         {entries.length > 0 && (

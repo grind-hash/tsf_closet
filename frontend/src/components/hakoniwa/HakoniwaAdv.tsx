@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { hakoniwaMediaUrl } from "../../apis/hakoniwa";
+import { HAKONIWA_PLAYER_PARTNER, hakoniwaMediaUrl } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import type { UseAdventureBgmResult } from "../../hooks/useAdventureBgm";
 import { useTransparentImages } from "../../hooks/useTransparentImages";
@@ -51,6 +51,8 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
     clearError,
   } = useHakoniwa();
   const [step, setStep] = useState(0);
+  // 読んだいちばん先の幕。「前へ」で戻っても、読んだ幕をログから消さない
+  const [readStep, setReadStep] = useState(0);
   const [windowHidden, setWindowHidden] = useState(false);
   // 場所の背景が読み込めなかった URL(同梱の画像が無いときはエリアの背景に戻す)
   const [brokenBackground, setBrokenBackground] = useState<string | null>(null);
@@ -69,8 +71,10 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
   // ログ: 読み終えた幕まで。続きを指示した場面は、元の場面までさかのぼって並べる
   const logScenes = useMemo(
     () =>
-      world && advEventId ? advLogScenes(world.events, advEventId, step) : [],
-    [world, advEventId, step],
+      world && advEventId
+        ? advLogScenes(world.events, advEventId, readStep)
+        : [],
+    [world, advEventId, readStep],
   );
 
   // 開いた出来事が変わったら最初から(続きを生成できたときも、ここで入力欄を閉じる)
@@ -81,6 +85,7 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
       return;
     }
     setStep(0);
+    setReadStep(0);
     setWindowHidden(false);
     setComposing(false);
     setDraft("");
@@ -136,10 +141,13 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
   const backgroundUrl =
     sceneUrl ??
     (locationUrl && locationUrl !== brokenBackground ? locationUrl : areaUrl);
+  // 誘いの出来事では、話し手 "player" はプレイヤー(立ち絵は出さない)
   const nameOf = (speaker: string | null) =>
-    speaker
-      ? (world.residents.find((item) => item.id === speaker)?.name ?? "")
-      : "";
+    speaker === HAKONIWA_PLAYER_PARTNER
+      ? world.player_name || t("hakoniwa.chat.you")
+      : speaker
+        ? (world.residents.find((item) => item.id === speaker)?.name ?? "")
+        : "";
   const speakerName = nameOf(current.speaker);
   const generating = busy === "scene";
   const continuing = busy === "event";
@@ -180,7 +188,15 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
       return;
     }
     setStep(step + 1);
+    setReadStep(Math.max(readStep, step + 1));
     nextRef.current?.focus();
+  };
+
+  // 1幕戻す(間違えて送ったとき用)。最初の幕では何もしない
+  const retreat = () => {
+    if (composing || step === 0) return;
+    setWindowHidden(false);
+    setStep(step - 1);
   };
 
   const handleKeyDown = (keyEvent: KeyboardEvent<HTMLDivElement>) => {
@@ -208,6 +224,11 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
     if (keyEvent.key === "Escape") {
       keyEvent.preventDefault();
       closeAdv();
+      return;
+    }
+    if (keyEvent.key === "ArrowLeft" || keyEvent.key === "PageUp") {
+      keyEvent.preventDefault();
+      retreat();
       return;
     }
     const onButton = keyEvent.target instanceof HTMLButtonElement;
@@ -440,6 +461,14 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
                   onClick={stop(closeAdv)}
                 >
                   {t("hakoniwa.stage.skip")}
+                </button>
+                <button
+                  type="button"
+                  className="hakoniwa-button hakoniwa-button--ghost"
+                  onClick={stop(retreat)}
+                  disabled={step === 0}
+                >
+                  {t("hakoniwa.adv.prev")}
                 </button>
                 {isLast && canContinue && (
                   <button

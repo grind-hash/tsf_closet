@@ -26,6 +26,7 @@ import hashlib
 import random
 import re
 import uuid
+from collections.abc import Callable
 from copy import deepcopy
 from typing import Any
 
@@ -54,7 +55,9 @@ from ..consts.hakoniwa import (
     HAKONIWA_EVENTS_PER_DAY,
     HAKONIWA_FURNITURE_MAP,
     HAKONIWA_FURNITURE_SLOTS,
+    HAKONIWA_GENDER_LABEL_MAX,
     HAKONIWA_IMAGE_MODEL_DEFAULT,
+    HAKONIWA_INTIMACY_COUNT_MAX,
     HAKONIWA_LOCATION_MAP,
     HAKONIWA_MAX_ACTIVE_RULES,
     HAKONIWA_MAX_RESIDENTS,
@@ -62,6 +65,7 @@ from ..consts.hakoniwa import (
     HAKONIWA_MOOD_MAX,
     HAKONIWA_MOOD_MIN,
     HAKONIWA_PERSONALITY_MAX,
+    HAKONIWA_PLAYER_PARTNER,
     HAKONIWA_PRESET_CHARACTER_REVISIONS,
     HAKONIWA_PRESET_MAP,
     HAKONIWA_PRESET_REVISIONS,
@@ -97,6 +101,10 @@ EVENT_EXTRA_KEYS = (
     "arc_climax",
     # 出来事を見せる間の BGM のキー(LLM が選んだときだけ)
     "bgm",
+    # 性的な行為をした組 [[住民 id | "player", ...]](エッチの記録に数えたもの)
+    "intimate_pairs",
+    # 住民の誘いを受けて、プレイヤーが加わった出来事 {gender, invite_kind}
+    "with_player",
 )
 
 
@@ -285,7 +293,7 @@ def own_body_gender(state: dict[str, Any], resident: dict[str, Any]) -> str:
         )
     return (
         active_look_body_gender(state)
-        or memo_look_body_gender(state)
+        or memo_look_body_gender(state, resident)
         or resident_gender(resident)
     )
 
@@ -313,7 +321,8 @@ def appearance_kind(state: dict[str, Any], resident: dict[str, Any]) -> str | No
         return "combo"
     if look_rule_ids(state):
         return "rule"
-    if active_memo_look(state) is not None:
+    # メモの姿は体の本来の性別で決まる(入れ替わり中は相手の体)
+    if memo_look_for(state, body_of(state, resident)) is not None:
         return "memo"
     if "dress" in state.get("active_rules", []):
         return "dress"
@@ -337,7 +346,8 @@ def is_male_in_feminine_form(state: dict[str, Any], resident: dict[str, Any]) ->
     if kind in ("combo", "rule"):
         return has_feminine_marker(look_rules_tags(state, kind))
     if kind == "memo":
-        return has_feminine_marker((active_memo_look(state) or {}).get("tags", ""))
+        look = memo_look_for(state, body_of(state, resident)) or {}
+        return has_feminine_marker(str(look.get("tags") or ""))
     return False
 
 
@@ -498,14 +508,29 @@ def look_entry_is_current(entry: dict[str, Any], tags: str, body: str | None) ->
 def _look_status(
     state: dict[str, Any], kind: str, key: str, tags: str, body: str | None
 ) -> dict[str, Any]:
+    return _look_status_by(state, kind, key, lambda _resident: (tags, body))
+
+
+def _look_status_by(
+    state: dict[str, Any],
+    kind: str,
+    key: str,
+    source_for: Callable[[dict[str, Any]], tuple[str, str | None] | None],
+) -> dict[str, Any]:
+    """姿の生成状況。source_for は住民ごとの (見た目のタグ, 体の性別)。None の住民は数えない。"""
     ready = stale = 0
     pending: list[str] = []
+    targets: list[str] = []
     for resident in state["residents"]:
+        source = source_for(resident)
+        if source is None:
+            continue
+        targets.append(resident["id"])
         entry = look_entry_for(state, resident, kind, key)
         if not entry or not entry.get("image"):
             pending.append(resident["id"])
             continue
-        if look_entry_is_current(entry, tags, body):
+        if look_entry_is_current(entry, *source):
             ready += 1
         else:
             stale += 1
@@ -513,8 +538,9 @@ def _look_status(
     return {
         "ready": ready,
         "stale": stale,
-        "total": len(state["residents"]),
+        "total": len(targets),
         "pending": pending,
+        "resident_ids": targets,
     }
 
 
@@ -535,8 +561,10 @@ def combo_look_status(state: dict[str, Any], combo: dict[str, Any]) -> dict[str,
     )
 
 
-# 世界のメモの姿: メモから LLM が作った、住民全員に効く見た目の変化
-# state["memo_look"] = {memo: 作った元のメモ, tags, body_gender}、住民の memo_images[MEMO_LOOK_KEY]
+# 世界のメモの姿: メモから LLM が作った(またはプレイヤーが直した)、住民の本来の性別ごとの
+# 見た目の変化。state["memo_look"] = {memo: 作った元のメモ, groups: {female|male: {tags,
+# body_gender} | None}, edited: 手で直したか}、住民の memo_images[MEMO_LOOK_KEY]。
+# groups の無い旧形式 {memo, tags, body_gender} は、両方の性別に同じ姿として読む
 MEMO_LOOK_KEY = "memo"
 _LOOK_IMAGE_FIELDS = {
     "rule": "rule_images",
@@ -550,22 +578,57 @@ def look_image_field(kind: str) -> str:
     return _LOOK_IMAGE_FIELDS[kind]
 
 
-def _normalize_memo_look(value: Any) -> dict[str, Any] | None:
+def _normalize_memo_group(value: Any, gender: str) -> dict[str, Any] | None:
+    """本来の性別 gender の住民へのメモの姿 {tags, body_gender}。変わらなければ None。
+
+    体の性別が本来の性別と同じなら、体は変えない(None)として扱う。
+    """
     if not isinstance(value, dict):
         return None
     tags = str(value.get("tags") or "").strip()
     body = rule_body_gender(value)
+    if body == gender:
+        body = None
     if not tags and body is None:
         return None
-    return {"memo": str(value.get("memo") or ""), "tags": tags, "body_gender": body}
+    return {"tags": tags, "body_gender": body}
+
+
+def _normalize_memo_look(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    raw_groups = value.get("groups")
+    groups = {
+        gender: _normalize_memo_group(
+            raw_groups.get(gender) if isinstance(raw_groups, dict) else value, gender
+        )
+        for gender in GENDERS
+    }
+    if all(group is None for group in groups.values()):
+        return None
+    return {
+        "memo": str(value.get("memo") or ""),
+        "groups": groups,
+        "edited": value.get("edited") is True,
+    }
 
 
 def active_memo_look(state: dict[str, Any]) -> dict[str, Any] | None:
-    """いまの世界のメモから作った姿の指定 {tags, body_gender}(メモを変えたあとは無効)。"""
+    """いまの世界のメモから作った姿の指定 {groups, edited}(メモを変えたあとは無効)。"""
     look = _normalize_memo_look(state.get("memo_look"))
     if look is None or look["memo"] != play.world_memo(state):
         return None
-    return {"tags": look["tags"], "body_gender": look["body_gender"]}
+    return {"groups": look["groups"], "edited": look["edited"]}
+
+
+def memo_look_for(
+    state: dict[str, Any], resident: dict[str, Any]
+) -> dict[str, Any] | None:
+    """住民(体のエントリ)の本来の性別に効くメモの姿 {tags, body_gender}。変わらなければ None。"""
+    look = active_memo_look(state)
+    if look is None:
+        return None
+    return look["groups"].get(resident_gender(resident))
 
 
 def memo_look_planned(state: dict[str, Any]) -> bool:
@@ -574,41 +637,56 @@ def memo_look_planned(state: dict[str, Any]) -> bool:
     return planned is not None and planned == play.world_memo(state)
 
 
-def memo_look_body_gender(state: dict[str, Any]) -> str | None:
-    return (active_memo_look(state) or {}).get("body_gender")
+def memo_look_body_gender(
+    state: dict[str, Any], resident: dict[str, Any]
+) -> str | None:
+    return (memo_look_for(state, resident) or {}).get("body_gender")
 
 
 def set_memo_look(
-    state: dict[str, Any], tags: str, body_gender: str | None
+    state: dict[str, Any],
+    groups: dict[str, dict[str, Any] | None],
+    *,
+    edited: bool = False,
 ) -> dict[str, Any]:
-    """いまの世界のメモから作った姿の指定を保存する。タグも体の性別も無ければ消す。"""
+    """いまの世界のメモの姿を、本来の性別ごとに保存する。どの性別も変わらなければ消す。
+
+    groups は {female|male: {tags, body_gender} | None}。edited は手で直したか。
+    """
     new_state = deepcopy(state)
     memo = play.world_memo(new_state)
-    look = _normalize_memo_look(
-        {"memo": memo, "tags": tags, "body_gender": body_gender}
-    )
+    look = _normalize_memo_look({"memo": memo, "groups": groups, "edited": edited})
     new_state["memo_look"] = look
     new_state["memo_look_planned_for"] = memo
     return new_state
 
 
+def _memo_source(
+    state: dict[str, Any], resident: dict[str, Any]
+) -> tuple[str, str | None] | None:
+    group = memo_look_for(state, resident)
+    return (group["tags"], group["body_gender"]) if group else None
+
+
 def memo_look_status(state: dict[str, Any]) -> dict[str, Any] | None:
-    """メモの姿の生成状況(メモが姿を変えていなければ None)。"""
-    look = active_memo_look(state)
-    if look is None:
+    """メモの姿の生成状況(メモが姿を変えていなければ None)。数えるのは姿が変わる住民だけ。"""
+    if active_memo_look(state) is None:
         return None
-    return _look_status(state, "memo", MEMO_LOOK_KEY, look["tags"], look["body_gender"])
+    return _look_status_by(
+        state,
+        "memo",
+        MEMO_LOOK_KEY,
+        lambda resident: _memo_source(state, resident),
+    )
 
 
 def current_memo_look_tags(state: dict[str, Any], resident: dict[str, Any]) -> str:
     """住民のメモの姿のタグ(いまのメモで生成済みのときだけ。掟の姿の元にする)。"""
-    look = active_memo_look(state)
-    if look is None:
+    source = _memo_source(state, resident)
+    if source is None:
         return ""
     entry = (resident.get("memo_images") or {}).get(MEMO_LOOK_KEY) or {}
-    if entry.get("image") and look_entry_is_current(
-        entry, look["tags"], look["body_gender"]
-    ):
+    if entry.get("image") and look_entry_is_current(entry, *source):
         return str(entry.get("tags") or "")
     return ""
 
@@ -861,7 +939,7 @@ def own_look(state: dict[str, Any], resident: dict[str, Any]) -> dict[str, Any]:
                 "tags": str(entry.get("tags") or ""),
                 "rule_id": rule_id,
             }
-    if active_memo_look(state) is not None:
+    if memo_look_for(state, resident) is not None:
         entry = (resident.get("memo_images") or {}).get(MEMO_LOOK_KEY)
         if entry and entry.get("image"):
             return {
@@ -908,6 +986,8 @@ def _base_resident(**fields: Any) -> dict[str, Any]:
         "character_preset_id": None,
         "name": "",
         "gender": "female",
+        # 性別の呼び名(「オトコのコ」など)。表示とプロンプトにだけ使い、体の性別は gender のまま
+        "gender_label": "",
         "age": "",
         "job": "",
         "personality": "",
@@ -928,6 +1008,10 @@ def _base_resident(**fields: Any) -> dict[str, Any]:
         "affinities": {},
         # プレイヤーへの好感度(-50..50)。会話の中身で動き、一言・タッチ・会話の口調に効く
         "player_affinity": 0,
+        # エッチの記録 {相手の住民 id | "player": {count, first_day}}。住民どうしは両方に付ける
+        "intimacy": {},
+        # プレイヤーを誘った日(1人につき1日1回まで。hakoniwa_invite)
+        "last_invite_day": None,
         "transformation": None,
         "transformation_history": [],
         # 住民の改変: その住民についての世界の常識 [{id, text, day}]。本人も周りも昔からそうだと受け止める
@@ -1094,6 +1178,7 @@ def custom_resident(
     job: str = "",
     pronoun: str = "",
     address_style: str = "",
+    gender_label: str = "",
 ) -> dict[str, Any]:
     """プレイヤーが書いた住民(おまかせの住民を含む)のエントリ。
 
@@ -1108,6 +1193,12 @@ def custom_resident(
             name, HAKONIWA_RESIDENT_NAME_MAX, required=True, code="invalid_name"
         ),
         gender=gender,
+        gender_label=_clean_text(
+            gender_label,
+            HAKONIWA_GENDER_LABEL_MAX,
+            required=False,
+            code="invalid_gender_label",
+        ),
         personality=_clean_text(
             personality,
             HAKONIWA_PERSONALITY_MAX,
@@ -1255,6 +1346,10 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
             HAKONIWA_AFFINITY_MIN,
             HAKONIWA_AFFINITY_MAX,
         )
+        entry["gender_label"] = " ".join(
+            str(resident.get("gender_label") or "").split()
+        )[:HAKONIWA_GENDER_LABEL_MAX]
+        entry["intimacy"] = _normalize_intimacy(resident.get("intimacy"))
         entry["transformation_history"] = list(
             resident.get("transformation_history") or []
         )
@@ -1277,6 +1372,12 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
         entry = upgrade_preset_resident(entry)
         normalized["residents"].append(entry)
     ids = {resident["id"] for resident in normalized["residents"]}
+    for resident in normalized["residents"]:
+        resident["intimacy"] = {
+            key: value
+            for key, value in resident["intimacy"].items()
+            if key == HAKONIWA_PLAYER_PARTNER or (key in ids and key != resident["id"])
+        }
     if normalized["swap_pair"] and not set(normalized["swap_pair"]) <= ids:
         normalized["swap_pair"] = None
     story.normalize_story(state, normalized)
@@ -1466,6 +1567,7 @@ def update_resident(
         "name",
         "personality",
         "gender",
+        "gender_label",
         "appearance_text",
         "base_tags",
         "dress_text",
@@ -1490,10 +1592,25 @@ def validate_resident_fields(
     appearance_text: Any,
     dress_text: Any,
     address_style: Any = "",
+    gender_label: Any = None,
 ) -> dict[str, str]:
+    """住民の文の項目を整える。gender_label は None なら返さない(編集では今のまま)。"""
     if gender not in GENDERS:
         raise HakoniwaError("invalid_gender", "性別の指定が正しくありません")
+    label = (
+        {
+            "gender_label": _clean_text(
+                gender_label,
+                HAKONIWA_GENDER_LABEL_MAX,
+                required=False,
+                code="invalid_gender_label",
+            )
+        }
+        if gender_label is not None
+        else {}
+    )
     return {
+        **label,
         "address_style": clean_address_style(address_style),
         "name": _clean_text(
             name, HAKONIWA_RESIDENT_NAME_MAX, required=True, code="invalid_name"
@@ -1520,6 +1637,116 @@ def validate_resident_fields(
     }
 
 
+def _normalize_intimacy(raw: Any) -> dict[str, dict[str, Any]]:
+    """エッチの記録を {相手: {count, first_day}} に整える(回数が0以下の相手は落とす)。"""
+    result: dict[str, dict[str, Any]] = {}
+    for key, value in raw.items() if isinstance(raw, dict) else []:
+        if not isinstance(value, dict):
+            continue
+        count = _clamp(_int_or_zero(value.get("count")), 0, HAKONIWA_INTIMACY_COUNT_MAX)
+        if count <= 0:
+            continue
+        first_day = value.get("first_day")
+        result[str(key)] = {
+            "count": count,
+            "first_day": int(first_day) if isinstance(first_day, int) else None,
+        }
+    return result
+
+
+def intimacy_count(resident: dict[str, Any], partner: str) -> int:
+    """住民と相手(住民 id か "player")のエッチの回数。"""
+    entry = (resident.get("intimacy") or {}).get(partner) or {}
+    return int(entry.get("count") or 0)
+
+
+def _set_intimacy(resident: dict[str, Any], partner: str, count: int, day: int) -> None:
+    """回数を書き換える。0なら記録を消し、初めて1回以上にしたらその日を初めての日にする。"""
+    records = resident.setdefault("intimacy", {})
+    if count <= 0:
+        records.pop(partner, None)
+        return
+    first_day = (records.get(partner) or {}).get("first_day")
+    records[partner] = {
+        "count": count,
+        "first_day": first_day if isinstance(first_day, int) else day,
+    }
+
+
+def set_resident_relations(
+    state: dict[str, Any],
+    resident_id: str,
+    *,
+    player_affinity: Any = None,
+    affinities: Any = None,
+    intimacy: Any = None,
+) -> dict[str, Any]:
+    """編集画面から、プレイヤーへの好感度・住民どうしの好感度・エッチの記録を書き換える。
+
+    None の項目は今のまま。住民どうしの値は相手側にも同じ値を付ける。範囲外は丸め、
+    知らない相手は無視する。intimacy は {相手の住民 id | "player": 回数}。
+    """
+    new_state = deepcopy(state)
+    target = find_resident(new_state, resident_id)
+    others = {
+        item["id"]: item for item in new_state["residents"] if item["id"] != resident_id
+    }
+    if player_affinity is not None:
+        target["player_affinity"] = _clamp(
+            _int_or_zero(player_affinity), HAKONIWA_AFFINITY_MIN, HAKONIWA_AFFINITY_MAX
+        )
+    for other_id, value in affinities.items() if isinstance(affinities, dict) else []:
+        other = others.get(str(other_id))
+        if other is None:
+            continue
+        clamped = _clamp(
+            _int_or_zero(value), HAKONIWA_AFFINITY_MIN, HAKONIWA_AFFINITY_MAX
+        )
+        target["affinities"][other["id"]] = clamped
+        other["affinities"][resident_id] = clamped
+    day = int(new_state.get("day") or 1)
+    for partner, value in intimacy.items() if isinstance(intimacy, dict) else []:
+        key = str(partner)
+        if key != HAKONIWA_PLAYER_PARTNER and key not in others:
+            continue
+        count = _clamp(_int_or_zero(value), 0, HAKONIWA_INTIMACY_COUNT_MAX)
+        _set_intimacy(target, key, count, day)
+        if key in others:
+            _set_intimacy(others[key], resident_id, count, day)
+    return new_state
+
+
+def add_intimacy(
+    state: dict[str, Any], pairs: list[tuple[str, str]], day: int
+) -> dict[str, Any]:
+    """出来事で性的な行為をした組の回数を1ずつ足す(住民どうしは両方、プレイヤーは住民の側だけ)。"""
+    if not pairs:
+        return state
+    new_state = deepcopy(state)
+    _count_intimacy({item["id"]: item for item in new_state["residents"]}, pairs, day)
+    return new_state
+
+
+def _count_intimacy(residents: dict[str, dict[str, Any]], pairs: Any, day: int) -> None:
+    """add_intimacy の本体(residents をその場で書き換える)。"""
+    seen: set[frozenset[str]] = set()
+    for first, second in pairs:
+        key = frozenset((first, second))
+        if first == second or key in seen:
+            continue
+        seen.add(key)
+        for own, partner in ((first, second), (second, first)):
+            resident = residents.get(own)
+            if resident is None or (
+                partner != HAKONIWA_PLAYER_PARTNER and partner not in residents
+            ):
+                continue
+            count = min(
+                intimacy_count(resident, partner) + 1, HAKONIWA_INTIMACY_COUNT_MAX
+            )
+            _set_intimacy(resident, partner, count, day)
+
+
 def remove_resident(state: dict[str, Any], resident_id: str) -> dict[str, Any]:
     """住民を外す。好感度の参照を消し、入れ替わり中なら入れ替わりを解く。"""
     find_resident(state, resident_id)
@@ -1533,6 +1760,7 @@ def remove_resident(state: dict[str, Any], resident_id: str) -> dict[str, Any]:
     ]
     for item in new_state["residents"]:
         item["affinities"].pop(resident_id, None)
+        (item.get("intimacy") or {}).pop(resident_id, None)
     if new_state.get("swap_pair") and resident_id in new_state["swap_pair"]:
         # 残った相手は自分の体へ戻る
         for item in new_state["residents"]:
@@ -1779,6 +2007,19 @@ def apply_event(
                     )
     if len(participants) == 2:
         new_state["last_pair"] = list(participants)
+    # 性的な行為をした組を、エッチの記録に数える(参加者とプレイヤーの組だけ)
+    allowed = {*participants, HAKONIWA_PLAYER_PARTNER}
+    intimate = [
+        [str(a), str(b)]
+        for a, b in (
+            pair
+            for pair in event.get("intimate_pairs") or []
+            if isinstance(pair, list | tuple) and len(pair) == 2
+        )
+        if a in allowed and b in allowed and a != b
+    ]
+    _count_intimacy(by_id, intimate, int(state["day"]))
+    event = {**event, "intimate_pairs": intimate}
     for resident in new_state["residents"]:
         resident["mood"] = _clamp(
             resident["mood"] + rng.randint(-2, 2), HAKONIWA_MOOD_MIN, HAKONIWA_MOOD_MAX
@@ -2167,6 +2408,11 @@ def continuation_source(state: dict[str, Any], event_id: str) -> dict[str, Any]:
     if int(event.get("day") or 0) != int(state["day"]):
         raise HakoniwaError(
             "event_not_today", "続きを指示できるのは今日の出来事だけです"
+        )
+    if event.get("with_player"):
+        # 続きの出来事は住民だけで作るので、プレイヤーが加わった場面は続けられない
+        raise HakoniwaError(
+            "event_with_player", "誘いを受けた出来事には続きを指示できません"
         )
     return event
 

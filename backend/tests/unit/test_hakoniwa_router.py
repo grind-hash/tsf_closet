@@ -701,6 +701,7 @@ def test_rule_look_generates_one_resident_at_a_time(
         "stale": 0,
         "total": 2,
         "pending": ["aoi", "ren"],
+        "resident_ids": ["aoi", "ren"],
     }
 
     running = {"now": 0, "max": 0}
@@ -728,7 +729,13 @@ def test_rule_look_generates_one_resident_at_a_time(
     by_id = {r["id"]: r for r in body["world"]["residents"]}
     assert by_id["aoi"]["display_kind"] == "rule"
     card = next(c for c in body["world"]["rule_cards"] if c["id"] == rule["id"])
-    assert card["look"] == {"ready": 2, "stale": 0, "total": 2, "pending": []}
+    assert card["look"] == {
+        "ready": 2,
+        "stale": 0,
+        "total": 2,
+        "pending": [],
+        "resident_ids": ["aoi", "ren"],
+    }
 
     again = client.post(
         f"/api/hakoniwa/worlds/{wid}/custom-rules/{rule['id']}/look", json={}
@@ -791,8 +798,10 @@ def test_world_memo_look_is_planned_then_drawn_one_by_one(
     assert planned.status_code == 200, planned.text
     body = planned.json()
     assert body["changes_look"] is True
-    # 人物の性別・人数のタグは外す
-    assert body["world"]["memo_look"]["tags"] == "bikini"
+    # 性別ごとに分けずに答えたら、両方の性別に同じ姿。人物の性別・人数のタグは外す
+    groups = body["world"]["memo_look"]["groups"]
+    assert groups["female"] == {"tags": "bikini", "body_gender": None}
+    assert groups["male"] == {"tags": "bikini", "body_gender": None}
     assert body["world"]["memo_look"]["pending"] == ["aoi", "ren"]
     assert body["world"]["memo_look_planned"] is True
 
@@ -825,6 +834,120 @@ def test_world_memo_look_is_planned_then_drawn_one_by_one(
     assert style_only.json()["changes_look"] is False
     missing = client.post(f"/api/hakoniwa/worlds/{wid}/memo-look", json={})
     assert missing.json()["detail"]["code"] == "no_memo_look"
+
+
+def test_world_memo_look_differs_by_original_sex(
+    client: TestClient, llm_outputs, monkeypatch
+):
+    world = _create(client, ["aoi", "ren"])
+    wid = world["id"]
+    captured: list[str] = []
+
+    async def fake_avatar(tags, *, image_model, nsfw_mode):
+        captured.append(tags)
+        return _png()
+
+    monkeypatch.setattr(service_module, "generate_avatar_bytes", fake_avatar)
+    client.patch(
+        f"/api/hakoniwa/worlds/{wid}/settings",
+        json={"world_memo": "男性は美少女の巨乳になるが、男性器はそのまま"},
+    )
+    llm_outputs.append(
+        '{"changes_look": true, "female": null, "male": {"appearance_tags": '
+        '"1girl, large breasts, feminine face", "body_gender": "keep"}}'
+    )
+    planned = client.post(f"/api/hakoniwa/worlds/{wid}/memo-look/plan", json={})
+    look = planned.json()["world"]["memo_look"]
+    assert look["groups"] == {
+        "female": None,
+        "male": {"tags": "large breasts, feminine face", "body_gender": None},
+    }
+    # 姿が変わるのは本来は男性の住民だけ
+    assert (look["total"], look["pending"], look["resident_ids"]) == (
+        1,
+        ["ren"],
+        ["ren"],
+    )
+
+    unchanged = client.post(
+        f"/api/hakoniwa/worlds/{wid}/memo-look", json={"resident_id": "aoi"}
+    )
+    assert unchanged.json()["detail"]["code"] == "no_memo_look"
+
+    llm_outputs.append("short dark green hair, large breasts, feminine face")
+    drawn = client.post(f"/api/hakoniwa/worlds/{wid}/memo-look", json={}).json()
+    assert drawn["generated"] == 1
+    # 体は男性のまま(性別のトークンは本来の性別)
+    assert captured[-1].startswith("1boy, short dark green hair, large breasts")
+    by_id = {r["id"]: r for r in drawn["world"]["residents"]}
+    assert by_id["ren"]["display_kind"] == "memo"
+    assert by_id["ren"]["body_gender"] == "male"
+    assert by_id["aoi"]["display_kind"] != "memo"
+    assert drawn["world"]["memo_look"]["pending"] == []
+
+
+def test_world_memo_look_can_be_fixed_by_hand_and_rechecked(
+    client: TestClient, llm_outputs
+):
+    world = _create(client, ["aoi", "ren"])
+    wid = world["id"]
+    url = f"/api/hakoniwa/worlds/{wid}/memo-look"
+    empty = client.put(url, json={"male": {"tags": "large breasts"}})
+    assert empty.json()["detail"]["code"] == "no_world_memo"
+
+    client.patch(
+        f"/api/hakoniwa/worlds/{wid}/settings",
+        json={"world_memo": "男性は胸が大きくなる"},
+    )
+    llm_outputs.append(
+        '{"changes_look": true, "female": {"appearance_tags": "large breasts", '
+        '"body_gender": "keep"}, "male": {"appearance_tags": "large breasts", '
+        '"body_gender": "female"}}'
+    )
+    client.post(f"/api/hakoniwa/worlds/{wid}/memo-look/plan", json={})
+
+    fixed = client.put(
+        url,
+        json={
+            "female": {"tags": "", "body_gender": "female"},
+            "male": {"tags": "1girl, large breasts,\nbra", "body_gender": None},
+        },
+    )
+    assert fixed.status_code == 200, fixed.text
+    look = fixed.json()["memo_look"]
+    # 本来と同じ体の性別でタグも無い性別は、姿が変わらない
+    assert look["groups"] == {
+        "female": None,
+        "male": {"tags": "large breasts, bra", "body_gender": None},
+    }
+    assert look["edited"] is True
+    assert look["resident_ids"] == ["ren"]
+    assert fixed.json()["residents"][1]["body_gender"] == "male"
+
+    # 確かめ済みなら LLM を呼ばず、手で直した姿のまま
+    kept = client.post(f"/api/hakoniwa/worlds/{wid}/memo-look/plan", json={})
+    assert kept.json()["world"]["memo_look"]["edited"] is True
+
+    bad = client.put(url, json={"male": {"tags": "1girl"}})
+    assert bad.json()["detail"]["code"] == "invalid_tags"
+
+    cleared = client.put(url, json={"female": None, "male": None}).json()
+    assert cleared["memo_look"] is None
+    assert cleared["memo_look_planned"] is True
+
+    # 判断し直すと、手で直した姿も LLM の判断に置き換わる
+    llm_outputs.append(
+        '{"changes_look": true, "female": null, "male": {"appearance_tags": '
+        '"large breasts", "body_gender": "keep"}}'
+    )
+    rechecked = client.post(
+        f"/api/hakoniwa/worlds/{wid}/memo-look/plan", json={"force": True}
+    ).json()["world"]["memo_look"]
+    assert rechecked["edited"] is False
+    assert rechecked["groups"]["male"] == {
+        "tags": "large breasts",
+        "body_gender": None,
+    }
 
 
 def test_body_changing_rule_look_sets_gender_token(
@@ -876,6 +999,7 @@ def test_body_changing_rule_look_sets_gender_token(
         "stale": 2,
         "total": 2,
         "pending": ["aoi", "ren"],
+        "resident_ids": ["aoi", "ren"],
     }
     by_id = {r["id"]: r for r in edited["residents"]}
     assert by_id["ren"]["body_gender"] == "male"
@@ -1017,6 +1141,39 @@ def test_touch_changes_mood_without_chronicle(client: TestClient):
     assert body["world"]["events"] == []
 
 
+def test_greeting_and_touch_are_kept_in_the_chat_history(client: TestClient):
+    world = _create(client, ["aoi", "ren"])
+    wid = world["id"]
+    chat = f"/api/hakoniwa/worlds/{wid}/residents/aoi/chat"
+    client.post(chat, json={"message": "こんにちは", "language": "ja"})
+
+    greeting = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/aoi/greet", json={"language": "ja"}
+    ).json()
+    history = client.get(chat).json()["history"]
+    assert history[-1] == {
+        **history[-1],
+        "role": "resident",
+        "kind": "greeting",
+        "text": greeting["text"],
+    }
+    length = len(history)
+
+    # 続けて一言・タッチをしても、末尾の1件を置き換えるだけで会話は押し出さない
+    client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/aoi/greet", json={"language": "ja"}
+    )
+    touched = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/aoi/touch",
+        json={"part": "head", "language": "ja"},
+    ).json()
+    history = client.get(chat).json()["history"]
+    assert len(history) == length
+    assert history[-1]["kind"] == "touch"
+    assert history[-1]["text"] == touched["text"]
+    assert history[0]["text"] == "こんにちは"
+
+
 def test_chat_moves_player_affinity_and_marks_the_reply(
     client: TestClient, monkeypatch
 ):
@@ -1072,6 +1229,7 @@ def test_chat_reply_transform_confirmation_and_clear(
         "source": "llm",
         "web_search": None,
         "affinity_delta": None,
+        "invite": None,
     }
     assert [entry["role"] for entry in talked["history"]] == ["player", "resident"]
 
@@ -1950,3 +2108,250 @@ def test_layered_look_builds_rule_looks_on_the_transformed_look(
     # 変身していない住民には重ねる姿が無い
     missing = client.post(f"{path}/residents/aoi/layered-look", json={})
     assert missing.json()["detail"]["code"] == "no_layered_look"
+
+
+def test_resident_edit_sets_gender_label_affinities_and_intimacy(
+    client: TestClient,
+) -> None:
+    wid = _create(client, ["aoi", "ren", "ritsu"])["id"]
+
+    body = _edit_aoi(
+        client,
+        wid,
+        gender_label="オトコのコ",
+        player_affinity=40,
+        affinities={"ren": 25, "unknown": 10},
+        intimacy={"ren": 3, "player": 1, "unknown": 2},
+    ).json()
+    aoi = _aoi(body)
+    ren = next(r for r in body["world"]["residents"] if r["id"] == "ren")
+    assert aoi["gender"] == "female"
+    assert aoi["gender_label"] == "オトコのコ"
+    assert aoi["player_affinity"] == 40
+    # 住民どうしの値は相手側にも付き、知らない相手は無視する
+    assert aoi["affinities"]["ren"] == 25
+    assert ren["affinities"]["aoi"] == 25
+    assert "unknown" not in aoi["affinities"]
+    assert aoi["intimacy"] == {
+        "ren": {"count": 3, "first_day": 1},
+        "player": {"count": 1, "first_day": 1},
+    }
+    assert ren["intimacy"] == {"aoi": {"count": 3, "first_day": 1}}
+
+    # 送らない項目は今のまま。0 で記録を消し、空の呼び名で呼び名を消す
+    kept = _aoi(_edit_aoi(client, wid).json())
+    assert kept["gender_label"] == "オトコのコ"
+    assert kept["player_affinity"] == 40
+    cleared = _edit_aoi(client, wid, gender_label="", intimacy={"ren": 0}).json()
+    assert _aoi(cleared)["gender_label"] == ""
+    assert "ren" not in _aoi(cleared)["intimacy"]
+    ren = next(r for r in cleared["world"]["residents"] if r["id"] == "ren")
+    assert ren["intimacy"] == {}
+
+    too_far = _edit_aoi(client, wid, player_affinity=51)
+    assert too_far.status_code == 422
+
+
+# --- 好感度が高い住民からの誘い ---
+
+
+def _invite_llm(monkeypatch, *, invite: dict | None, event: dict | None = None) -> list:
+    """会話の返事・採点・誘い・誘いの出来事を、system の書き出しで振り分ける。"""
+    calls: list = []
+
+    async def fake(system, user, *, novelai_model, max_tokens=1400):
+        if system.startswith("You judge how a message"):
+            calls.append("judge")
+            return '{"delta": 0}'
+        if "invites the player to spend time together" in system:
+            calls.append("plan")
+            return json.dumps({"invite": invite}, ensure_ascii=False)
+        if "because" in system and "invited the player" in system:
+            calls.append("event")
+            return json.dumps(event, ensure_ascii=False)
+        calls.append("reply")
+        return "うん、今日はいい日だね。"
+
+    monkeypatch.setattr(gen_module, "_generate_text", fake)
+    return calls
+
+
+def _with_nsfw(monkeypatch, nsfw: bool) -> None:
+    async def context(language):
+        return "ja", {"nsfw_mode": nsfw, "language": "ja"}
+
+    monkeypatch.setattr(
+        service_module.HakoniwaService, "_context", staticmethod(context)
+    )
+
+
+def test_close_resident_invites_and_the_date_adds_the_player(
+    client: TestClient, monkeypatch
+) -> None:
+    _with_nsfw(monkeypatch, False)
+    wid = _create(client, ["aoi", "ren"], player_name="はっしゅ")["id"]
+    chat = f"/api/hakoniwa/worlds/{wid}/residents/aoi/chat"
+
+    # 好感度が「親密」未満なら誘いの判断を呼ばない
+    calls = _invite_llm(monkeypatch, invite=None)
+    client.post(chat, json={"message": "やあ", "language": "ja"})
+    assert "plan" not in calls
+
+    _edit_aoi(client, wid, player_affinity=35)
+    event = {
+        "location": "cafe",
+        "title": "カフェの午後",
+        "narration": "二人は窓際の席で向かい合った。湯気の向こうで葵が笑う。",
+        "lines": [
+            {"speaker": "高瀬 葵", "text": "来てくれてうれしいな。"},
+            {"speaker": "はっしゅ", "text": "誘ってくれてありがとう。"},
+            {"speaker": "高瀬 葵", "text": "また一緒に来ようね。"},
+        ],
+        "participants": ["高瀬 葵"],
+        "mood_delta": {"高瀬 葵": 5},
+        "bgm": "daily",
+    }
+    calls = _invite_llm(
+        monkeypatch,
+        invite={
+            "kind": "date",
+            "line": "ねえ、今度カフェに行かない？",
+            "location": "cafe",
+        },
+        event=event,
+    )
+    body = client.post(chat, json={"message": "今日も楽しいね", "language": "ja"})
+    reply = body.json()["reply"]
+    assert reply["invite"]["kind"] == "date"
+    assert reply["invite"]["line"] == "ねえ、今度カフェに行かない？"
+    # 葵は女性の体なので、男性としても女性としても受けられる
+    assert reply["invite"]["genders"] == ["female", "male"]
+    assert reply["invite"]["status"] == "open"
+
+    # 同じ日にはもう誘わない
+    calls.clear()
+    client.post(chat, json={"message": "ほんとにね", "language": "ja"})
+    assert "plan" not in calls
+
+    invite_id = reply["invite"]["id"]
+    base = f"/api/hakoniwa/worlds/{wid}/residents/aoi/invites/{invite_id}"
+    accepted = client.post(f"{base}/accept", json={"player_gender": "male"})
+    assert accepted.status_code == 200, accepted.text
+    result = accepted.json()
+    record = result["new_events"][0]
+    assert record["kind"] == "invite"
+    assert record["participants"] == ["aoi"]
+    assert record["with_player"] == {"gender": "male", "invite_kind": "date"}
+    assert [line["speaker"] for line in record["lines"]] == ["aoi", "player", "aoi"]
+    aoi = next(r for r in result["world"]["residents"] if r["id"] == "aoi")
+    assert aoi["player_affinity"] == 37
+    invite_entry = next(e for e in result["history"] if e.get("invite"))
+    assert invite_entry["invite"]["status"] == "accepted"
+    assert invite_entry["invite"]["event_id"] == record["id"]
+    assert result["history"][-1]["role"] == "system"
+    assert "カフェの午後" in result["history"][-1]["text"]
+
+    again = client.post(f"{base}/accept", json={"player_gender": "male"})
+    assert again.json()["detail"]["error"] == "invite_closed"
+
+
+def test_intimate_invite_needs_nsfw_and_counts_the_record(
+    client: TestClient, monkeypatch
+) -> None:
+    _with_nsfw(monkeypatch, True)
+    wid = _create(client, ["aoi", "ritsu"])["id"]
+    path = f"/api/hakoniwa/worlds/{wid}/residents/ritsu"
+    client.patch(
+        path,
+        json={
+            "name": "九条 薫",
+            "personality": "穏やか",
+            "gender": "male",
+            "base_tags": "1boy, ash blonde bob cut",
+            "player_affinity": 40,
+        },
+    )
+    event = {
+        "location": "bedroom",
+        "title": "重なる夜",
+        "narration": "薫の部屋の灯りは落とされ、二人の吐息だけが重なっていた。",
+        "lines": [
+            {"speaker": "九条 薫", "text": "……もっと、近くに来て。"},
+            {"speaker": "あなた", "text": "うん。"},
+            {"speaker": "九条 薫", "text": "あなたとなら、怖くないよ。"},
+        ],
+        "participants": ["九条 薫"],
+        "mood_delta": {"九条 薫": 8},
+        "bgm": "daily",
+    }
+    _invite_llm(
+        monkeypatch,
+        invite={
+            "kind": "intimate",
+            "line": "今夜、僕の部屋に来ない？",
+            "location": None,
+        },
+        event=event,
+    )
+    reply = client.post(
+        f"{path}/chat", json={"message": "好きだよ", "language": "ja"}
+    ).json()["reply"]
+    # 薫は男性の体なので、男性としては受けられない(男性どうしを作らない)
+    assert reply["invite"]["genders"] == ["female"]
+    base = f"{path}/invites/{reply['invite']['id']}"
+    refused = client.post(f"{base}/accept", json={"player_gender": "male"})
+    assert refused.json()["detail"]["error"] == "invite_unavailable"
+
+    accepted = client.post(f"{base}/accept", json={"player_gender": "female"}).json()
+    ritsu = next(r for r in accepted["world"]["residents"] if r["id"] == "ritsu")
+    assert ritsu["intimacy"]["player"]["count"] == 1
+    assert ritsu["player_affinity"] == 40
+    assert accepted["new_events"][0]["intimate_pairs"] == [["ritsu", "player"]]
+
+
+def test_invite_is_declined_and_hidden_players_are_not_invited(
+    client: TestClient, monkeypatch
+) -> None:
+    _with_nsfw(monkeypatch, False)
+    wid = _create(client, ["aoi", "ren"])["id"]
+    _edit_aoi(client, wid, player_affinity=45)
+    calls = _invite_llm(
+        monkeypatch,
+        invite={"kind": "intimate", "line": "部屋に来て", "location": None},
+    )
+    chat = f"/api/hakoniwa/worlds/{wid}/residents/aoi/chat"
+    reply = client.post(chat, json={"message": "やあ", "language": "ja"}).json()[
+        "reply"
+    ]
+    # NSFW でなければエッチの誘いは出さない(判断に渡す種類にも入れない)
+    assert "plan" in calls
+    assert reply["invite"] is None
+
+    hidden = _create(client, ["aoi", "ren"], player_presence="hidden")["id"]
+    _edit_aoi(client, hidden, player_affinity=45)
+    calls = _invite_llm(monkeypatch, invite={"kind": "date", "line": "出かけよう"})
+    client.post(
+        f"/api/hakoniwa/worlds/{hidden}/residents/aoi/chat",
+        json={"message": "やあ", "language": "ja"},
+    )
+    assert "plan" not in calls
+
+    # 断ると status だけが変わる
+    other = _create(client, ["aoi", "ren"])["id"]
+    _edit_aoi(client, other, player_affinity=45)
+    _invite_llm(monkeypatch, invite={"kind": "date", "line": "散歩しない？"})
+    reply = client.post(
+        f"/api/hakoniwa/worlds/{other}/residents/aoi/chat",
+        json={"message": "やあ", "language": "ja"},
+    ).json()["reply"]
+    declined = client.post(
+        f"/api/hakoniwa/worlds/{other}/residents/aoi/invites/{reply['invite']['id']}/decline",
+        json={},
+    ).json()
+    entry = next(e for e in declined["history"] if e.get("invite"))
+    assert entry["invite"]["status"] == "declined"
+    assert declined["new_events"] == []
+    missing = client.post(
+        f"/api/hakoniwa/worlds/{other}/residents/aoi/invites/nope/decline", json={}
+    )
+    assert missing.status_code == 404

@@ -121,6 +121,8 @@ export interface PromptExpanderEntryReference {
   fidelity: number | null;
   /** 登場人物としての名前 */
   name: string | null;
+  /** 登場人物の外見タグ（「欄へ復元」で参照カードへ戻す） */
+  appearance_tags?: string | null;
 }
 
 /** 生成リクエストの精密参照 1 枚分。kind ごとに ID / 画像が必要 */
@@ -136,6 +138,8 @@ export interface PromptExpanderReferenceRequest {
   strength: number;
   fidelity: number;
   name?: string;
+  /** 登場人物の外見タグ（エントリに残し「欄へ復元」で戻す。生成には影響しない） */
+  appearance_tags?: string;
 }
 
 /** 名前を付けた精密参照から作る登場人物（LLM に渡す） */
@@ -144,11 +148,19 @@ export interface PromptExpanderCastMember {
   appearance_tags: string;
 }
 
+/** instruction を書いた欄（指示・あらすじの欄 or ネームの欄） */
+export type PromptExpanderInstructionSource = "instruction" | "script";
+
 export interface PromptExpanderEntry {
   id: string;
   session_id: string;
   kind: PromptExpanderEntryKind;
+  /** プロンプトを作った文（指示、漫画ではネーム）。拡張なしは最終プロンプトと同じ */
   instruction: string | null;
+  /** ネームから作ったときの、ネームの下書き元のあらすじ（それ以外は null） */
+  synopsis?: string | null;
+  /** instruction を書いた欄。記録前の古いエントリと、拡張しないエントリは null */
+  instruction_source?: PromptExpanderInstructionSource | null;
   positive_expand_mode: PromptExpanderEntryExpandMode;
   negative_expand_mode: PromptExpanderEntryExpandMode;
   character_mode: boolean;
@@ -218,6 +230,8 @@ export interface PromptExpandRequest {
   transparent_background?: boolean;
   /** 名前を付けた精密参照の登場人物（キャラ枠 ON のときだけ使われる） */
   cast?: PromptExpanderCastMember[];
+  /** これまでの話に選んだエントリ ID（漫画モードのときだけ使われる） */
+  context_entry_ids?: string[];
 }
 
 export interface PromptExpandResponse {
@@ -233,6 +247,10 @@ export interface PromptExpanderGenerateRequest {
   character_prompts: string[];
   character_mode: boolean;
   instruction?: string | null;
+  /** ネームから作ったときの、ネームの下書き元のあらすじ */
+  synopsis?: string | null;
+  /** instruction を書いた欄（復元でその欄へ戻すため） */
+  instruction_source?: PromptExpanderInstructionSource | null;
   positive_expand_mode: PromptExpanderEntryExpandMode;
   negative_expand_mode: PromptExpanderEntryExpandMode;
   image_model: string;
@@ -308,6 +326,8 @@ export interface PromptExpanderMangaScriptRequest {
   manga?: PromptExpanderMangaOptions;
   /** 名前を付けた精密参照の登場人物（ネームの話者名に使わせる） */
   cast?: PromptExpanderCastMember[];
+  /** これまでの話に選んだエントリ ID（続きのページとして下書きさせる） */
+  context_entry_ids?: string[];
 }
 
 export interface PromptExpanderMangaScriptResponse {
