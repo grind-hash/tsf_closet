@@ -255,10 +255,7 @@ def text_attempts(default: int, *, aux: bool = False) -> int:
 
 # 補助の生成を別のプロバイダーへ移せば、1 回の操作で NovelAI へ送る文章が本文の
 # 1 回だけになるモード(画面の振り分けで使うキー)
-NOVELAI_TEXT_MODES_AUX_FIXABLE: tuple[str, ...] = (
-    "adventure",
-    "memory",
-)
+NOVELAI_TEXT_MODES_AUX_FIXABLE: tuple[str, ...] = ("memory",)
 # 1 回の操作で本文を何回も作る、または操作なしで本文を作るモード。補助を移しても
 # NovelAI へ何回も送るため、「以前の動き」を ON にしたときだけ使える
 NOVELAI_TEXT_MODES_MULTI_MAIN: tuple[str, ...] = ("salon", "hakoniwa")

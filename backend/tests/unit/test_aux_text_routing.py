@@ -185,9 +185,9 @@ def test_blocked_modes_follow_provider_setting_and_previous_behavior(
     monkeypatch.setattr(providers.settings, "image_provider", "novelai")
     try:
         # NovelAI だけ: 補助も本文も NovelAI なので、複数回呼ぶモードを全部止める
-        # (キャラチャットと通常プレイは 1 回の操作で 1 回に作り直したので止めない)
+        # (キャラチャット・通常プレイ・TSFシナリオは 1 回の操作で 1 回に作り直したので
+        # 止めない)
         assert providers.novelai_text_blocked_modes() == [
-            "adventure",
             "memory",
             "salon",
             "hakoniwa",

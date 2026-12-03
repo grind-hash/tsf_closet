@@ -139,6 +139,15 @@ async def delete_run(run_id: str) -> None:
         raise _http_error(error) from error
 
 
+@router.post("/runs/{run_id}/opening")
+async def start_opening(run_id: str) -> dict:
+    """生成待ちの開幕を作って物語を始める(恋愛シミュレーションの 2 回目の操作)。"""
+    try:
+        return await adventure_service.start_opening(run_id)
+    except AdventureError as error:
+        raise _http_error(error) from error
+
+
 @router.post("/runs/{run_id}/choices/regenerate")
 async def regenerate_choices(run_id: str) -> dict:
     try:

@@ -10,6 +10,7 @@ const settings = vi.hoisted(() => ({
   state: {
     imageProvider: "novelai",
     novelaiAutoGeneration: false,
+    novelaiAuxTextLimited: false,
     userSettingsLoaded: true,
   } as Record<string, unknown>,
 }));
@@ -22,6 +23,7 @@ function setState(overrides: Record<string, unknown> = {}) {
   settings.state = {
     imageProvider: "novelai",
     novelaiAutoGeneration: false,
+    novelaiAuxTextLimited: false,
     userSettingsLoaded: true,
     ...overrides,
   };
@@ -60,5 +62,25 @@ describe("AdventureDrawOnClickNotice", () => {
       expect(screen.queryByTestId("adventure-draw-on-click-notice")).toBeNull();
       cleanup();
     }
+  });
+
+  it("文章も NovelAI だけのときは、文章生成を 1 回にしたことも伝える", () => {
+    render(<AdventureDrawOnClickNotice />);
+    expect(
+      screen.queryByText(/手番ごとの文章生成も1回にしています/),
+    ).toBeNull();
+    cleanup();
+
+    setState({ novelaiAuxTextLimited: true });
+    render(<AdventureDrawOnClickNotice />);
+    expect(
+      screen.getByText(/手番ごとの文章生成も1回にしています/),
+    ).toBeTruthy();
+  });
+
+  it("画像が NovelAI 以外でも、文章が NovelAI だけなら出す", () => {
+    setState({ imageProvider: "selfhost", novelaiAuxTextLimited: true });
+    render(<AdventureDrawOnClickNotice />);
+    expect(screen.getByText("絵の描き方が変わりました")).toBeTruthy();
   });
 });

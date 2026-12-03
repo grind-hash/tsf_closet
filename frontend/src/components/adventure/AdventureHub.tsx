@@ -70,7 +70,10 @@ import {
   readSetupPrefs,
 } from "../../utils/adventureSetupPrefs";
 import { API_BASE } from "../../utils/api";
-import { imageGenerationNeedsClick } from "../../utils/imageGenerationPolicy";
+import {
+  drawingNeedsClick,
+  imageGenerationNeedsClick,
+} from "../../utils/imageGenerationPolicy";
 import {
   readStorageFlag,
   writeStorage,
@@ -924,10 +927,14 @@ export default function AdventureHub() {
     return null;
   };
 
+  // 作品シナリオ・リプレイでは、フォームの preset ではなく元の preset で始める
+  const authoredTemplate =
+    startMode === "authored" && !selectedReplayRun ? selectedTemplate : null;
+  const createPreset =
+    selectedReplayRun?.preset ?? authoredTemplate?.preset ?? preset;
+
   const performCreate = async () => {
     if (!hasSource) return;
-    const authoredTemplate =
-      startMode === "authored" && !selectedReplayRun ? selectedTemplate : null;
     setCreating(true);
     try {
       const run = await createRun({
@@ -935,7 +942,7 @@ export default function AdventureHub() {
         source_history_id: sourceHistoryId,
         source_prompt_expander_entry_id: sourcePeEntryId,
         source_character_preset_id: sourcePresetId,
-        preset: selectedReplayRun?.preset ?? authoredTemplate?.preset ?? preset,
+        preset: createPreset,
         custom_setup: "",
         scenario_setting: startMode === "generated" ? scenarioSetting : "",
         scenario_objective: startMode === "generated" ? scenarioObjective : "",
@@ -1893,9 +1900,11 @@ export default function AdventureHub() {
           <strong>{t("adventure.preparingTitle")}</strong>
           <p>
             {t(
-              imageGenerationNeedsClick(settingsState)
-                ? "adventure.preparingDetailDrawLater"
-                : "adventure.preparingDetail",
+              createPreset === "romance" && settingsState.novelaiAuxTextLimited
+                ? "adventure.preparingDetailPartnerOnly"
+                : drawingNeedsClick(settingsState)
+                  ? "adventure.preparingDetailDrawLater"
+                  : "adventure.preparingDetail",
             )}
           </p>
           <p className="adventure-preparing-overlay__note">

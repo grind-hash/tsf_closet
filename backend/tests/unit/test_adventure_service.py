@@ -91,9 +91,7 @@ def _novelai_providers(monkeypatch):
     # 「NovelAI でも以前の動きを使う」が ON のとき)を前提にしている。
     # 1 枚ずつ描く動き・文章を 1 回にまとめる動きは個別テストで確かめる
     monkeypatch.setattr(generation_guard, "_auto_generation", True)
-    monkeypatch.setattr(
-        adventure_module, "image_generation_needs_click", lambda *_args: False
-    )
+    monkeypatch.setattr(adventure_module, "drawing_needs_click", lambda *_args: False)
 
 
 class FakeDatabase:
@@ -1714,32 +1712,26 @@ def test_clothing_change_requests_reference_redraw() -> None:
     assert clothing_changed is True
 
 
-def test_explicit_clothing_action_overrides_deferred_director_output() -> None:
+def test_explicit_clothing_input_is_detected_and_narrated() -> None:
     service = AdventureService()
-    output = make_output(
-        completed=[], location="ブティック", clothing="白いTシャツ、黒い半ズボン"
+
+    clothing = service._explicit_clothing_from_input("エレガントなドレスを着る", "ja")
+
+    assert clothing == "エレガントなドレス"
+    # 本文が着替えを書き落としていれば、着用した旨の 1 文を補う
+    suffix = service._clothing_narrative_suffix(
+        clothing, "君は棚に掛かったドレスを指さした。", "ja"
     )
-    output.narrative = "君は棚に掛かったドレスを指さした。"
-
-    changed = service._enforce_explicit_clothing_action(
-        output, "エレガントなドレスを着る", "ja"
-    )
-
-    assert changed is True
-    assert output.visual_state.clothing == "エレガントなドレス"
-    assert output.narrative.endswith("君はエレガントなドレスを着用した。")
+    assert suffix == "君はエレガントなドレスを着用した。"
 
 
-def test_non_clothing_action_does_not_override_visual_state() -> None:
+def test_non_clothing_input_is_not_detected_as_a_change() -> None:
     service = AdventureService()
-    output = make_output(completed=[], clothing="白いTシャツ、黒い半ズボン")
 
-    changed = service._enforce_explicit_clothing_action(
-        output, "店員にドレスについて尋ねる", "ja"
+    assert (
+        service._explicit_clothing_from_input("店員にドレスについて尋ねる", "ja")
+        is None
     )
-
-    assert changed is False
-    assert output.visual_state.clothing == "白いTシャツ、黒い半ズボン"
 
 
 def test_visual_characters_accept_objects_and_legacy_strings() -> None:
@@ -1917,6 +1909,25 @@ def test_sanitize_choices_rejects_partial_blank_labels(caplog) -> None:
         and "empty_label" in record.message
         for record in caplog.records
     )
+
+
+def test_sanitize_choices_accepts_plain_string_items() -> None:
+    sanitized = _sanitize_choices(
+        ["棚を調べる", "料理人に話しかける", "廊下へ出る"],
+        language="ja",
+        source="unit-test",
+    )
+
+    assert [choice["label"] for choice in sanitized] == [
+        "棚を調べる",
+        "料理人に話しかける",
+        "廊下へ出る",
+    ]
+    assert len({choice["id"] for choice in sanitized}) == 3
+    # 空の文字列が混ざっていれば、これまでどおり既定の選択肢にする
+    assert _sanitize_choices(
+        ["棚を調べる", "  ", "廊下へ出る"], language="ja", source="unit-test"
+    ) == _sanitize_choices(None, language="ja", source="unit-test")
 
 
 def test_sanitize_choices_does_not_log_empty_authored_probe(caplog) -> None:
@@ -8821,9 +8832,7 @@ async def test_novelai_turn_leaves_images_for_draw_clicks(
     monkeypatch, tmp_path
 ) -> None:
     """NovelAI では手番中に描かず、描く順と材料を残して images_pending を送る。"""
-    monkeypatch.setattr(
-        adventure_module, "image_generation_needs_click", lambda *_args: True
-    )
+    monkeypatch.setattr(adventure_module, "drawing_needs_click", lambda *_args: True)
     service = AdventureService()
     service._images_dir = tmp_path
     run, persisted = _companion_stream_run(stale_status="generated")

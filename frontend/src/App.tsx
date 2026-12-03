@@ -98,9 +98,6 @@ function AppRoutes() {
     if (!settingsState.adventureEnabled) {
       return <Navigate to="/play/new" replace />;
     }
-    if (isNovelaiTextModeBlocked(settingsState, "adventure")) {
-      return <NovelaiTextBlockedScreen mode="adventure" />;
-    }
     return (
       <AdventureProvider>
         <AdventureScreen />

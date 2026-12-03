@@ -328,19 +328,36 @@ export const adventure = {
       "NovelAI の API 利用方針では、生成のたびに人が操作して始めることが求められています。これに合わせて、NovelAI を使っているときは、手番やシナリオ開始のときに絵を自動で描かなくなりました。",
     howTo:
       "メッセージ窓の右上に出る「絵を描く」を押すと、背景・主人公の立ち絵・攻略対象の立ち絵・場面の順に、1回につき1枚ずつ描きます。描かずに次の手番へ進むこともできます。",
+    textToo:
+      "文章も NovelAI だけで作る設定では、手番ごとの文章生成も1回にしています。「絵を描く」の最初の1回は、物語の場面を読み取ってから1枚描きます。恋愛シミュレーションは、攻略対象の設定ができたあと「物語を始める」を押して始めます。",
     previous:
       "設定画面の「NovelAI でも以前の動きを使う」で以前の動きに戻せますが、この動きは方針に沿わないものを含むため、NovelAI のアカウントが利用停止などの対象になるおそれがあります。",
     confirm: "わかりました",
   },
   drawPending: {
     button: "絵を描く：{{step}}（残り{{count}}枚）",
+    buttonUnread: "場面を読み取って絵を描く",
     hint: "NovelAI の利用方針に合わせて、絵は1回押すごとに1枚ずつ描きます。描かずに次の手番へ進むこともできます。",
+    hintUnread:
+      "最初の1回は、物語の場面を読み取ってから1枚描きます。何枚描くかはそのとき決まり、残りは1回押すごとに1枚ずつ描きます。描かずに次の手番へ進むこともできます。",
+    nothingToDraw:
+      "場面を読み取りました。この場面で描き直す絵はありませんでした。",
     steps: {
       background: "背景",
       portrait: "主人公の立ち絵",
       partner: "攻略対象の立ち絵",
       composite: "場面",
     },
+  },
+  openingPending: {
+    title: "物語の準備ができました",
+    lead: "{{name}}との物語の準備ができました。「物語を始める」を押すと、最初の場面を書きます。",
+    hint: "NovelAI の API 利用方針に合わせて、攻略対象の設定と最初の場面を、1回の操作につき1つずつ作っています。",
+    start: "物語を始める",
+    job: "あなたのバイト先",
+    jobValue: "{{job}}（1回 {{wage}}円）",
+    period: "期間",
+    periodValue: "{{days}}日間",
   },
   regeneratePartnerPortrait: "攻略対象の立ち絵を再生成",
   drawPortraitEveryTurn: "主人公の立ち絵を毎ターン描く",
@@ -364,6 +381,8 @@ export const adventure = {
   preparingDetail: "開始場面の物語と画像を生成中です。",
   preparingDetailDrawLater:
     "開始場面の物語を生成中です。絵は始まってから「絵を描く」で1枚ずつ描けます。",
+  preparingDetailPartnerOnly:
+    "攻略対象の設定を作っています。物語は、次の画面で「物語を始める」を押すと始まります。",
   preparingNote:
     "生成には2分以上かかる場合があります。このまま画面を開いてお待ちください。",
   noRuns: "保存されたシナリオはありません",
@@ -702,6 +721,7 @@ export const adventure = {
     clue_check: "行動の結果を判定中...",
     judging: "次の展開を判定中...",
     image_generation: "場面画像を生成中...",
+    scene_read: "場面を読み取って絵を描いています...",
   },
   phaseStep: {
     portrait: "立ち絵を生成中...",
@@ -715,6 +735,8 @@ export const adventure = {
     "精密参照が有効なため、このターンの画像生成で追加のAnlasを消費します（見積もり: {{estimate}}、1参照あたり5 Anlas）。続行しますか？",
   anlasWarnDrawBody:
     "精密参照が有効なため、この絵（{{step}}）の生成で追加のAnlasを消費します（見積もり: {{estimate}}、1参照あたり5 Anlas）。描きますか？",
+  anlasWarnDrawUnreadBody:
+    "精密参照が有効なため、これから描く絵の生成で追加のAnlasを消費することがあります（見積もり: {{estimate}}、1参照あたり5 Anlas）。どの絵から描くかは、場面を読み取ってから決まります。描きますか？",
   anlasWarnStartBody:
     "精密参照が有効なため、開始時の画像生成から追加のAnlasを消費します（見積もり: {{estimate}}、1参照あたり5 Anlas）。開始しますか？",
   anlasEstimateExact: "{{value}} Anlas",

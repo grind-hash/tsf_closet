@@ -79,4 +79,18 @@ describe("estimateAdventureAnlas", () => {
     expect(draw("composite")).toEqual({ min: 5, max: 10 });
     expect(draw("composite", "escape")).toEqual({ min: 5, max: 5 });
   });
+
+  it("covers every candidate while the first image is undecided", () => {
+    const undecided = (preset: "romance" | "escape", composite: boolean) =>
+      estimateAdventureAnlas({
+        kind: "draw",
+        preset,
+        enableCompositeScene: composite,
+        step: "background",
+        stepUndecided: true,
+      });
+    expect(undecided("romance", true)).toEqual({ min: 0, max: 10 });
+    expect(undecided("romance", false)).toEqual({ min: 0, max: 5 });
+    expect(undecided("escape", true)).toEqual({ min: 0, max: 5 });
+  });
 });

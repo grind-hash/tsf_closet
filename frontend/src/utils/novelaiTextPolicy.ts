@@ -5,25 +5,17 @@
  * SettingsContext の novelaiTextBlockedModes に入る。ここでは名前の対応だけを持つ。
  */
 
-/** 画面ごと止めるモード */
-export type NovelaiTextScreenMode = "adventure" | "salon" | "hakoniwa";
-
-/** 補助の文章生成の送り先を選んでも使えないモード(本文を何回も作る) */
-const AUX_NOT_ENOUGH: ReadonlySet<NovelaiTextScreenMode> = new Set([
-  "salon",
-  "hakoniwa",
-]);
+/**
+ * 画面ごと止めるモード。どちらも本文を 1 回の操作で何回も作るため、補助の文章生成の
+ * 送り先を選ぶだけでは使えない。
+ */
+export type NovelaiTextScreenMode = "salon" | "hakoniwa";
 
 export function isNovelaiTextModeBlocked(
   settings: { novelaiTextBlockedModes: readonly string[] },
   mode: NovelaiTextScreenMode | "memory",
 ): boolean {
   return settings.novelaiTextBlockedModes.includes(mode);
-}
-
-/** 補助の文章生成の送り先を選べば使えるようになるか */
-export function auxProviderUnblocks(mode: NovelaiTextScreenMode): boolean {
-  return !AUX_NOT_ENOUGH.has(mode);
 }
 
 /**

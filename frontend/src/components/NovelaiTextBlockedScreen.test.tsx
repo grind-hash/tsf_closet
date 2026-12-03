@@ -23,26 +23,23 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe("NovelaiTextBlockedScreen", () => {
-  it("補助の送り先で使えるモードは、送り先と以前の動きの両方を案内する", () => {
-    render(<NovelaiTextBlockedScreen mode="adventure" />);
+  it("止めた理由と、以前の動きで使えることを案内する", () => {
+    render(<NovelaiTextBlockedScreen mode="salon" />);
 
     expect(
       screen.getByRole("heading", {
-        name: "TSFシナリオは、いまの設定では使えません",
+        name: "サロン経営は、いまの設定では使えません",
       }),
     ).toBeTruthy();
-    expect(screen.getByText(/「補助の文章生成」で OpenRouter/)).toBeTruthy();
     expect(screen.getByText(/以前の動きを使う」を ON にする/)).toBeTruthy();
-    expect(screen.queryByText(/送り先を選ぶだけでは使えません/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "設定を開く" }));
     expect(navigate).toHaveBeenCalledWith("/settings");
   });
 
-  it("本文も何回も作るモードは、補助の送り先だけでは足りないと伝える", () => {
+  it("補助の送り先だけでは足りないと伝える", () => {
     render(<NovelaiTextBlockedScreen mode="hakoniwa" />);
 
-    expect(screen.queryByText(/「補助の文章生成」で OpenRouter/)).toBeNull();
     expect(screen.getByText(/以前の動きを使う」を ON にする/)).toBeTruthy();
     expect(
       screen.getByText(/箱庭は本文も1回の操作で何回も作るため/),

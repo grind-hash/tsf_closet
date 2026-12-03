@@ -481,3 +481,26 @@ def salvage_json_objects(raw: str | None, key: str) -> list[dict[str, Any]]:
         if isinstance(item, dict):
             items.append(item)
     return items
+
+
+def empty_json_array(raw: str | None, key: str) -> str | None:
+    """``"key": [...]`` の配列を空にした文字列を返す。配列が見つからなければ None。
+
+    配列の中だけが壊れた JSON(要素の区切りや引用符の崩れ)から、ほかの項目を読むために
+    使う。引用符が崩れていると文字列の範囲を当てにできないので、配列の終わりは角かっこの
+    対応だけで決める。要素に角かっこを含む配列には使えない。
+    """
+    text = strip_code_fence(raw)
+    match = re.search(r'"' + re.escape(key) + r'"\s*:\s*\[', text)
+    if match is None:
+        return None
+    depth = 1
+    for position in range(match.end(), len(text)):
+        char = text[position]
+        if char == "[":
+            depth += 1
+        elif char == "]":
+            depth -= 1
+            if depth == 0:
+                return text[: match.end()] + text[position:]
+    return None

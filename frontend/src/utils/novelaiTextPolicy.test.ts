@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  auxProviderUnblocks,
   isNovelaiTextModeBlocked,
   textGenerationNeedsClick,
 } from "./novelaiTextPolicy";
@@ -10,15 +9,7 @@ describe("isNovelaiTextModeBlocked", () => {
     const settings = { novelaiTextBlockedModes: ["salon", "memory"] };
     expect(isNovelaiTextModeBlocked(settings, "salon")).toBe(true);
     expect(isNovelaiTextModeBlocked(settings, "memory")).toBe(true);
-    expect(isNovelaiTextModeBlocked(settings, "adventure")).toBe(false);
-  });
-});
-
-describe("auxProviderUnblocks", () => {
-  it("本文も何回も作るモードは、補助の送り先だけでは使えない", () => {
-    expect(auxProviderUnblocks("adventure")).toBe(true);
-    expect(auxProviderUnblocks("salon")).toBe(false);
-    expect(auxProviderUnblocks("hakoniwa")).toBe(false);
+    expect(isNovelaiTextModeBlocked(settings, "hakoniwa")).toBe(false);
   });
 });
 

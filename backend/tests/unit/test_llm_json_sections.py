@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from pydantic import BaseModel, Field
 
@@ -9,6 +11,7 @@ from gateway.services.llm_json import (
     SECTION_MARKER,
     JsonSectionStream,
     StructuredOutputError,
+    empty_json_array,
     generate_validated,
     salvage_json_objects,
     split_prose_and_json,
@@ -223,6 +226,41 @@ def test_salvage_json_objects_keeps_the_items_that_were_written() -> None:
     assert salvage_json_objects('{"events": "none"}', "events") == []
     assert salvage_json_objects("", "events") == []
     assert salvage_json_objects(None, "events") == []
+
+
+def test_empty_json_array_drops_only_the_named_array() -> None:
+    # 配列の中の区切りや引用符が崩れていても、ほかの項目は読める形になる
+    broken_separator = (
+        '{"choices": [{"id": "1", "label": "a"}, {"id": "2":"label": "b"}], '
+        '"clues": ["x"], "status": "continue"}'
+    )
+    assert json.loads(empty_json_array(broken_separator, "choices")) == {
+        "choices": [],
+        "clues": ["x"],
+        "status": "continue",
+    }
+    broken_quote = (
+        '{"status": "continue", "choices": [{"id": "1", "label：「a」}, '
+        '{"id": "2", "label": "b"}], "clues": []}'
+    )
+    assert json.loads(empty_json_array(broken_quote, "choices")) == {
+        "status": "continue",
+        "choices": [],
+        "clues": [],
+    }
+    # 入れ子の配列は外側の角かっこまでを 1 つとして扱う
+    nested = '{"choices": [{"tags": ["a", "b"]}, {"tags": []}], "n": 1}'
+    assert json.loads(empty_json_array(nested, "choices")) == {"choices": [], "n": 1}
+    # コードフェンスつき
+    assert json.loads(
+        empty_json_array('```json\n{"choices": [1, 2], "n": 1}\n```', "choices")
+    ) == {"choices": [], "n": 1}
+    # 配列が無い・閉じていないときは None
+    assert empty_json_array('{"other": [1]}', "choices") is None
+    assert empty_json_array('{"choices": [{"id": "1"}', "choices") is None
+    assert empty_json_array('{"choices": "none"}', "choices") is None
+    assert empty_json_array("", "choices") is None
+    assert empty_json_array(None, "choices") is None
 
 
 def _generator(replies: list[str], calls: list[str]):

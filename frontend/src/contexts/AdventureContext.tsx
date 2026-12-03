@@ -7,6 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   type AdventureCreateRequest,
   type AdventureImageRegenerateOptions,
@@ -31,6 +32,7 @@ import {
   regenerateAdventureChoices,
   rewindAdventureRun,
   startAdventureEpilogue,
+  startAdventureOpening,
   streamAdventureImage,
   streamAdventureTurn,
   updateAdventureRealityRules,
@@ -51,15 +53,21 @@ import {
   readLastAdventureRunId,
   saveLastAdventureRunId,
 } from "../utils/adventureLastRun";
-import { imageGenerationNeedsClick } from "../utils/imageGenerationPolicy";
+import { drawingNeedsClick } from "../utils/imageGenerationPolicy";
 import {
   readStorage,
   readStorageFlag,
   writeStorageFlag,
 } from "../utils/storage";
+import { useNotification } from "./NotificationContext";
 import { useSettings } from "./SettingsContext";
 
-export type AdventurePhase = "narrative" | "clue_check" | "image_generation";
+/** scene_read は、場面を読み取ってから 1 枚描く「絵を描く」の 1 回目(画面側だけの値) */
+export type AdventurePhase =
+  | "narrative"
+  | "clue_check"
+  | "image_generation"
+  | "scene_read";
 
 // 立ち絵を毎ターン描くかのブラウザ単位設定(主人公/攻略対象で個別)。
 // トグルUIは AdventureScreen 側にあり、送信経路(選択肢・自由入力・ギフト・
@@ -143,6 +151,11 @@ interface AdventureContextValue {
   rewindRun: (turnNumber: number) => Promise<void>;
   /** 終了済み run をエピローグ(継続プレイ)へ移行する */
   startEpilogue: () => Promise<void>;
+  /**
+   * 生成待ちの開幕を作って物語を始める(恋愛シミュレーションの 2 回目の操作)。
+   * 失敗したときは待ちを残し、押し直しでもう一度作る
+   */
+  startOpening: () => Promise<void>;
   updateSettings: (settings: AdventureSettingsUpdateRequest) => Promise<void>;
   /** 付与済みの現実改変ルールを丸ごと置き換える(手番は消費しない) */
   updateRealityRules: (rules: string[]) => Promise<void>;
@@ -174,6 +187,19 @@ export interface AdventurePendingConfirm {
   inputKind: AdventureInputKind;
   options?: AdventureTurnOptions;
   drawStep?: AdventurePendingImageStep;
+  /**
+   * 描く絵のタグがまだ無い(場面を読み取ってから描く 1 回目)。
+   * 最初に描く絵が決まっていないので、drawStep は仮の値
+   */
+  drawUnread?: boolean;
+}
+
+/**
+ * 確認待ちの操作が精密参照を使いうるか。背景は参照を使わないが、タグがまだ無い絵は
+ * 場面を読み取るまで最初に描く絵が決まらないので、使うものとして扱う
+ */
+function drawMayUseReference(pending: AdventurePendingConfirm): boolean {
+  return pending.drawStep !== "background" || Boolean(pending.drawUnread);
 }
 
 const AdventureContext = createContext<AdventureContextValue | null>(null);
@@ -208,6 +234,8 @@ function parsePendingImageSteps(value: unknown): AdventurePendingImageStep[] {
 }
 
 export function AdventureProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const { showNotification } = useNotification();
   // API料金(OpenRouter)の累計加算と、Anlas確認のプロバイダー判定に使う
   const {
     state: settingsState,
@@ -215,8 +243,9 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     effectiveNovelaiImageModel,
   } = useSettings();
   const imageProvider = settingsState.imageProvider;
-  // NovelAI は生成ごとに人の操作が要るため、手番では描かず「描く」で 1 枚ずつ描く
-  const drawImagesOnClick = imageGenerationNeedsClick(settingsState);
+  // NovelAI は生成ごとに人の操作が要るため、手番では描かず「描く」で 1 枚ずつ描く。
+  // 画像が NovelAI 以外でも、絵のタグづくりが NovelAI の文章へ向く構成では同じ
+  const drawImagesOnClick = drawingNeedsClick(settingsState);
   const anlasUsage = settingsState.anlasBalance?.usage ?? null;
   const [runs, setRuns] = useState<AdventureRun[]>([]);
   const [templates, setTemplates] = useState<AdventureTemplate[]>([]);
@@ -554,15 +583,30 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
   const regenerateImage = useCallback(
     async (options?: AdventureImageRegenerateOptions) => {
       if (!activeRun || streaming) return;
+      const drawsNext = options?.target === "next";
+      // タグがまだ無い絵の 1 枚目は、場面の読み取りと描画が 1 つの工程として届く
+      const readsScene = drawsNext && Boolean(activeRun.pending_images_unread);
+      let drewImage = false;
+      let failed = false;
       setStreaming(true);
-      setPhase("image_generation");
+      setPhase(readsScene ? "scene_read" : "image_generation");
       setPhaseStep(null);
       setError(null);
       try {
         await streamAdventureImage(activeRun.id, options ?? null, (event) => {
+          if (
+            event.type === "image" ||
+            event.type === "portrait_image" ||
+            event.type === "partner_image" ||
+            event.type === "background_image"
+          ) {
+            drewImage = true;
+          }
           if (event.type === "status") {
-            setPhase((event.data.phase as AdventurePhase) ?? null);
-            setPhaseStep(parsePhaseStep(event.data));
+            if (!readsScene) {
+              setPhase((event.data.phase as AdventurePhase) ?? null);
+              setPhaseStep(parsePhaseStep(event.data));
+            }
           } else if (event.type === "image") {
             const imageUrl = normalizeAdventureImageUrl(event.data.image_url);
             if (imageUrl) {
@@ -660,12 +704,17 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
               addTotalCost(cost);
             }
           } else if (event.type === "error") {
+            failed = true;
             setError(String(event.data.message ?? "Image generation failed"));
           }
         });
-        if (options?.target === "next") {
+        if (drawsNext) {
           // 手番の記録(フレーム)と残りの段取りをサーバの値にそろえる
           setActiveRun(await fetchAdventureRun(activeRun.id));
+          if (!drewImage && !failed) {
+            // 場面を読み取った結果、描き直す絵が無かった
+            showNotification("info", t("adventure.drawPending.nothingToDraw"));
+          }
         }
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : String(caught));
@@ -675,7 +724,7 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
         setPhaseStep(null);
       }
     },
-    [activeRun, streaming, addTotalCost],
+    [activeRun, streaming, addTotalCost, showNotification, t],
   );
 
   // Anlasを消費するのはNovelAIプロバイダーの精密参照だけ。
@@ -709,6 +758,8 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       options?: AdventureTurnOptions,
     ) => {
       if (!activeRun || streaming) return;
+      // 開幕がまだ無い間は手番を送らない(先に「物語を始める」)
+      if (activeRun.opening_pending) return;
       // NovelAI で 1 枚ずつ描くときは手番で絵を描かないので、確認は描く操作で出す
       if (!drawImagesOnClick) {
         if (needsUsageWarn()) {
@@ -740,13 +791,13 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       input: "",
       inputKind: "choice",
       drawStep: step,
+      drawUnread: Boolean(activeRun.pending_images_unread),
     };
     if (needsUsageWarn()) {
       setPendingUsageWarnTurn(pending);
       return;
     }
-    // 背景は精密参照を使わない
-    if (step !== "background" && needsPreciseReferenceConfirm()) {
+    if (drawMayUseReference(pending) && needsPreciseReferenceConfirm()) {
       setPendingAnlasTurn(pending);
       return;
     }
@@ -789,7 +840,7 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       const pending = pendingUsageWarnTurn;
       setPendingUsageWarnTurn(null);
       // 精密参照も使う手番(背景以外の絵)なら、続けて Anlas の確認へ進む
-      if (pending.drawStep !== "background" && needsPreciseReferenceConfirm()) {
+      if (drawMayUseReference(pending) && needsPreciseReferenceConfirm()) {
         setPendingAnlasTurn(pending);
         return;
       }
@@ -971,6 +1022,30 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     }
   }, [activeRun, streaming]);
 
+  const startOpening = useCallback(async () => {
+    if (!activeRun || streaming) return;
+    const runId = activeRun.id;
+    setStreaming(true);
+    setPhase("narrative");
+    setPhaseStep(null);
+    setError(null);
+    try {
+      const started = await startAdventureOpening(runId);
+      if (started.cost_usd) {
+        addTotalCost(started.cost_usd);
+      }
+      setActiveRun((current) =>
+        current && current.id === runId ? started : current,
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setStreaming(false);
+      setPhase(null);
+      setPhaseStep(null);
+    }
+  }, [activeRun, streaming, addTotalCost]);
+
   const value = useMemo<AdventureContextValue>(
     () => ({
       runs,
@@ -1006,6 +1081,7 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       payRealityCost,
       rewindRun,
       startEpilogue,
+      startOpening,
       clearError: () => setError(null),
       avatarModels,
       refreshAvatarModels,
@@ -1047,6 +1123,7 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       payRealityCost,
       rewindRun,
       startEpilogue,
+      startOpening,
       avatarModels,
       refreshAvatarModels,
       companionAvatarFailed,

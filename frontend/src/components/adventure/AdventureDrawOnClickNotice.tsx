@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../contexts/SettingsContext";
-import { imageGenerationNeedsClick } from "../../utils/imageGenerationPolicy";
+import { drawingNeedsClick } from "../../utils/imageGenerationPolicy";
 import { readStorageFlag, writeStorageFlag } from "../../utils/storage";
 import ConfirmDialog from "../ui/ConfirmDialog";
 
@@ -11,6 +11,7 @@ export const DRAW_ON_CLICK_NOTICE_SEEN_KEY =
 
 /**
  * NovelAI で絵を 1 枚ずつ描くようになったことを、TSFシナリオで一度だけ知らせる。
+ * 文章も NovelAI だけで作る構成では、手番の文章生成を 1 回にしたことも伝える。
  * 一覧とプレイ画面の両方に置き、先に開いた方で出す。
  * 「NovelAI でも以前の動きを使う」が ON の人に出さないよう、ユーザー設定を
  * 読み終えてから判定する。
@@ -24,7 +25,7 @@ export default function AdventureDrawOnClickNotice() {
   const open =
     !seen &&
     settingsState.userSettingsLoaded &&
-    imageGenerationNeedsClick(settingsState);
+    drawingNeedsClick(settingsState);
 
   const close = () => {
     writeStorageFlag("local", DRAW_ON_CLICK_NOTICE_SEEN_KEY, true);
@@ -42,6 +43,9 @@ export default function AdventureDrawOnClickNotice() {
     >
       <p>{t("adventure.drawOnClickNotice.reason")}</p>
       <p>{t("adventure.drawOnClickNotice.howTo")}</p>
+      {settingsState.novelaiAuxTextLimited && (
+        <p>{t("adventure.drawOnClickNotice.textToo")}</p>
+      )}
       <p>{t("adventure.drawOnClickNotice.previous")}</p>
     </ConfirmDialog>
   );

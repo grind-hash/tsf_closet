@@ -937,21 +937,27 @@ export default function AdventurePlay({ runId }: { runId: string }) {
         open={pendingAnlasTurn !== null}
         body={
           pendingAnlasTurn?.drawStep
-            ? t("adventure.anlasWarnDrawBody", {
-                step: t(
-                  `adventure.drawPending.steps.${pendingAnlasTurn.drawStep}`,
-                ),
-                estimate: formatAnlasEstimate(
-                  t,
-                  estimateAdventureAnlas({
-                    kind: "draw",
-                    preset: activeRun?.preset ?? "romance",
-                    enableCompositeScene:
-                      activeRun?.enable_composite_scene ?? false,
-                    step: pendingAnlasTurn.drawStep,
-                  }),
-                ),
-              })
+            ? t(
+                pendingAnlasTurn.drawUnread
+                  ? "adventure.anlasWarnDrawUnreadBody"
+                  : "adventure.anlasWarnDrawBody",
+                {
+                  step: t(
+                    `adventure.drawPending.steps.${pendingAnlasTurn.drawStep}`,
+                  ),
+                  estimate: formatAnlasEstimate(
+                    t,
+                    estimateAdventureAnlas({
+                      kind: "draw",
+                      preset: activeRun?.preset ?? "romance",
+                      enableCompositeScene:
+                        activeRun?.enable_composite_scene ?? false,
+                      step: pendingAnlasTurn.drawStep,
+                      stepUndecided: pendingAnlasTurn.drawUnread,
+                    }),
+                  ),
+                },
+              )
             : t("adventure.anlasWarnBody", {
                 estimate: formatAnlasEstimate(
                   t,

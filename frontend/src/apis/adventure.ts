@@ -395,6 +395,16 @@ export interface AdventureRun {
   partner_portrait_status?: AdventurePartnerPortraitStatus | null;
   /** NovelAI で描く操作を待っている絵(描く順)。無ければ空 */
   pending_image_steps?: AdventurePendingImageStep[];
+  /**
+   * 待っている絵のタグがまだ無い(本文と判定を 1 回で作った手番・開幕)。
+   * 最初の「絵を描く」が場面を読み取ってから 1 枚描き、描く枚数はそこで決まる
+   */
+  pending_images_unread?: boolean;
+  /**
+   * romance のみ。攻略対象の設定だけ済み、開幕がまだ無い。
+   * 「物語を始める」(startAdventureOpening)で開幕を作る
+   */
+  opening_pending?: boolean;
   /** romance のみ。他プリセットでは未定義 */
   sim?: AdventureSim | null;
   /** romance のみ。開幕(手番0)時点の公開シミュ状態 */
@@ -733,6 +743,17 @@ export async function rewindAdventureRun(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ turn_number: turnNumber }),
     },
+  );
+  return normalizeRun(run);
+}
+
+/** 生成待ちの開幕を作って物語を始める(恋愛シミュレーションの 2 回目の操作) */
+export async function startAdventureOpening(
+  runId: string,
+): Promise<AdventureRun> {
+  const run = await requestJson<AdventureRun>(
+    `${API_BASE}/adventure/runs/${runId}/opening`,
+    { method: "POST" },
   );
   return normalizeRun(run);
 }

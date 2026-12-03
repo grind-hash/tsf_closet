@@ -1,6 +1,12 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchAdventureRun, streamAdventureImage } from "../../apis/adventure";
+import "../../i18n";
+import {
+  fetchAdventureRun,
+  startAdventureOpening,
+  streamAdventureImage,
+} from "../../apis/adventure";
+import i18n from "../../i18n";
 import {
   AdventureProvider,
   useAdventure,
@@ -13,6 +19,12 @@ const streamControl = vi.hoisted(() => ({
   onEvent: null as ((event: StreamEvent) => void) | null,
   finish: null as (() => void) | null,
   bodies: [] as unknown[],
+}));
+
+const notification = vi.hoisted(() => ({ show: vi.fn() }));
+
+vi.mock("../NotificationContext", () => ({
+  useNotification: () => ({ showNotification: notification.show }),
 }));
 
 // AdventureProvider は API 料金の累計加算と Anlas 確認判定のために
@@ -51,6 +63,7 @@ vi.mock("../../apis/adventure", () => ({
   normalizeAdventureImageUrl: (url: unknown) =>
     typeof url === "string" ? url : null,
   regenerateAdventureChoices: vi.fn(),
+  startAdventureOpening: vi.fn(),
   streamAdventureImage: vi.fn(),
   updateAdventureRunSettings: vi.fn(),
 }));
@@ -61,6 +74,7 @@ function StreamProbe() {
     loadRun,
     submitTurn,
     drawNextImage,
+    startOpening,
     phase,
     phaseStep,
     narrativeSettled,
@@ -88,6 +102,12 @@ function StreamProbe() {
       </div>
       <button type="button" onClick={drawNextImage}>
         draw
+      </button>
+      <div data-testid="opening-pending">
+        {activeRun?.opening_pending ? "yes" : "no"}
+      </div>
+      <button type="button" onClick={() => void startOpening()}>
+        start
       </button>
       <div data-testid="inventory">
         {(activeRun?.inventory?.items ?? []).map((item) => item.name).join("|")}
@@ -133,6 +153,42 @@ async function startTurnStream() {
   await waitFor(() => expect(streamControl.onEvent).not.toBeNull());
 }
 
+type LoadedRun = Awaited<ReturnType<typeof fetchAdventureRun>>;
+
+function baseRun(): LoadedRun {
+  return {
+    id: "run-1",
+    preset: "romance",
+    status: "active",
+    turn_count: 2,
+    turns: [],
+    choices: [],
+  } as unknown as LoadedRun;
+}
+
+/** 本文と判定を 1 回で作った手番のあと(絵のタグがまだ無い) */
+function unreadRun(): LoadedRun {
+  return {
+    ...baseRun(),
+    pending_image_steps: ["background"],
+    pending_images_unread: true,
+  };
+}
+
+async function loadRunOnly() {
+  render(
+    <AdventureProvider>
+      <StreamProbe />
+    </AdventureProvider>,
+  );
+  act(() => {
+    screen.getByRole("button", { name: "load" }).click();
+  });
+  await waitFor(() =>
+    expect(screen.getByTestId("run").textContent).toBe("run-1"),
+  );
+}
+
 async function finishTurnStream() {
   act(() => {
     streamControl.finish?.();
@@ -143,10 +199,14 @@ async function finishTurnStream() {
 }
 
 describe("AdventureContext turn stream", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("ja");
     streamControl.onEvent = null;
     streamControl.finish = null;
     streamControl.bodies = [];
+    notification.show.mockClear();
+    vi.mocked(streamAdventureImage).mockReset();
+    vi.mocked(startAdventureOpening).mockReset();
   });
 
   afterEach(() => {
@@ -394,5 +454,78 @@ describe("AdventureContext turn stream", () => {
       redraw_from_reference: false,
       target: "next",
     });
+    expect(notification.show).not.toHaveBeenCalled();
+  });
+
+  it("タグがまだ無い絵の 1 回目は、場面の読み取りとして進捗を出す", async () => {
+    let finishDraw: (() => void) | null = null;
+    vi.mocked(streamAdventureImage).mockImplementation(
+      (_runId, _options, onEvent) =>
+        new Promise<void>((resolve) => {
+          // サーバは最初に画像工程の status を送るが、読み取り中の表示は保つ
+          onEvent({ type: "status", data: { phase: "image_generation" } });
+          finishDraw = resolve;
+        }),
+    );
+    vi.mocked(fetchAdventureRun).mockResolvedValueOnce(unreadRun());
+    await loadRunOnly();
+    expect(screen.getByTestId("pending-steps").textContent).toBe("background");
+
+    // 読み取った結果、描く絵が無かった(場面が変わっていない)
+    vi.mocked(fetchAdventureRun).mockResolvedValueOnce({
+      ...unreadRun(),
+      pending_image_steps: [],
+      pending_images_unread: false,
+    });
+    act(() => {
+      screen.getByRole("button", { name: "draw" }).click();
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("phase").textContent).toBe("scene_read"),
+    );
+    act(() => {
+      finishDraw?.();
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("phase").textContent).toBe("none"),
+    );
+    expect(screen.getByTestId("pending-steps").textContent).toBe("");
+    expect(notification.show).toHaveBeenCalledWith(
+      "info",
+      "場面を読み取りました。この場面で描き直す絵はありませんでした。",
+    );
+  });
+
+  it("恋愛シミュレーション: 「物語を始める」まで手番を送らず、押すと開幕を作る", async () => {
+    vi.mocked(fetchAdventureRun).mockResolvedValueOnce({
+      ...baseRun(),
+      opening_pending: true,
+    });
+    vi.mocked(startAdventureOpening).mockResolvedValue({
+      ...baseRun(),
+      opening_pending: false,
+      pending_image_steps: ["background", "portrait", "partner"],
+      pending_images_unread: true,
+    });
+    await loadRunOnly();
+    expect(screen.getByTestId("opening-pending").textContent).toBe("yes");
+
+    act(() => {
+      screen.getByRole("button", { name: "submit" }).click();
+    });
+    expect(streamControl.bodies).toHaveLength(0);
+
+    act(() => {
+      screen.getByRole("button", { name: "start" }).click();
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("opening-pending").textContent).toBe("no"),
+    );
+    expect(vi.mocked(startAdventureOpening)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(startAdventureOpening)).toHaveBeenCalledWith("run-1");
+    expect(screen.getByTestId("pending-steps").textContent).toBe(
+      "background,portrait,partner",
+    );
+    expect(screen.getByTestId("phase").textContent).toBe("none");
   });
 });

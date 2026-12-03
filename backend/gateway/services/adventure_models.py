@@ -120,6 +120,9 @@ def _sanitize_choices(
     cleaned: list[dict[str, str]] = []
     drop_reasons: list[str] = []
     for index, item in enumerate(choices):
+        if isinstance(item, str) and item.strip():
+            # 文字列だけの選択肢(["棚を調べる", ...])は、ラベルとして受け取る
+            item = {"id": f"choice_{index + 1}", "label": item}
         normalized = _choice_as_dict(item)
         if normalized is None:
             drop_reasons.append(f"[{index}] unnormalized_type={type(item).__name__}")
@@ -416,6 +419,29 @@ class AdventureImagePromptOutput(BaseModel):
         return _clamp_to_declared_max(cls, value.strip(), info.field_name)
 
 
+class AdventureLookChange(BaseModel):
+    """本文と判定を 1 回で生成する手番で受け取る、場所と主人公の見た目の変化。
+
+    絵の状態を作る生成を手番で呼ばない構成(NovelAI だけで文章を作る構成)で使う。
+    変化の無い項目は None。採否は adventure_service が手番の規則で決める。
+    """
+
+    location: str | None = Field(default=None, max_length=200)
+    clothing: str | None = Field(default=None, max_length=1200)
+    appearance: str | None = Field(default=None, max_length=1200)
+
+    @field_validator("location", "clothing", "appearance", mode="before")
+    @classmethod
+    def coerce_text(cls, value: Any, info: ValidationInfo) -> Any:
+        # 文字列以外・空・「変化なし」を表す語は None へ倒す
+        if not isinstance(value, str):
+            return None
+        text = value.strip()
+        if not text or text.lower() in {"null", "none", "unchanged", "n/a"}:
+            return None
+        return _clamp_to_declared_max(cls, text, info.field_name)
+
+
 class AdventureResolutionOutput(BaseModel):
     """確定済みナラティブから機械的な結果だけを抽出した出力。"""
 
@@ -450,6 +476,14 @@ class AdventureResolutionOutput(BaseModel):
     # adventure_reality_cost が決める
     reality_cost: dict[str, Any] | None = None
     resolved_reality_cost_ids: list[str] = Field(default_factory=list)
+    # 本文と判定を 1 回で生成する手番だけが書く。それ以外の手番では常に None
+    look_change: AdventureLookChange | None = None
+
+    @field_validator("look_change", mode="before")
+    @classmethod
+    def coerce_look_change(cls, value: Any) -> Any:
+        # 形の崩れた出力は「変化なし」へ倒し、判定全体を失敗にしない
+        return value if isinstance(value, dict) else None
 
     @field_validator("world_events", mode="before")
     @classmethod

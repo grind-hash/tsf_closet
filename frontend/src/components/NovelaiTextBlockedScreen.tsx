@@ -1,15 +1,13 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import {
-  auxProviderUnblocks,
-  type NovelaiTextScreenMode,
-} from "../utils/novelaiTextPolicy";
+import type { NovelaiTextScreenMode } from "../utils/novelaiTextPolicy";
 import MainLayout from "./layout/MainLayout";
 import "./NovelaiTextBlockedScreen.css";
 
 /**
  * NovelAI の文章生成の方針に合わせて止めたモードの代わりに出す画面。
- * 止めた理由と、使えるようにする方法(補助の文章生成の送り先・以前の動き)を案内する。
+ * 止めた理由と、使えるようにする方法(以前の動き)を案内する。止めているモードは
+ * 本文も何回も作るため、補助の文章生成の送り先を選ぶだけでは使えないことも伝える。
  */
 export default function NovelaiTextBlockedScreen({
   mode,
@@ -19,7 +17,6 @@ export default function NovelaiTextBlockedScreen({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const modeName = t(`novelaiTextPolicy.modes.${mode}`);
-  const auxEnough = auxProviderUnblocks(mode);
 
   return (
     <MainLayout>
@@ -41,14 +38,11 @@ export default function NovelaiTextBlockedScreen({
           {t("novelaiTextPolicy.howToTitle")}
         </h2>
         <ul className="novelai-text-blocked__ways">
-          {auxEnough && <li>{t("novelaiTextPolicy.howToAux")}</li>}
           <li>{t("novelaiTextPolicy.howToPrevious")}</li>
         </ul>
-        {!auxEnough && (
-          <p className="novelai-text-blocked__note">
-            {t("novelaiTextPolicy.howToAuxNotEnough", { mode: modeName })}
-          </p>
-        )}
+        <p className="novelai-text-blocked__note">
+          {t("novelaiTextPolicy.howToAuxNotEnough", { mode: modeName })}
+        </p>
         <button
           type="button"
           className="btn btn-primary novelai-text-blocked__settings"

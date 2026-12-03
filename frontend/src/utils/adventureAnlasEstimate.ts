@@ -24,18 +24,24 @@ export interface AdventureAnlasEstimate {
  * - 合成シーン (合成ON時): 1 + romanceで攻略対象が場面に登場するターンのみ+1
  *
  * kind "draw" は NovelAI で 1 枚ずつ描くときの 1 枚分(step で決まる)。
+ * stepUndecided は、場面を読み取るまで最初に描く絵が決まらないとき
+ * (背景なら 0、合成シーンなら romance で最大 2)。
  */
 export function estimateAdventureAnlas(params: {
   kind: "turn" | "start" | "draw";
   preset: AdventurePreset;
   enableCompositeScene: boolean;
   step?: AdventurePendingImageStep;
+  stepUndecided?: boolean;
 }): AdventureAnlasEstimate {
-  const { kind, preset, enableCompositeScene, step } = params;
+  const { kind, preset, enableCompositeScene, step, stepUndecided } = params;
   const isRomance = preset === "romance";
   let minRefs: number;
   let maxRefs: number;
-  if (kind === "draw") {
+  if (kind === "draw" && stepUndecided) {
+    minRefs = 0;
+    maxRefs = enableCompositeScene && isRomance ? 2 : 1;
+  } else if (kind === "draw") {
     minRefs = step === "background" ? 0 : 1;
     maxRefs = step === "composite" && isRomance ? 2 : minRefs;
   } else if (enableCompositeScene) {

@@ -79,6 +79,7 @@ export default function AdventureMessageBox({
     narrativeSettled,
     regenerateChoices,
     startEpilogue,
+    startOpening,
     drawNextImage,
   } = useAdventure();
   const streamingNarrative = useAdventureStreamingNarrative();
@@ -106,6 +107,10 @@ export default function AdventureMessageBox({
     ? []
     : (activeRun.pending_image_steps ?? []);
   const nextImageStep = pendingImageSteps[0];
+  // タグがまだ無い絵は、最初の「絵を描く」が場面を読み取ってから描く(枚数はそこで決まる)
+  const pendingImagesUnread = Boolean(activeRun.pending_images_unread);
+  // romance: 攻略対象の設定だけ済み、開幕は「物語を始める」で作る
+  const openingPending = Boolean(activeRun.opening_pending);
 
   return (
     <section
@@ -170,13 +175,19 @@ export default function AdventureMessageBox({
             className="adventure-messagebox__draw-button"
             onClick={drawNextImage}
             disabled={streaming}
-            title={t("adventure.drawPending.hint")}
+            title={t(
+              pendingImagesUnread
+                ? "adventure.drawPending.hintUnread"
+                : "adventure.drawPending.hint",
+            )}
             data-testid="adventure-draw-pending"
           >
-            {t("adventure.drawPending.button", {
-              step: t(`adventure.drawPending.steps.${nextImageStep}`),
-              count: pendingImageSteps.length,
-            })}
+            {pendingImagesUnread
+              ? t("adventure.drawPending.buttonUnread")
+              : t("adventure.drawPending.button", {
+                  step: t(`adventure.drawPending.steps.${nextImageStep}`),
+                  count: pendingImageSteps.length,
+                })}
           </button>
         )}
         <button
@@ -207,7 +218,55 @@ export default function AdventureMessageBox({
       )}
 
       <div className="adventure-messagebox__text" ref={messageTextRef}>
-        {sim ? (
+        {openingPending && sim ? (
+          // 開幕がまだ無い間は、本文の代わりに攻略対象の紹介を出す
+          <div
+            className="adventure-opening-intro"
+            data-testid="adventure-opening-intro"
+          >
+            <p className="adventure-opening-intro__lead">
+              {t("adventure.openingPending.lead", { name: sim.partner_name })}
+            </p>
+            <dl className="adventure-opening-intro__facts">
+              <div>
+                <dt>{t("adventure.romance.partnerLabel")}</dt>
+                <dd>{sim.partner_name}</dd>
+              </div>
+              <div>
+                <dt>{t("adventure.protagonistAppearance")}</dt>
+                <dd>
+                  {sim.partner_appearance || t("adventure.protagonistUnknown")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("adventure.speechStyleChip")}</dt>
+                <dd>
+                  {sim.partner_speech_style ||
+                    t("adventure.romance.partnerSpeechStyleAuto")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("adventure.openingPending.job")}</dt>
+                <dd>
+                  {t("adventure.openingPending.jobValue", {
+                    job: sim.job.name,
+                    wage: sim.job.wage.toLocaleString(),
+                  })}
+                </dd>
+              </div>
+              {sim.total_days > 0 && (
+                <div>
+                  <dt>{t("adventure.openingPending.period")}</dt>
+                  <dd>
+                    {t("adventure.openingPending.periodValue", {
+                      days: sim.total_days,
+                    })}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        ) : sim ? (
           // romance は台本形式(名前「セリフ」)の行を話者付きで描く。
           // 名前付き行が無い本文はそのまま1段落になる
           <div className="adventure-messagebox__narrative">
@@ -235,7 +294,37 @@ export default function AdventureMessageBox({
         )}
       </div>
 
-      {canAct ? (
+      {openingPending ? (
+        <div className="adventure-controls adventure-controls--opening">
+          <div className="adventure-controls__header">
+            <span className="adventure-controls__title">
+              {t("adventure.openingPending.title")}
+            </span>
+          </div>
+          <p className="adventure-controls__opening-hint">
+            {t("adventure.openingPending.hint")}
+          </p>
+          {/* 3D モデル表示中はステージを覆わず、進捗をここに出す */}
+          {controlsProgressVisible && (
+            <div
+              className="adventure-progress adventure-controls__progress"
+              role="status"
+            >
+              <span />
+              {phaseLabel}
+            </div>
+          )}
+          <button
+            type="button"
+            className="adventure-controls__opening-start"
+            onClick={() => void startOpening()}
+            disabled={streaming}
+            data-testid="adventure-start-opening"
+          >
+            {t("adventure.openingPending.start")}
+          </button>
+        </div>
+      ) : canAct ? (
         <div className="adventure-controls">
           {viewingPast ? (
             // 過去の場面では行動UIを出さない。最新へ戻る導線はステージの過去バナーにある

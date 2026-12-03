@@ -87,8 +87,9 @@ export const guide = {
         heading: "Generating text with NovelAI",
         items: [
           "To follow NovelAI’s API usage policy, modes that run NovelAI text generation several times per action are turned off. Opening one shows the reason and how to make it available.",
-          'TSF Scenario and Preference Memory generation become available when you choose OpenRouter or your own server under "Auxiliary text generation", or turn on "Use the previous behavior with NovelAI".',
-          'Normal play and Character Chat work with NovelAI alone. Each action runs text generation only once: the feelings in normal play are written when you press "Ask how they feel", appearance tags for a change of clothes in Character Chat when you press "Draw new look", and the conversation summary when you press "Remember the talk so far" (see the Normal Play and Character Chat entries for details).',
+          'Preference Memory generation becomes available when you choose OpenRouter or your own server under "Auxiliary text generation", or turn on "Use the previous behavior with NovelAI".',
+          "Normal play, Character Chat and TSF Scenario work with NovelAI alone, with text generation running only once per action (see the Normal Play, Character Chat and TSF Scenario entries for details).",
+          'The rest is written when you press a button: the feelings in normal play with "Ask how they feel", appearance tags for a change of clothes in Character Chat with "Draw new look", the conversation summary with "Remember the talk so far", and the image tags in TSF Scenario with "Read the scene and draw".',
           'Salon Management and Dollhouse also write the main text several times per action, so they are available only when the main text is also generated outside NovelAI, or when "Use the previous behavior with NovelAI" is on. They will be reworked to generate once per action.',
           'Choosing OpenRouter or your own server under "Auxiliary text generation" in the settings screen sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
           "Only providers set up in the config file with OPENROUTER_API_KEY or LITELLM_BASE_URL can be chosen. OpenRouter charges API fees, which are added to the cost display.",
@@ -120,6 +121,17 @@ export const guide = {
         items: [
           'With NovelAI, turns and the opening do not draw images by themselves. A button such as "Draw: background (3 left)" appears at the top right of the message window, and each press draws one image in the order background, protagonist sprite, partner sprite, scene (NovelAI requires a person to start each generation).',
           'You can go on to the next turn without drawing; the undrawn images are then replaced by those of the new turn. Only the images turned on with the "draw every turn" settings are queued. The precise reference Anlas confirmation appears when you press the draw button instead of when you send a turn.',
+        ],
+      },
+      {
+        heading: "When NovelAI makes every text",
+        items: [
+          'When NovelAI writes both the story and the auxiliary text ("Auxiliary text generation" set to "Keep NovelAI" and "Use the previous behavior with NovelAI" off), each action runs text generation only once, to follow NovelAI’s API usage policy. A turn writes the story and its outcome (choices, clues, affection and so on) together in one generation.',
+          'Image tags are not made during the turn. Press "Read the scene and draw" at the top right of the message window to read the scene and draw one image with that press. The number of images is decided at that point, and each later press of Draw makes one more. If the scene has not changed, there may be nothing to draw.',
+          'The story of turns you played without drawing is read together the next time you press "Read the scene and draw" (up to the last three turns).',
+          'A dating sim starts in two steps. Starting from the setup screen makes the partner setup and shows an introduction on the play screen. Press "Start the story" to write the first scene.',
+          "Regenerating choices is tried only once. A turn whose outcome could not be read continues with the default choices (free input still works).",
+          "Even when images are not drawn by NovelAI, this setup draws them one per press of Draw, because making the image tags uses NovelAI text generation.",
         ],
       },
     ],

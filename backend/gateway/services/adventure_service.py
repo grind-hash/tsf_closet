@@ -110,6 +110,7 @@ from .adventure_models import (
     AdventureChoice,
     AdventureDirectorOutput,
     AdventureImagePromptOutput,
+    AdventureLookChange,
     AdventureResolutionOutput,
     AdventureRomanceResolutionOutput,
     AdventureSetupOutput,
@@ -192,9 +193,14 @@ from .identity_signature import (
 from .image_generation import image_service
 from .image_paths import resolve_stored_image_path
 from .llm_json import (
+    SECTION_MARKER,
+    JsonSectionStream,
     StructuredOutputError,
+    empty_json_array,
     extract_json_object,
     generate_validated,
+    salvage_json_objects,
+    validate_optional_json,
 )
 from .llm_service import llm_service
 from .portrait_generation import (
@@ -210,9 +216,11 @@ from .portrait_generation import (
 from .prompts import enhance_prompt_for_novelai
 from .providers import (
     Provider,
-    image_generation_needs_click,
+    drawing_needs_click,
+    novelai_aux_text_limited,
     resolve_image_provider,
     resolve_text_provider,
+    text_attempts,
 )
 from .session import DEFAULT_USER_ID, session_store
 from .source_snapshot import (
@@ -258,6 +266,206 @@ def _pending_image_steps(state: dict[str, Any]) -> list[str]:
     if not isinstance(plan, dict):
         return []
     return [str(step) for step in plan.get("steps") or []]
+
+
+def _opening_state_fields(opening: AdventureDirectorOutput) -> dict[str, Any]:
+    """開幕の生成結果から決まる state の項目。"""
+    return {
+        "visual_state": opening.visual_state.model_dump(),
+        "opening_narrative": opening.narrative,
+        "choices": [choice.model_dump() for choice in opening.choices],
+        # BGM は semantic key で保持し、ファイル解決はフロントエンドが担う。
+        # 理由はキーが有効なときだけ保持し、キーと理由のペアを崩さない
+        "bgm": opening.bgm or get_bgm_default(),
+        "opening_bgm": opening.bgm or get_bgm_default(),
+        "bgm_reason": opening.bgm_reason if opening.bgm else None,
+        "opening_bgm_reason": opening.bgm_reason if opening.bgm else None,
+    }
+
+
+def _pending_opening_state_fields(appearance: str, clothing: str) -> dict[str, Any]:
+    """開幕が生成待ちの間の、_opening_state_fields と同じ項目(場面はまだ無い)。"""
+    return {
+        "visual_state": {
+            "location": "",
+            "appearance": appearance,
+            "clothing": clothing,
+            "surroundings": "",
+            "main_characters": [],
+        },
+        "opening_narrative": "",
+        "choices": [],
+        "bgm": get_bgm_default(),
+        "opening_bgm": get_bgm_default(),
+        "bgm_reason": None,
+        "opening_bgm_reason": None,
+    }
+
+
+def _opening_pending(state: dict[str, Any]) -> bool:
+    """開幕が生成待ちか(恋愛シミュレーションを 2 回の操作で始める途中)。"""
+    return isinstance(state.get("opening_pending"), dict)
+
+
+def _require_opening_started(state: dict[str, Any]) -> None:
+    """開幕が生成待ちの間は、手番や絵の描き直しを受け付けない(場面がまだ無い)。"""
+    if _opening_pending(state):
+        raise AdventureError(
+            "opening_pending", "先に「物語を始める」を押して物語を始めてください"
+        )
+
+
+# 絵の状態を作る生成を呼ばなかった手番の、描く順の見込みを作るための仮のタグ。
+# 段取りには保存しない(_queue_pending_turn_images の unread_scene)
+_UNREAD_SCENE_TAGS = "unread scene"
+
+# 読み取っていない場面として持ち越す本文の数(古いものから捨てる)
+_UNREAD_SCENE_NARRATIVES_MAX = 3
+
+# 場面の読み取り(絵の状態を作る生成)が手番の文脈から読む項目(_visual_user_payload)
+_UNREAD_SCENE_CONTEXT_KEYS = (
+    "player_input",
+    "authored_template_resolution",
+    "authored_visual_style",
+    "authored_scene_tags",
+    "reality_rules",
+    "reality_rule_declared_this_turn",
+    "progressive_reality_rules",
+    "worn_inventory_items",
+)
+
+
+_SINGLE_CALL_OUTPUT_REMINDER = (
+    f"Part 1: the narrative only. Then a new line containing only {SECTION_MARKER}. "
+    "Then part 2: the JSON object. The response is incomplete without part 2."
+)
+
+
+_ResolutionT = TypeVar("_ResolutionT", bound=AdventureResolutionOutput)
+
+
+def _salvage_turn_resolution(
+    model: type[_ResolutionT],
+    raw: str | None,
+    *,
+    language: str,
+    context: dict[str, Any],
+) -> _ResolutionT | None:
+    """選択肢の配列だけが壊れた判定を、配列を除いて読み直す。
+
+    本文と一緒に書かせた判定は作り直せない。壊れ方は選択肢の配列の中(区切りや引用符の
+    崩れ)に偏るので、ほかの項目(手掛かり・目標・結末など)は捨てずに使う。読めた選択肢は
+    残し、足りない分は既定の選択肢で埋める。ほかの場所が壊れていれば None。
+    """
+    rest = empty_json_array(raw, "choices")
+    if rest is None:
+        return None
+    try:
+        data = json.loads(extract_json_object(rest))
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    choices = [
+        {"id": str(item["id"]).strip(), "label": str(item["label"]).strip()}
+        for item in salvage_json_objects(raw, "choices")
+        if str(item.get("id") or "").strip() and str(item.get("label") or "").strip()
+    ][:3]
+    labels = {choice["label"] for choice in choices}
+    for default in _default_director_choices(language):
+        if len(choices) >= 3:
+            break
+        if default["label"] not in labels:
+            choices.append(dict(default))
+    data["choices"] = choices
+    resolution = validate_optional_json(
+        model, json.dumps(data, ensure_ascii=False), context=context
+    )
+    if resolution is not None:
+        logger.warning(
+            "Adventure resolution salvaged without its choices array: kept=%s",
+            len(labels),
+        )
+    return resolution
+
+
+def _turn_user_prompt(turn_context: dict[str, Any], *, single_call: bool) -> str:
+    """手番の本文の生成へ渡すユーザープロンプト。
+
+    本文と判定を 1 回で作る手番は、出力の形を入力の最後でもう一度示す。指示が
+    システムプロンプトにしか無いと、本文だけで出力を終えることがある(glm-4.6 で確認)。
+    """
+    if not single_call:
+        return json.dumps(turn_context, ensure_ascii=False)
+    return json.dumps(
+        {**turn_context, "required_output": _SINGLE_CALL_OUTPUT_REMINDER},
+        ensure_ascii=False,
+    )
+
+
+def _pending_prompt_unread(plan: Any) -> bool:
+    """描く段取りに、絵のためのタグがまだ無いか(最初の「描く」で作る)。"""
+    return isinstance(plan, dict) and plan.get("prompt") is None
+
+
+def _unread_scene(plan: Any) -> dict[str, Any] | None:
+    """手番の段取りに残した、まだ読み取っていない場面の材料。無ければ None。"""
+    if not _pending_prompt_unread(plan) or plan.get("phase") == "opening":
+        return None
+    scene = plan.get("scene")
+    return scene if isinstance(scene, dict) else None
+
+
+def _unread_scene_material(
+    previous_plan: Any,
+    *,
+    narrative: str,
+    contexts: _TurnContexts,
+    explicit_clothing: str | None,
+    redraw_from_reference: bool,
+    generate_portrait: bool,
+    generate_partner_portrait: bool,
+) -> dict[str, Any]:
+    """絵の状態を作らなかった手番の、場面の読み取りに使う材料。
+
+    前の手番の場面もまだ読み取っていなければ、その本文と「外見が変わり得る」印を
+    持ち越す(描かずに進めた手番のぶんも、描くときにまとめて読み取る)。
+    """
+    context = {
+        key: contexts.visual_turn_context.get(key) for key in _UNREAD_SCENE_CONTEXT_KEYS
+    }
+    narratives = [narrative]
+    appearance_update_allowed = contexts.appearance_update_allowed
+    previous = _unread_scene(previous_plan)
+    if previous is not None:
+        narratives = [
+            *(str(item) for item in previous.get("narratives") or []),
+            narrative,
+        ][-_UNREAD_SCENE_NARRATIVES_MAX:]
+        appearance_update_allowed = appearance_update_allowed or bool(
+            previous.get("appearance_update_allowed")
+        )
+        redraw_from_reference = redraw_from_reference or bool(
+            previous.get("redraw_from_reference")
+        )
+        previous_context = previous.get("context")
+        if isinstance(previous_context, dict) and not context.get(
+            "reality_rule_declared_this_turn"
+        ):
+            # 描かずに進めた手番の宣言も、読み取りのときに外見へ反映させる
+            context["reality_rule_declared_this_turn"] = previous_context.get(
+                "reality_rule_declared_this_turn"
+            )
+    return {
+        "narratives": narratives,
+        "context": context,
+        "appearance_update_allowed": appearance_update_allowed,
+        "template_resolution": contexts.template_resolution,
+        "explicit_clothing": explicit_clothing,
+        "redraw_from_reference": redraw_from_reference,
+        "generate_portrait": generate_portrait,
+        "generate_partner_portrait": generate_partner_portrait,
+    }
 
 
 def _image_calls_parallelizable() -> bool:
@@ -431,6 +639,10 @@ def _lean_state_for_llm(state: dict[str, Any]) -> dict[str, Any]:
         "reality_costs",
         "reality_cost_next_id",
         "reality_costs_applied",
+        # 描く操作を待っている絵の段取り(タグ・本文の写し)と、開幕の生成待ちの材料。
+        # 画像と開始の内部値で、物語生成には無関係
+        "pending_images",
+        "opening_pending",
     }
     return {key: value for key, value in state.items() if key not in omit}
 
@@ -2363,6 +2575,9 @@ class _TurnNarrative:
     text: str = ""
     # 入力から検出した明示的な着替え(作品シナリオ・持ち物行動では None)
     explicit_clothing: str | None = None
+    # 本文と同じ生成で受け取った判定(本文と判定を 1 回で生成する手番だけ)。
+    # JSON を読めなかったときは None のままで、既定の判定に倒す
+    resolution: AdventureResolutionOutput | None = None
 
 
 @dataclass
@@ -2385,6 +2600,9 @@ class _TurnArtifacts:
 
     resolution: AdventureResolutionOutput | None = None
     visual: AdventureVisualOutput | None = None
+    # 絵の状態を作る生成を呼ばない手番(本文と判定を 1 回で生成)の、手番後の見た目。
+    # visual が None のときだけ使う
+    visual_state: AdventureVisualState | None = None
     portrait_path: Path | None = None
     partner_sprite_path: Path | None = None
     # 攻略対象の立ち絵を描いたか/据え置いた理由(romance のみ記録される)
@@ -2690,7 +2908,13 @@ Return JSON only and keep the entire response under 1200 characters. Do not repe
         wardrobe: bool = False,
         inventory: bool = False,
         reality_cost: bool = False,
+        data_section: str = "",
     ) -> str:
+        """手番の本文のシステムプロンプト。
+
+        data_section を渡すと、本文に続けて区切り行と判定の JSON を書かせる形になる
+        (本文と判定を 1 回で生成する手番。_turn_data_section 参照)。
+        """
         response_language = "Japanese" if language == "ja" else "English"
         voice_rule = _narration_voice_instruction(narration_voice, narration_pronoun)
         # 持ち物システム: プレイヤー入力を事実にしない・NPC の意思と社会通念で判定する
@@ -2716,11 +2940,16 @@ Return JSON only and keep the entire response under 1200 characters. Do not repe
             voice_rule = (
                 f"{voice_rule}\n{romance_script_format_guidance(*script_names)}"
             )
+        output_rule = (
+            f"This reply has two parts, in this order. Part 1 is the narrative for the next scene, as plain prose in {response_language}, with no JSON, markdown, headings, choices, labels, or commentary inside it. Part 2 is a new line containing only {SECTION_MARKER}, followed by one compact JSON object and nothing after it. Part 2 is machine-read and never shown to the player; it is the only place where JSON is allowed. The rules below up to the part 2 block apply to part 1."
+            if data_section
+            else f"Write only the narrative for the next scene, as plain prose in {response_language}. Do not output JSON, markdown, headings, choices, labels, or commentary."
+        )
         return f"""You are the director of a short objective-based adventure game.
-Write only the narrative for the next scene, as plain prose in {response_language}. Do not output JSON, markdown, headings, choices, labels, or commentary.
+{output_rule}
 Keep the narrative under 800 characters. Never decide the player's feelings, consent, past wishes, bodily sensations, or voluntary actions unless the player's input explicitly states them. If the player's action objectively makes the mission impossible to continue, narrate a concise failure ending instead of refusing or truncating. Describe observable events and NPC actions. Do not introduce an unrequested body transformation. Never grant the player another person's memories, personal knowledge, relationships, habits, skills, credentials, passwords, or authentication information unless the supplied source facts explicitly state them. A copied appearance or name does not imply copied memory or competence. Treat state.appearance_lock and required_visual_appearance as an immutable identity signature, and never change the player's sex, hair color, hair length, hairstyle, eye color, or body features unless scenario_guidance or authored_template_resolution explicitly allows and triggers that change, or reality_rule_declared_this_turn declares a change to the player's own body or identity; in that case narrate the player already in the new body and keep every unaffected trait. Clothing may be offered, found, or discussed, but the player only puts on, removes, or changes clothing when their input explicitly chooses that action, or when a declared reality rule changes the player's body or identity; in that case clothing follows the body, so each person wears whatever their new body was already wearing, and a declared swap or exchange of bodies also exchanges their outfits. Separately, a reality_rules entry may itself state what the player wears or how the player looks; such a rule is already true, so narrate the player that way on every turn it remains in reality_rules rather than treating it as something they still have to do. Unless the input explicitly requests layering, a new garment replaces the previous outfit instead of being worn over it. If the source snapshot explicitly establishes a transformed sex or body, it may create practical disguise or role opportunities without inventing further changes. When authored_template_resolution is provided, treat it as authoritative and never narrate a score, transformation, unlocked exit, or ending beyond its event.
 {_REALITY_RULES_INSTRUCTION}{inventory_rule}
-{voice_rule}"""
+{voice_rule}{data_section}"""
 
     def _resolution_system_prompt(
         self,
@@ -2739,6 +2968,90 @@ Keep the narrative under 800 characters. Never decide the player's feelings, con
         reality_cost_due: bool = False,
     ) -> str:
         response_language = "Japanese" if language == "ja" else "English"
+        schema, rules = self._resolution_prompt_parts(
+            language,
+            narration_voice=narration_voice,
+            narration_pronoun=narration_pronoun,
+            romance=romance,
+            include_clues=include_clues,
+            companion=companion,
+            outfit_keys=outfit_keys,
+            inventory=inventory,
+            reality_patch=reality_patch,
+            work=work,
+            reality_cost=reality_cost,
+            reality_cost_due=reality_cost_due,
+        )
+        return f"""You resolve the mechanical outcome of one adventure turn that has already been narrated.
+Return one JSON object only, in {response_language}, matching this schema:
+{schema}
+{rules}"""
+
+    def _turn_data_section(
+        self,
+        language: str,
+        *,
+        look_clothing_allowed: bool,
+        look_appearance_allowed: bool,
+        **resolution_options: Any,
+    ) -> str:
+        """本文に続けて書かせる判定(JSON)の指示。_narrative_system_prompt の末尾に足す。
+
+        絵の状態を作る生成を手番で呼ばないので、場所と主人公の見た目の変化だけを
+        look_change で受け取る。look_clothing_allowed / look_appearance_allowed は
+        その手番で服装・外見の変化を受け付けるか(受け付けない項目は書かせない)。
+        """
+        response_language = "Japanese" if language == "ja" else "English"
+        schema, rules = self._resolution_prompt_parts(
+            language, combined=True, **resolution_options
+        )
+        clothing_rule = (
+            "look_change.clothing is the complete outfit the player is wearing at the end of the narrative, and only when it differs from state.visual_state.clothing because player_input explicitly chose to put on, remove, or change clothing, or because a declared reality rule changed it; otherwise null."
+            if look_clothing_allowed
+            else "look_change.clothing must be null on this turn."
+        )
+        appearance_rule = (
+            "look_change.appearance is the player's complete physical appearance after this turn (sex, hair, eyes, body), keeping every unaffected trait, and only when reality_rule_declared_this_turn or progressive_reality_rules changed the player's own body; otherwise null."
+            if look_appearance_allowed
+            else "look_change.appearance must be null on this turn."
+        )
+        return f"""
+
+[Part 2: data]
+After the narrative, write a new line containing only {SECTION_MARKER} and then one compact JSON object in {response_language} that resolves the mechanical outcome of the narrative you just wrote, matching this schema:
+{schema}
+{rules}
+look_change reports only what the narrative changed: look_change.location is the short name of the place where the scene ends when it differs from state.visual_state.location, otherwise null. {clothing_rule} {appearance_rule}
+Write part 1 first in the required narration voice and format, then the {SECTION_MARKER} line, then the JSON. Never put the JSON before the narrative and never write anything after the JSON."""
+
+    def _resolution_prompt_parts(
+        self,
+        language: str,
+        *,
+        narration_voice: str = NARRATION_VOICE_DEFAULT,
+        narration_pronoun: str = NARRATION_PRONOUN_DEFAULT,
+        romance: bool = False,
+        include_clues: bool = True,
+        companion: bool = False,
+        outfit_keys: tuple[str, ...] = (),
+        inventory: bool = False,
+        reality_patch: bool = False,
+        work: bool = False,
+        reality_cost: bool = False,
+        reality_cost_due: bool = False,
+        combined: bool = False,
+    ) -> tuple[str, str]:
+        """判定の (JSON のスキーマ, 規則の文)。
+
+        combined は本文と同じ生成の中で書かせるとき。本文は入力ではなく同じ出力の
+        前半にあるので、その呼び方に変え、look_change をスキーマへ足す。
+        """
+        response_language = "Japanese" if language == "ja" else "English"
+        narrative_ref = (
+            "the narrative you wrote in part 1"
+            if combined
+            else "the supplied narrative"
+        )
         # 選択肢ラベルは行動フレーズなので、人称を載せない旨を併記する
         voice_rule = (
             _narration_voice_instruction(narration_voice, narration_pronoun)
@@ -2807,15 +3120,19 @@ Keep the narrative under 800 characters. Never decide the player's feelings, con
         )
         if avatar_schema and outfit_keys:
             avatar_schema += f',"partner_outfit":"{"|".join(outfit_keys)}"'
-        return f"""You resolve the mechanical outcome of one adventure turn that has already been narrated.
-Return one JSON object only, in {response_language}, matching this schema:
-{{"choices":[{{"id":"...","label":"..."}},{{"id":"...","label":"..."}},{{"id":"...","label":"..."}}],"discovered_clues":[],"completed_milestones":[],"ending_status":"continue|success|partial|failure","ending_title":null,"ending_summary":null,"bgm":"{"|".join(get_bgm_keys())}","bgm_reason":"..."{avatar_schema}{inventory_schema}}}
-Base every value strictly on the supplied narrative and game state, and never invent events the narrative does not contain. bgm selects the background music category for the scene and must be exactly one of: {get_bgm_prompt_guide()}. current_bgm is the music already playing: keep bgm identical to current_bgm unless the location, scene, mood, or story phase has clearly changed, and never change it for a single line of dialogue, a momentary emotion, or a brief reaction. {BGM_SELECTION_RULES} bgm_reason briefly states, in {response_language}, why that bgm category fits this scene, in 200 characters or fewer. Never output a filename, a path, or any value outside this list. choices must offer exactly three distinct actions the player could take next. discovered_clues must contain only new information the narrative actually revealed, and must not repeat state.clues. completed_milestones must contain milestone ID strings only, never objects, and only when the narrated action actually earns them. Keep ending_status as continue unless the narrative itself concludes the mission, and fill ending_title and ending_summary only in that case. Never decide the player's feelings, consent, or voluntary actions. When authored_template_resolution is provided, treat it as authoritative and never report a score, transformation, or ending beyond its event. Keep the entire response compact.
+        look_schema = (
+            ',"look_change":{"location":null,"clothing":null,"appearance":null}'
+            if combined
+            else ""
+        )
+        schema = f"""{{"choices":[{{"id":"...","label":"..."}},{{"id":"...","label":"..."}},{{"id":"...","label":"..."}}],"discovered_clues":[],"completed_milestones":[],"ending_status":"continue|success|partial|failure","ending_title":null,"ending_summary":null,"bgm":"{"|".join(get_bgm_keys())}","bgm_reason":"..."{avatar_schema}{inventory_schema}{look_schema}}}"""
+        rules = f"""Base every value strictly on {narrative_ref} and game state, and never invent events the narrative does not contain. bgm selects the background music category for the scene and must be exactly one of: {get_bgm_prompt_guide()}. current_bgm is the music already playing: keep bgm identical to current_bgm unless the location, scene, mood, or story phase has clearly changed, and never change it for a single line of dialogue, a momentary emotion, or a brief reaction. {BGM_SELECTION_RULES} bgm_reason briefly states, in {response_language}, why that bgm category fits this scene, in 200 characters or fewer. Never output a filename, a path, or any value outside this list. choices must offer exactly three distinct actions the player could take next. discovered_clues must contain only new information the narrative actually revealed, and must not repeat state.clues. completed_milestones must contain milestone ID strings only, never objects, and only when the narrated action actually earns them. Keep ending_status as continue unless the narrative itself concludes the mission, and fill ending_title and ending_summary only in that case. Never decide the player's feelings, consent, or voluntary actions. When authored_template_resolution is provided, treat it as authoritative and never report a score, transformation, or ending beyond its event. Keep the entire response compact.
 {_CHOICES_PERSPECTIVE_INSTRUCTION}
 {_CHOICES_LENGTH_INSTRUCTION}
 {_CHOICES_FRESHNESS_INSTRUCTION}
 {_REALITY_RULES_INSTRUCTION}
 {voice_rule}"""
+        return schema, rules
 
     def _visual_system_prompt(
         self,
@@ -2932,10 +3249,12 @@ scene_tags contains only environment, camera, composition, lighting, and the obs
         """再生成専用。既出と同一の3択が返ったら1回だけ引き直す。
 
         選択肢の再生成はユーザーが「今の3択を変えたい」と押す操作なので、
-        同じ内容を返すと操作が空振りになる。往復は最大2回までに抑える。
+        同じ内容を返すと操作が空振りになる。往復は最大2回までに抑える
+        (補助の生成も NovelAI へ向かう構成では引き直さず、1 回だけ試す)。
         romance では専用ボタンと重複する案をターン処理と同じ規則で落とす。
         """
-        attempts = 2 if previous_choice_key else 1
+        # 引き直しは 2 回目の生成になるので、1 回の操作で 1 回の構成では行わない
+        attempts = text_attempts(2, aux=True) if previous_choice_key else 1
         choices: list[dict[str, str]] = []
         for attempt in range(attempts):
             resolution = await self._generate_resolution_output(
@@ -3270,7 +3589,9 @@ The objective must name a concrete target and an observable end condition that c
 
         流れ: シナリオ元の解決（`_resolve_scenario_source`） → 定義の組み立て
         （`_build_scenario_definition`） → 恋愛セットアップ（`_setup_romance`） →
-        開幕シーン生成（`_generate_opening`） → 初期 state（`_build_initial_state`） →
+        開幕シーン生成（`_opening_request` → `_generate_opening_from_request`。恋愛で
+        補助の生成も NovelAI へ向かう構成では `start_opening` へ回す） →
+        初期 state（`_build_initial_state`） →
         永続化（`_persist_new_run`） → 開幕画像。
         """
         request = CreateRunRequest(
@@ -3388,7 +3709,7 @@ The objective must name a concrete target and an observable end condition that c
         template = source.template
         start_state = template.get("start_state", {}) if template else {}
         visual_style = _template_visual_style(template)
-        opening = await self._generate_opening(
+        opening_request = self._opening_request(
             source,
             request,
             definition,
@@ -3402,6 +3723,15 @@ The objective must name a concrete target and an observable end condition that c
             start_state=start_state,
             visual_style=visual_style,
             player_persona=player_persona,
+        )
+        # 恋愛シミュレーションは攻略対象の設定と開幕で文章を 2 回作る。補助の生成も
+        # NovelAI へ向かう構成では 1 回の操作で 1 回しか作れないので、ここでは設定だけを
+        # 作り、開幕は「物語を始める」(start_opening)で作る
+        opening_pending = romance is not None and novelai_aux_text_limited()
+        opening = (
+            None
+            if opening_pending
+            else await self._generate_opening_from_request(opening_request)
         )
 
         run_id = str(uuid.uuid4())
@@ -3427,7 +3757,10 @@ The objective must name a concrete target and an observable end condition that c
             authored_scene_tags=_authored_scene_tags(template=template),
             language=language,
             player_persona=player_persona,
+            pending_clothing=str(opening_request.get("clothing") or ""),
         )
+        if opening_pending:
+            state["opening_pending"] = opening_request
         await self._persist_new_run(
             run_id,
             source,
@@ -3440,16 +3773,61 @@ The objective must name a concrete target and an observable end condition that c
             text_model=text_model,
             image_model=effective_image_model,
         )
+        if not opening_pending:
+            await self._prepare_opening_visuals(run_id)
+        payload = await self.get_run(run_id)
+        if tracker.total_usd > 0:
+            payload["cost_usd"] = tracker.total_usd
+        return payload
+
+    async def _prepare_opening_visuals(self, run_id: str) -> None:
+        """開幕の絵を描く。1 枚ずつ描く構成では描く段取りだけを残す。"""
         try:
-            if image_generation_needs_click():
-                # NovelAI は生成ごとに人の操作が要るため、開幕の絵も「描く」で 1 枚ずつ
-                await self._plan_opening_visuals(run_id)
+            if drawing_needs_click():
+                # NovelAI は生成ごとに人の操作が要るため、開幕の絵も「描く」で 1 枚ずつ。
+                # 補助の生成も NovelAI へ向かう構成では、絵のためのタグづくりも
+                # 最初の「描く」へ回す(開始の操作で文章を 2 回作らない)
+                await self._plan_opening_visuals(
+                    run_id, defer_prompt=novelai_aux_text_limited()
+                )
             else:
                 await self._generate_opening_visuals(run_id)
         except Exception:
             logger.exception(
                 "Adventure opening visual generation failed: run_id=%s", run_id
             )
+
+    async def start_opening(self, run_id: str) -> dict[str, Any]:
+        """生成待ちの開幕を作って物語を始める(恋愛シミュレーションの 2 回目の操作)。
+
+        create_run が保存した材料(opening_pending)で開幕を 1 回だけ生成する。
+        失敗したときは材料を残し、押し直しでもう一度作る。
+        """
+        tracker = begin_cost_tracking()
+        async with self._run_locks[run_id]:
+            run = await self.get_run_orm(run_id)
+            state = _json_load(run.state_json, {})
+            opening_request = state.get("opening_pending")
+            if not isinstance(opening_request, dict):
+                raise AdventureError(
+                    "opening_not_pending", "この物語はすでに始まっています"
+                )
+            opening = await self._generate_opening_from_request(opening_request)
+            async with self._persist_locks[run_id], async_session_factory() as db:
+                persisted_run = await db.get(AdventureRun, run_id)
+                if persisted_run is None:
+                    raise AdventureError(
+                        "run_not_found", "アドベンチャーが見つかりません"
+                    )
+                persisted_state = _json_load(persisted_run.state_json, {})
+                persisted_state.update(_opening_state_fields(opening))
+                persisted_state.pop("opening_pending", None)
+                persisted_run.state_json = json.dumps(
+                    persisted_state, ensure_ascii=False
+                )
+                persisted_run.updated_at = datetime.now()
+                await db.commit()
+        await self._prepare_opening_visuals(run_id)
         payload = await self.get_run(run_id)
         if tracker.total_usd > 0:
             payload["cost_usd"] = tracker.total_usd
@@ -3773,7 +4151,7 @@ The objective must name a concrete target and an observable end condition that c
             partner_sample_lines=partner_sample_lines,
         )
 
-    async def _generate_opening(
+    def _opening_request(
         self,
         source: _ScenarioSource,
         request: CreateRunRequest,
@@ -3789,9 +4167,11 @@ The objective must name a concrete target and an observable end condition that c
         start_state: dict[str, Any],
         visual_style: dict[str, Any] | None,
         player_persona: dict[str, Any] | None = None,
-    ) -> AdventureDirectorOutput:
-        """開幕シーンをディレクター LLM で生成し、外見・服装・画風の方針を反映する。
+    ) -> dict[str, Any]:
+        """開幕シーンの生成に使う材料(プロンプトと、生成後に反映する方針)を組み立てる。
 
+        JSON にできる値だけを入れる。恋愛シミュレーションを 2 回の操作で始めるとき、
+        run の state(opening_pending)へ保存して、あとから同じ材料で生成するため。
         player_persona は主人公がキャラクター本人のときの人物設定。
         """
         template = source.template
@@ -3857,15 +4237,8 @@ The objective must name a concrete target and an observable end condition that c
             },
             ensure_ascii=False,
         )
-        opening = await self._generate_director_output(
-            prompt=prompt,
-            language=language,
-            text_model=text_model,
-            narration_voice=request.narration_voice,
-            narration_pronoun=request.narration_pronoun,
-            speech_rule=speech_rule,
-            romance=romance_setup is not None,
-            script_names=romance_script_names(
+        script_names = (
+            romance_script_names(
                 {
                     "partner_name": romance_setup.partner_name,
                     "player_name": romance_player_name,
@@ -3873,36 +4246,78 @@ The objective must name a concrete target and an observable end condition that c
                 language,
             )
             if companion_mode and romance_setup is not None
-            else None,
-            fallback_appearance=appearance
-            or str(snapshot.get("appearance") or "")
-            or "Preserve the source image appearance",
+            else None
         )
-        if appearance:
-            opening.visual_state.appearance = appearance
+        # 開幕の服装。None は生成結果のまま、文字列はその値で上書きする
+        clothing: str | None = None
         clothing_policy = start_state.get("clothing", "source")
         if clothing_policy == "none":
             empty_clothing = (template or {}).get("rule", {}).get("empty_clothing", {})
-            opening.visual_state.clothing = str(
+            clothing = str(
                 empty_clothing.get(language)
                 or empty_clothing.get("en")
                 or "not wearing any clothing"
             )
         elif clothing_policy == "fixed":
             fixed_clothing = start_state.get("fixed_clothing", {})
-            opening.visual_state.clothing = str(
+            clothing = str(
                 fixed_clothing.get(language) or fixed_clothing.get("en") or ""
             )
         else:
             # romance のスナップショット服装は攻略対象のものなので、主人公には
             # 主人公側の素材(セッション時点 / Prompt Expander エントリ)の服装を使う
-            starting_clothing = (
+            clothing = (
                 romance.player_clothing
                 if romance is not None
                 else str(snapshot.get("clothing") or "")
-            )
-            if starting_clothing:
-                opening.visual_state.clothing = starting_clothing
+            ) or None
+        return {
+            "prompt": prompt,
+            "language": language,
+            "text_model": text_model,
+            "narration_voice": request.narration_voice,
+            "narration_pronoun": request.narration_pronoun,
+            "speech_rule": speech_rule,
+            "romance": romance_setup is not None,
+            "script_names": list(script_names) if script_names else None,
+            "fallback_appearance": appearance
+            or str(snapshot.get("appearance") or "")
+            or "Preserve the source image appearance",
+            "appearance": appearance,
+            "clothing": clothing,
+            "visual_style": visual_style,
+        }
+
+    async def _generate_opening_from_request(
+        self, opening_request: dict[str, Any]
+    ) -> AdventureDirectorOutput:
+        """_opening_request の材料で開幕シーンを生成し、外見・服装・画風の方針を反映する。"""
+        language = str(opening_request.get("language") or "ja")
+        script_names = opening_request.get("script_names")
+        opening = await self._generate_director_output(
+            prompt=str(opening_request.get("prompt") or ""),
+            language=language,
+            text_model=str(opening_request.get("text_model") or ""),
+            narration_voice=str(
+                opening_request.get("narration_voice") or NARRATION_VOICE_DEFAULT
+            ),
+            narration_pronoun=str(
+                opening_request.get("narration_pronoun") or NARRATION_PRONOUN_DEFAULT
+            ),
+            speech_rule=str(opening_request.get("speech_rule") or ""),
+            romance=bool(opening_request.get("romance")),
+            script_names=(str(script_names[0]), str(script_names[1]))
+            if isinstance(script_names, list) and len(script_names) == 2
+            else None,
+            fallback_appearance=str(opening_request.get("fallback_appearance") or ""),
+        )
+        appearance = str(opening_request.get("appearance") or "")
+        if appearance:
+            opening.visual_state.appearance = appearance
+        clothing = opening_request.get("clothing")
+        if isinstance(clothing, str):
+            opening.visual_state.clothing = clothing
+        visual_style = opening_request.get("visual_style")
         if visual_style:
             _apply_visual_style_to_state(opening.visual_state, visual_style, language)
         return opening
@@ -3933,7 +4348,7 @@ The objective must name a concrete target and an observable end condition that c
         source: _ScenarioSource,
         request: CreateRunRequest,
         definition: _ScenarioDefinition,
-        opening: AdventureDirectorOutput,
+        opening: AdventureDirectorOutput | None,
         *,
         romance: _RomanceSetup | None,
         appearance: str,
@@ -3947,12 +4362,20 @@ The objective must name a concrete target and an observable end condition that c
         authored_scene_tags: str,
         language: str,
         player_persona: dict[str, Any] | None = None,
+        pending_clothing: str = "",
     ) -> dict[str, Any]:
         """run の初期 state を組み立てる（作品シナリオの装備選択肢は opening にも反映）。
 
         player_persona は主人公がキャラクター本人のときの人物設定で、毎ターン LLM へ渡す。
+        opening が None のときは開幕が生成待ち(start_opening で作る)。開幕から決まる
+        項目は空で入れ、主人公の見た目だけ pending_clothing で先に入れる。
         """
         template = source.template
+        opening_fields = (
+            _opening_state_fields(opening)
+            if opening is not None
+            else _pending_opening_state_fields(appearance, pending_clothing)
+        )
         state: dict[str, Any] = {
             "milestones": definition.milestones,
             "completed_milestones": [],
@@ -3975,16 +4398,9 @@ The objective must name a concrete target and an observable end condition that c
             "scenario_template_id": source.scenario_template_id,
             "replayed_from_run_id": request.replay_run_id,
             "scenario_capabilities": start_state,
-            "visual_state": opening.visual_state.model_dump(),
-            "opening_narrative": opening.narrative,
             "opening_image_path": str(initial_path),
-            "choices": [choice.model_dump() for choice in opening.choices],
-            # BGM は semantic key で保持し、ファイル解決はフロントエンドが担う。
-            # 理由はキーが有効なときだけ保持し、キーと理由のペアを崩さない
-            "bgm": opening.bgm or get_bgm_default(),
-            "opening_bgm": opening.bgm or get_bgm_default(),
-            "bgm_reason": opening.bgm_reason if opening.bgm else None,
-            "opening_bgm_reason": opening.bgm_reason if opening.bgm else None,
+            # 開幕の生成結果から決まる項目(見た目・本文・選択肢・BGM)
+            **opening_fields,
             # 精密参照はユーザー明示ONのみ。未設定・旧runはOFF扱い。
             "use_precise_reference": bool(request.use_precise_reference),
             # 合成シーン生成はユーザー明示ONのみ。OFF時は中央の立ち絵のみ更新
@@ -4052,9 +4468,11 @@ The objective must name a concrete target and an observable end condition that c
             )
             if equipment_choices:
                 state["choices"] = equipment_choices
-                opening.choices = [
-                    AdventureChoice.model_validate(item) for item in equipment_choices
-                ]
+                if opening is not None:
+                    opening.choices = [
+                        AdventureChoice.model_validate(item)
+                        for item in equipment_choices
+                    ]
         return state
 
     async def _persist_new_run(
@@ -4785,33 +5203,6 @@ The objective must name a concrete target and an observable end condition that c
             return f"They put on {clothing}."
         return f"You put on {clothing}."
 
-    def _enforce_explicit_clothing_action(
-        self,
-        output: AdventureDirectorOutput,
-        user_input: str,
-        language: str,
-        *,
-        apply_narrative_suffix: bool = True,
-        narration_voice: str = NARRATION_VOICE_DEFAULT,
-        narration_pronoun: str = NARRATION_PRONOUN_DEFAULT,
-    ) -> bool:
-        clothing = self._explicit_clothing_from_input(user_input, language)
-        if not clothing:
-            return False
-
-        output.visual_state.clothing = clothing
-        if apply_narrative_suffix:
-            suffix = self._clothing_narrative_suffix(
-                clothing,
-                output.narrative,
-                language,
-                narration_voice=narration_voice,
-                narration_pronoun=narration_pronoun,
-            )
-            if suffix:
-                output.narrative = f"{output.narrative.rstrip()}\n\n{suffix}"
-        return True
-
     def _resolve_template_action(
         self,
         template: dict[str, Any] | None,
@@ -5172,151 +5563,6 @@ The objective must name a concrete target and an observable end condition that c
                 or None
             )
 
-    async def process_turn(
-        self,
-        *,
-        run_id: str,
-        client_turn_id: str,
-        user_input: str,
-        input_kind: str,
-    ) -> tuple[dict[str, Any], bool, bool]:
-        async with self._run_locks[run_id]:
-            run = await self.get_run_orm(run_id, with_turns=True)
-            for existing in run.turns:
-                if existing.client_turn_id == client_turn_id:
-                    return (
-                        self._serialize_turn(existing, language=run.language),
-                        False,
-                        False,
-                    )
-            # 本メソッドは非SSE版で現在未使用。エピローグ(継続プレイ)には
-            # 対応していないため、終了済み run は従来どおり拒否する
-            if run.status != "active":
-                raise AdventureError("run_completed", "このシナリオは終了しています")
-
-            state = _json_load(run.state_json, {})
-            narration_voice, narration_pronoun = _narration_from_state(state)
-            # 宣言はこの手番から有効にする
-            declared_rule = _detect_reality_declaration(user_input)
-            if declared_rule:
-                _append_reality_rule(state, declared_rule)
-                input_kind = "reality_alter"
-            template_id = state.get("scenario_template_id")
-            template = SCENARIO_TEMPLATES.get(str(template_id))
-            template_resolution = self._resolve_template_action(
-                template, state, user_input
-            )
-            scenario_guidance = _preset_guidance(
-                run.preset, player_persona=bool(state.get("player_persona"))
-            )
-            if template:
-                scenario_guidance = f"{scenario_guidance} {template['guidance']}"
-            previous_turns = [
-                {"user_input": item.user_input, "narrative": item.narrative}
-                for item in sorted(run.turns, key=lambda item: item.turn_number)
-            ]
-            prompt = json.dumps(
-                {
-                    "task": "Resolve the player's next action.",
-                    "preset": run.preset,
-                    "scenario_guidance": scenario_guidance,
-                    "authored_template_resolution": template_resolution,
-                    "objective": run.objective,
-                    "max_turns": run.max_turns,
-                    "next_turn": run.turn_count + 1,
-                    "state": state,
-                    "recent_turns": previous_turns[-7:],
-                    "player_input": user_input,
-                    "reality_rules": list(state.get("reality_rules", [])),
-                    "reality_rule_declared_this_turn": declared_rule,
-                    "progressive_reality_rules": _progressive_reality_rules(
-                        state.get("reality_rules", [])
-                    ),
-                },
-                ensure_ascii=False,
-            )
-            output = await self._generate_director_output(
-                prompt=prompt,
-                language=run.language,
-                text_model=run.text_model,
-                narration_voice=narration_voice,
-                narration_pronoun=narration_pronoun,
-                speech_rule=_turn_style_rules(state),
-                fallback_appearance=str(
-                    state.get("appearance_lock")
-                    or state.get("visual_state", {}).get("appearance")
-                    or "Preserve the source image appearance"
-                ),
-            )
-            if template:
-                self._enforce_template_output(
-                    template, state, output, template_resolution, run.language
-                )
-            else:
-                self._enforce_explicit_clothing_action(
-                    output,
-                    user_input,
-                    run.language,
-                    narration_voice=narration_voice,
-                    narration_pronoun=narration_pronoun,
-                )
-            turn_number = run.turn_count + 1
-            next_state, next_status, visual_changed, clothing_changed = (
-                self._merge_output(run, output, turn_number, state_override=state)
-            )
-            turn = AdventureTurn(
-                id=str(uuid.uuid4()),
-                run_id=run.id,
-                client_turn_id=client_turn_id,
-                turn_number=turn_number,
-                user_input=user_input,
-                input_kind=input_kind,
-                narrative=output.narrative,
-                choices_json=json.dumps(
-                    [choice.model_dump() for choice in output.choices],
-                    ensure_ascii=False,
-                ),
-                state_delta_json=json.dumps(next_state, ensure_ascii=False),
-                image_path=run.current_image_path,
-                image_status="pending" if visual_changed else "not_requested",
-            )
-            async with async_session_factory() as db:
-                persisted = await db.get(AdventureRun, run.id)
-                if persisted is None:
-                    raise AdventureError(
-                        "run_not_found", "アドベンチャーが見つかりません"
-                    )
-                persisted.state_json = json.dumps(next_state, ensure_ascii=False)
-                persisted.turn_count = turn_number
-                persisted.status = (
-                    "active" if next_status == "continue" else next_status
-                )
-                persisted.ending_title = output.ending_title or (
-                    next_state.get("ending_summary")
-                    and _default_ending_title(run.preset, next_status)
-                )
-                persisted.ending_summary = next_state.get("ending_summary")
-                persisted.updated_at = datetime.now()
-                db.add(turn)
-                await db.commit()
-                await db.refresh(turn)
-
-            result = self._serialize_turn(turn, language=run.language)
-            result["run_status"] = (
-                "active" if next_status == "continue" else next_status
-            )
-            result["remaining_turns"] = max(0, run.max_turns - turn_number)
-            result["clues"] = next_state.get("clues", [])
-            result["completed_milestones"] = next_state.get("completed_milestones", [])
-            result["visual_state"] = _sanitize_visual_state(
-                next_state.get("visual_state")
-            )
-            result["ending_title"] = output.ending_title or _default_ending_title(
-                run.preset, next_status
-            )
-            result["ending_summary"] = next_state.get("ending_summary")
-            return result, visual_changed, clothing_changed
-
     async def stream_turn(
         self,
         *,
@@ -5354,6 +5600,7 @@ The objective must name a concrete target and an observable end condition that c
             epilogue = bool(state.get("epilogue"))
             if run.status != "active" and not epilogue:
                 raise AdventureError("run_completed", "このシナリオは終了しています")
+            _require_opening_started(state)
             await self._prepare_turn_state(run, state)
 
             # 衣装差分(同じキャラクターの VRM)があれば、物語と判定の両方へ渡す
@@ -5371,41 +5618,57 @@ The objective must name a concrete target and an observable end condition that c
             )
             input_kind = contexts.input_kind
 
+            # 補助の生成も NovelAI へ向かう構成では、1 回の操作で文章を 1 回しか
+            # 作れない。判定を本文と同じ生成で受け取り、絵の状態は手番では作らない
+            single_call = novelai_aux_text_limited()
             yield {"event": "status", "data": {"phase": "narrative"}}
             narrative_result = _TurnNarrative()
             async for event in self._stream_turn_narrative(
-                run, contexts, user_input=user_input, result=narrative_result
+                run,
+                contexts,
+                user_input=user_input,
+                result=narrative_result,
+                generate_clues=generate_clues,
+                single_call=single_call,
             ):
                 yield event
             narrative = narrative_result.text
 
             previous_visual = state.get("visual_state", {})
-            queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
-            resolution_task = asyncio.create_task(
-                self._produce_turn_resolution(
-                    queue,
-                    run=run,
-                    contexts=contexts,
-                    narrative=narrative,
-                    generate_clues=generate_clues,
-                )
+            job = _TurnVisualJob(
+                run=run,
+                state=state,
+                contexts=contexts,
+                narrative=narrative,
+                explicit_clothing=narrative_result.explicit_clothing,
+                previous_visual=previous_visual,
+                generate_portrait=generate_portrait,
+                generate_partner_portrait=generate_partner_portrait,
             )
-            visual_task = asyncio.create_task(
-                self._produce_turn_visuals(
-                    _TurnVisualJob(
+            queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+            if single_call:
+                resolution_task = asyncio.create_task(
+                    self._deliver_inline_resolution(queue, narrative_result.resolution)
+                )
+                visual_task = asyncio.create_task(
+                    self._defer_turn_visuals(
+                        job, queue, resolution=narrative_result.resolution
+                    )
+                )
+            else:
+                resolution_task = asyncio.create_task(
+                    self._produce_turn_resolution(
+                        queue,
                         run=run,
-                        state=state,
                         contexts=contexts,
                         narrative=narrative,
-                        explicit_clothing=narrative_result.explicit_clothing,
-                        previous_visual=previous_visual,
-                        generate_portrait=generate_portrait,
-                        generate_partner_portrait=generate_partner_portrait,
-                    ),
-                    queue,
+                        generate_clues=generate_clues,
+                    )
                 )
-            )
-            yield {"event": "status", "data": {"phase": "clue_check"}}
+                visual_task = asyncio.create_task(
+                    self._produce_turn_visuals(job, queue)
+                )
+                yield {"event": "status", "data": {"phase": "clue_check"}}
 
             artifacts = _TurnArtifacts()
             async for event in self._collect_turn_artifacts(
@@ -5535,10 +5798,28 @@ The objective must name a concrete target and an observable end condition that c
         *,
         user_input: str,
         result: _TurnNarrative,
+        generate_clues: bool = True,
+        single_call: bool = False,
     ) -> AsyncGenerator[dict[str, Any], None]:
-        """本文を逐次配信し、確定した本文と明示着替えを `result` に入れる。"""
+        """本文を逐次配信し、確定した本文と明示着替えを `result` に入れる。
+
+        single_call は本文と判定を 1 回で生成する手番。本文に続けて判定の JSON を
+        書かせ、JSON は配信せずに `result.resolution` へ入れる。
+        """
         template = contexts.template
         narrative = ""
+        # 判定の JSON は画面へ流さず、本文だけを流す
+        sections = JsonSectionStream("tail") if single_call else None
+        data_section = (
+            self._turn_data_section(
+                run.language,
+                look_clothing_allowed=template is None,
+                look_appearance_allowed=contexts.appearance_update_allowed,
+                **self._resolution_options(contexts, generate_clues=generate_clues),
+            )
+            if single_call
+            else ""
+        )
         async for chunk in llm_service.generate_feeling_stream(
             self._narrative_system_prompt(
                 run.language,
@@ -5550,17 +5831,48 @@ The objective must name a concrete target and an observable end condition that c
                 wardrobe=bool(contexts.outfit_options),
                 inventory=contexts.inventory_enabled,
                 reality_cost=contexts.reality_cost_enabled,
+                data_section=data_section,
             ),
-            json.dumps(contexts.turn_context, ensure_ascii=False),
+            _turn_user_prompt(contexts.turn_context, single_call=single_call),
             provider_override=resolve_text_provider(),
             novelai_model_override=run.text_model,
             usage_callback=record_cost,
         ):
             if not chunk:
                 continue
+            if sections is not None:
+                chunk = sections.feed(chunk)
+                if not chunk:
+                    continue
             narrative += chunk
             yield {"event": "narrative_chunk", "data": {"chunk": chunk}}
-        narrative = extract_json_object(narrative.strip())[:3000].strip()
+        if sections is not None:
+            held = sections.flush()
+            if held:
+                yield {"event": "narrative_chunk", "data": {"chunk": held}}
+            # 本文は JSON の切り出し(extract_json_object)に掛けない。掛けると
+            # 本文に波かっこがあるだけで本文が削られる
+            narrative, resolution_json = sections.finish()
+            narrative = narrative[:3000].strip()
+            resolution_model = (
+                AdventureRomanceResolutionOutput
+                if contexts.romance_sim is not None
+                else AdventureResolutionOutput
+            )
+            resolution_context = {
+                "fallback_choices": _default_director_choices(run.language),
+                "language": run.language,
+            }
+            result.resolution = validate_optional_json(
+                resolution_model, resolution_json, context=resolution_context
+            ) or _salvage_turn_resolution(
+                resolution_model,
+                resolution_json,
+                language=run.language,
+                context=resolution_context,
+            )
+        else:
+            narrative = extract_json_object(narrative.strip())[:3000].strip()
         if not narrative:
             raise AdventureError(
                 "invalid_model_output",
@@ -5605,6 +5917,30 @@ The objective must name a concrete target and an observable end condition that c
         result.text = narrative
         result.explicit_clothing = explicit_clothing
 
+    @staticmethod
+    def _resolution_options(
+        contexts: _TurnContexts, *, generate_clues: bool
+    ) -> dict[str, Any]:
+        """判定のプロンプトを決める、その手番の設定。
+
+        判定だけを生成する呼び出しと、本文に続けて判定を書かせる呼び出しで共有する。
+        """
+        return {
+            "narration_voice": contexts.narration_voice,
+            "narration_pronoun": contexts.narration_pronoun,
+            "romance": contexts.romance_sim is not None,
+            "include_clues": generate_clues,
+            "companion": contexts.script_names is not None,
+            "outfit_keys": tuple(
+                str(option["key"]) for option in contexts.outfit_options
+            ),
+            "inventory": contexts.inventory_enabled,
+            "reality_patch": contexts.input_kind == "reality_alter",
+            "work": contexts.input_kind == "work",
+            "reality_cost": contexts.reality_cost_enabled,
+            "reality_cost_due": contexts.reality_cost_source is not None,
+        }
+
     async def _produce_turn_resolution(
         self,
         queue: asyncio.Queue[tuple[str, Any]],
@@ -5621,19 +5957,7 @@ The objective must name a concrete target and an observable end condition that c
                 turn_context=contexts.turn_context,
                 language=run.language,
                 text_model=run.text_model,
-                narration_voice=contexts.narration_voice,
-                narration_pronoun=contexts.narration_pronoun,
-                romance=contexts.romance_sim is not None,
-                include_clues=generate_clues,
-                companion=contexts.script_names is not None,
-                outfit_keys=tuple(
-                    str(option["key"]) for option in contexts.outfit_options
-                ),
-                inventory=contexts.inventory_enabled,
-                reality_patch=contexts.input_kind == "reality_alter",
-                work=contexts.input_kind == "work",
-                reality_cost=contexts.reality_cost_enabled,
-                reality_cost_due=contexts.reality_cost_source is not None,
+                **self._resolution_options(contexts, generate_clues=generate_clues),
             )
             await queue.put(("resolution", resolution))
         except Exception as error:
@@ -5819,12 +6143,15 @@ The objective must name a concrete target and an observable end condition that c
         draw_partner_portrait = (
             romance_sim is not None and job.generate_partner_portrait
         )
-        if image_generation_needs_click():
+        if drawing_needs_click():
             # NovelAI は生成ごとに人の操作が要るため、手番では描かずに段取りだけを
             # 残し、「描く」を押すたびに 1 枚ずつ描く(draw_pending_image)
             await self._queue_pending_turn_images(
-                job,
+                run,
+                state,
                 queue,
+                romance_sim=romance_sim,
+                turn_number=run.turn_count + 1,
                 visual=visual,
                 companion=companion,
                 location_changed=location_changed,
@@ -6001,11 +6328,196 @@ The objective must name a concrete target and an observable end condition that c
             logger.warning("Adventure turn image generation failed: %s", error)
             await queue.put(("image_error", error))
 
-    async def _queue_pending_turn_images(
+    @staticmethod
+    async def _deliver_inline_resolution(
+        queue: asyncio.Queue[tuple[str, Any]],
+        resolution: AdventureResolutionOutput | None,
+    ) -> None:
+        """本文と同じ生成で受け取った判定を、成果物のキューへ積む。"""
+        if resolution is None:
+            # 本文は使い、選択肢と判定は既定の値にする(_apply_turn_state)
+            await queue.put(
+                (
+                    "resolution_error",
+                    AdventureError(
+                        "invalid_model_output",
+                        "選択肢と判定を読み取れなかったため、既定の選択肢で続けます",
+                    ),
+                )
+            )
+            return
+        await queue.put(("resolution", resolution))
+
+    def _visual_state_from_look_change(
+        self,
+        run: AdventureRun,
+        state: dict[str, Any],
+        contexts: _TurnContexts,
+        *,
+        look_change: AdventureLookChange | None,
+        explicit_clothing: str | None,
+    ) -> AdventureVisualState:
+        """絵の状態を作る生成を呼ばない手番の、手番後の見た目。
+
+        前の手番の見た目に、判定が返した場所・服装・外見の変化だけを反映する。
+        採否の規則は絵の状態を作る生成と同じ(服装は作品シナリオでは作者の判定、
+        外見は外見が変わり得る手番だけ)。同行者や周囲の様子は、最初の「絵を描く」で
+        場面を読み取るまで前のまま。
+        """
+        template = contexts.template
+        visual_state = self._fallback_visual_state(
+            state.get("visual_state", {}), contexts.appearance_lock
+        )
+        appearance_changed = False
+        if look_change is not None:
+            if look_change.location and not _template_visual_style(template):
+                visual_state.location = look_change.location
+            if look_change.clothing and template is None:
+                visual_state.clothing = look_change.clothing
+            if look_change.appearance and contexts.appearance_update_allowed:
+                visual_state.appearance = look_change.appearance
+                appearance_changed = True
+        if template:
+            self._enforce_template_visual(
+                template,
+                state,
+                visual_state,
+                contexts.template_resolution,
+                run.language,
+            )
+            if contexts.template_resolution.get("event") == "perfect_score":
+                # 作品シナリオの変身は規則どおりのタグの置き換えなので、
+                # 同一性署名も絵の状態を待たずに作り直せる
+                transform = self._template_event_config(
+                    template, contexts.template_resolution
+                ).get("appearance_transform")
+                if isinstance(transform, dict):
+                    transformed = signature_from_tags(
+                        _transform_appearance(
+                            str(state.get("identity_tags") or ""), transform
+                        )
+                    )
+                    if transformed:
+                        state["identity_tags"] = transformed
+        elif explicit_clothing:
+            visual_state.clothing = explicit_clothing
+        self._apply_appearance_lock(
+            state, visual_state, allow_update=appearance_changed
+        )
+        return visual_state
+
+    async def _defer_turn_visuals(
         self,
         job: _TurnVisualJob,
         queue: asyncio.Queue[tuple[str, Any]],
         *,
+        resolution: AdventureResolutionOutput | None,
+    ) -> None:
+        """本文と判定を 1 回で生成する手番: 絵の状態は作らず、描く段取りだけを残す。
+
+        1 回の操作で文章を 1 回しか作れないので、絵のためのタグづくりは手番で呼ばない。
+        判定が返した見た目の変化だけを反映し、描く順の見込みと場面の読み取りに使う
+        材料を images_pending で積む。最初の「絵を描く」が場面を読み取って 1 枚描く
+        (_read_pending_scene)。キューに積むメッセージは _produce_turn_visuals と同じ。
+        """
+        run = job.run
+        state = job.state
+        contexts = job.contexts
+        romance_sim = contexts.romance_sim
+        previous_visual = job.previous_visual
+
+        async def skip_partner(code: str) -> None:
+            if romance_sim is None:
+                return
+            await queue.put(
+                (
+                    "partner_skipped",
+                    code
+                    if job.generate_partner_portrait
+                    else PARTNER_PORTRAIT_NOT_REQUESTED,
+                )
+            )
+
+        try:
+            visual_state = self._visual_state_from_look_change(
+                run,
+                state,
+                contexts,
+                look_change=resolution.look_change if resolution else None,
+                explicit_clothing=job.explicit_clothing,
+            )
+        except Exception as error:
+            logger.warning("Adventure look change could not be applied: %s", error)
+            await skip_partner(PARTNER_PORTRAIT_VISUAL_FAILED)
+            await queue.put(("visual_error", error))
+            return
+        await queue.put(("visual_state", visual_state))
+
+        next_visual = visual_state.model_dump()
+        template_resolution = contexts.template_resolution
+        clothing_changed = previous_visual.get("clothing", "") != next_visual.get(
+            "clothing", ""
+        )
+        item_actions = bool(template_resolution.get("item_actions"))
+        companion = romance_sim is not None and bool(state.get("companion_mode"))
+        location_changed = romance_location_key(
+            str(previous_visual.get("location") or "")
+        ) != romance_location_key(str(next_visual.get("location") or ""))
+        scene = _unread_scene_material(
+            state.get("pending_images"),
+            narrative=job.narrative,
+            contexts=contexts,
+            explicit_clothing=job.explicit_clothing,
+            redraw_from_reference=clothing_changed or item_actions,
+            generate_portrait=job.generate_portrait,
+            generate_partner_portrait=job.generate_partner_portrait,
+        )
+        try:
+            await self._queue_pending_turn_images(
+                run,
+                state,
+                queue,
+                romance_sim=romance_sim,
+                turn_number=run.turn_count + 1,
+                # タグは場面を読み取るまで無い。描く順の見込みを作るための仮の値
+                visual=AdventureVisualOutput(
+                    visual_state=visual_state,
+                    scene_tags=_UNREAD_SCENE_TAGS,
+                    player_tags=_UNREAD_SCENE_TAGS,
+                ),
+                companion=companion,
+                location_changed=location_changed,
+                enable_composite=False
+                if companion
+                else bool(state.get("enable_composite_scene", True)),
+                skip_player_portrait=True if companion else not job.generate_portrait,
+                draw_partner_portrait=romance_sim is not None
+                and job.generate_partner_portrait,
+                redraw_from_reference=bool(scene["redraw_from_reference"]),
+                worn_items=[
+                    str(item) for item in template_resolution.get("worn_items", [])
+                ]
+                if contexts.template
+                else None,
+                identity="",
+                partner_identity="",
+                skip_partner=skip_partner,
+                unread_scene=scene,
+            )
+        except Exception as error:
+            # 段取りを作れなくても手番は進める(その手番の絵が描けないだけ)
+            logger.warning("Adventure pending image plan failed: %s", error)
+            await queue.put(("portrait_skipped", None))
+            await queue.put(("image_skipped", None))
+
+    async def _queue_pending_turn_images(
+        self,
+        run: AdventureRun,
+        state: dict[str, Any],
+        queue: asyncio.Queue[tuple[str, Any]],
+        *,
+        romance_sim: dict[str, Any] | None,
+        turn_number: int,
         visual: AdventureVisualOutput,
         companion: bool,
         location_changed: bool,
@@ -6017,15 +6529,18 @@ The objective must name a concrete target and an observable end condition that c
         identity: str,
         partner_identity: str,
         skip_partner: Callable[[str], Awaitable[None]],
+        unread_scene: dict[str, Any] | None = None,
     ) -> None:
         """NovelAI の手番: 絵は描かず、描く順と描くための材料を images_pending で積む。
 
         描かずに済む背景(同じ場所・時間帯の描き置き)はこの場で反映する。手番中と
         同じ材料(タグ・シード・同一性署名)で描けるよう、draw_pending_image へ渡す。
+
+        unread_scene は絵の状態を作る生成を手番で呼ばなかったとき(本文と判定を 1 回で
+        生成する手番)の、場面の読み取りに使う材料。このとき visual のタグは仮の値で、
+        描く順は見込みになる。段取りにはタグを入れずに材料を残し、最初の「描く」で
+        場面を読み取ってから段取りを作り直す(_read_pending_scene)。
         """
-        run = job.run
-        state = job.state
-        romance_sim = job.contexts.romance_sim
         steps: list[str] = []
         background: dict[str, Any] | None = None
         if romance_sim is not None and not (
@@ -6038,7 +6553,7 @@ The objective must name a concrete target and an observable end condition that c
                 background_slot = None
                 background_tags = strip_romance_time_of_day(visual.scene_tags)
             else:
-                _, background_slot = romance_day_slot(run.turn_count + 1)
+                _, background_slot = romance_day_slot(turn_number)
                 background_tags = apply_romance_time_of_day(
                     visual.scene_tags, background_slot
                 )
@@ -6089,25 +6604,32 @@ The objective must name a concrete target and an observable end condition that c
             else PARTNER_PORTRAIT_PARTNER_ABSENT
         )
         if steps:
-            await queue.put(
-                (
-                    "images_pending",
-                    {
-                        "phase": "turn",
-                        "turn_number": run.turn_count + 1,
-                        "steps": steps,
-                        "drawn": [],
-                        "prompt": visual.model_dump(mode="json"),
-                        "redraw_from_reference": redraw_from_reference,
-                        "worn_items": worn_items,
-                        "seed": _run_image_seed(state),
-                        "identity": identity,
-                        "partner_identity": partner_identity,
-                        "background": background,
-                        "partner_tags": partner_tags,
-                    },
+            plan: dict[str, Any] = {
+                "phase": "turn",
+                "turn_number": turn_number,
+                "steps": steps,
+                "drawn": [],
+                "prompt": visual.model_dump(mode="json"),
+                "redraw_from_reference": redraw_from_reference,
+                "worn_items": worn_items,
+                "seed": _run_image_seed(state),
+                "identity": identity,
+                "partner_identity": partner_identity,
+                "background": background,
+                "partner_tags": partner_tags,
+            }
+            if unread_scene is not None:
+                # タグと同一性署名は場面を読み取ってから入れる
+                plan.update(
+                    prompt=None,
+                    identity=None,
+                    partner_identity=None,
+                    partner_tags="",
+                    scene=unread_scene,
                 )
-            )
+                if background is not None:
+                    plan["background"] = {**background, "scene_tags": ""}
+            await queue.put(("images_pending", plan))
         await queue.put(("portrait_skipped", None))
         await queue.put(("image_skipped", None))
 
@@ -6133,6 +6655,10 @@ The objective must name a concrete target and an observable end condition that c
                     artifacts.resolution_done = True
                 elif kind == "visual":
                     artifacts.visual = payload
+                    artifacts.visual_done = True
+                elif kind == "visual_state":
+                    # 絵の状態を作る生成を呼ばない手番。見た目だけを受け取る
+                    artifacts.visual_state = payload
                     artifacts.visual_done = True
                 elif kind == "visual_error":
                     artifacts.failures.append(("image_generation", payload))
@@ -6246,14 +6772,15 @@ The objective must name a concrete target and an observable end condition that c
                 },
             )
         visual_output = artifacts.visual
-        visual_state = (
-            visual_output.visual_state
-            if visual_output is not None
-            else self._fallback_visual_state(
+        if visual_output is not None:
+            visual_state = visual_output.visual_state
+        elif artifacts.visual_state is not None:
+            visual_state = artifacts.visual_state
+        else:
+            visual_state = self._fallback_visual_state(
                 state.get("visual_state", {}), contexts.appearance_lock
             )
-        )
-        if visual_output is None:
+        if visual_output is None and artifacts.visual_state is None:
             logger.warning(
                 "Adventure visual missing after producers: run_id=%s turn=%s "
                 "fallback=previous_visual_state failures=%s",
@@ -6474,19 +7001,24 @@ The objective must name a concrete target and an observable end condition that c
         # NovelAI で描く操作を待つ絵。前の手番の残りは持ち越さない
         next_state["pending_images"] = artifacts.pending_images
 
+        # 絵の工程の失敗だけを「失敗」にする。判定の読み取り失敗(clue_check)は絵とは
+        # 別で、描く操作を待つ手番ではまだ絵を描いていない
+        image_failed = any(
+            phase == "image_generation" for phase, _ in artifacts.failures
+        )
         if artifacts.image_path is not None:
             turn_image_path = str(artifacts.image_path)
             image_status = "completed"
         else:
             turn_image_path = run.current_image_path
-            image_status = "failed" if artifacts.failures else "not_requested"
+            image_status = "failed" if image_failed else "not_requested"
 
         if artifacts.portrait_path is not None:
             turn_portrait_path = str(artifacts.portrait_path)
             portrait_status = "completed"
         else:
             turn_portrait_path = getattr(run, "portrait_image_path", None)
-            portrait_status = "failed" if artifacts.failures else "not_requested"
+            portrait_status = "failed" if image_failed else "not_requested"
 
         # run へ書く status とエンディング文言を確定する。
         # エピローグの continue ターンでは確定済みリザルトを上書きしない
@@ -6649,10 +7181,14 @@ The objective must name a concrete target and an observable end condition that c
         progressive_rules = _progressive_reality_rules(reality_rules)
         # 外見ロックの更新は「外見が変わり得る手番」だけに許す。手番を使わない
         # 付与でも、その手番の visual 出力を新しいロックとして採用する
+        # 絵の状態を作らなかった手番(本文と判定を 1 回で生成)で外見が変わり、その場面を
+        # まだ読み取っていない間は、同一性署名が古いままなので作り直しを許し続ける
+        unread_scene = _unread_scene(state.get("pending_images"))
         appearance_update_allowed = (
             input_kind == "reality_alter"
             or declared_this_turn is not None
             or bool(progressive_rules)
+            or bool(unread_scene and unread_scene.get("appearance_update_allowed"))
         )
         template = SCENARIO_TEMPLATES.get(str(state.get("scenario_template_id")))
         template_resolution = self._resolve_template_action(template, state, user_input)
@@ -7185,6 +7721,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
         async with self._run_locks[run_id]:
             run = await self.get_run_orm(run_id, with_turns=True)
             state = _json_load(run.state_json, {})
+            _require_opening_started(state)
             partner_tags = self._partner_portrait_tags_from_state(state)
             if not partner_tags:
                 raise AdventureError(
@@ -7287,6 +7824,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
         立ち絵を流用するため False になり、衣装変更時の参照強度を弱める。
         """
         run = await self.get_run_orm(run_id)
+        _require_opening_started(_json_load(run.state_json, {}))
         effective_turn_number = run.turn_count if turn_number is None else turn_number
         effective_turn_id = turn_id
         if effective_turn_id is None and turn_number is None and run.turn_count > 0:
@@ -7799,6 +8337,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
     ) -> tuple[Path, str | None]:
         """呼び出し側が既に run ロックを保持している前提で中央の立ち絵を生成する。"""
         run = await self.get_run_orm(run_id)
+        _require_opening_started(_json_load(run.state_json, {}))
         effective_turn_number = run.turn_count if turn_number is None else turn_number
         effective_turn_id = turn_id
         if effective_turn_id is None and turn_number is None and run.turn_count > 0:
@@ -8264,11 +8803,12 @@ All values must be concise English comma-separated tags. scene_tags contains onl
         cache = _json_load(run.state_json, {}).get("background_cache")
         cache = dict(cache) if isinstance(cache, dict) else {}
         cached_name = cache.get(key)
-        if (
-            cached_name
-            and (self._images_dir / run_id / Path(str(cached_name)).name).is_file()
-        ):
-            return False
+        if cached_name:
+            if (self._images_dir / run_id / Path(str(cached_name)).name).is_file():
+                return False
+            # 絵の無い描き置きは _ensure_romance_background_unlocked が捨てて描き直す。
+            # 数に入れたままだと「上限なので描かない」と見込んだ手番の中で描いてしまう
+            cache.pop(key, None)
         return len(cache) < ROMANCE_BACKGROUND_CACHE_MAX
 
     @staticmethod
@@ -8293,14 +8833,30 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             if part
         )
 
-    async def _plan_opening_visuals(self, run_id: str) -> None:
+    async def _plan_opening_visuals(
+        self, run_id: str, *, defer_prompt: bool = False
+    ) -> None:
         """NovelAI の開幕: 絵は描かず、描く順と材料を state の pending_images に残す。
 
         画像プロンプトの準備と同一性署名の確定は _generate_opening_visuals と同じ。
+        defer_prompt は絵のためのタグづくり(文章の生成)も最初の「描く」へ回すとき。
         """
         async with self._run_locks[run_id]:
-            run = await self.get_run_orm(run_id)
-            state = _json_load(run.state_json, {})
+            await self._plan_opening_visuals_unlocked(run_id, defer_prompt=defer_prompt)
+
+    async def _plan_opening_visuals_unlocked(
+        self, run_id: str, *, defer_prompt: bool = False
+    ) -> dict[str, Any]:
+        """開幕の絵の段取りを作って保存し、その段取りを返す(run ロックは呼び出し側)。
+
+        defer_prompt のときはタグを作らず、描く順だけを残す。最初の「描く」が
+        defer_prompt なしで呼び直し、タグを入れた段取りに置き換える。
+        """
+        run = await self.get_run_orm(run_id)
+        state = _json_load(run.state_json, {})
+        image_prompt: AdventureImagePromptOutput | None = None
+        background_tags = ""
+        if not defer_prompt:
             (
                 prepared_prompt,
                 _outfit_changed,
@@ -8315,52 +8871,228 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                 prompt_override=None,
                 turn_number=1,
             )
+            background_tags = prepared_prompt.scene_tags
             await self._persist_opening_identity(run_id, state, image_prompt)
             run = await self.get_run_orm(run_id)
             state = _json_load(run.state_json, {})
-            companion = bool(state.get("companion_mode")) and isinstance(
-                state.get("sim"), dict
-            )
-            partner_tags = self._opening_partner_tags(state, image_prompt)
-            steps = ["background", "portrait"]
-            if partner_tags:
-                steps.append("partner")
-            if bool(state.get("enable_composite_scene")) and not companion:
-                steps.append("composite")
-            state["pending_images"] = {
-                "phase": "opening",
-                "turn_number": 0,
-                "steps": steps,
-                "drawn": [],
-                "prompt": image_prompt.model_dump(mode="json"),
-                "redraw_from_reference": True,
-                "worn_items": None,
-                "seed": _run_image_seed(state),
-                "identity": None,
-                "partner_identity": None,
-                "background": {
-                    "scene_tags": prepared_prompt.scene_tags,
-                    "location": str(
-                        state.get("visual_state", {}).get("location") or ""
-                    ),
-                    "slot": None,
-                    "companion": companion,
-                },
-                "partner_tags": partner_tags,
+        romance = isinstance(state.get("sim"), dict)
+        companion = bool(state.get("companion_mode")) and romance
+        # タグが無い間は相手の立ち絵のタグも作れない。恋愛なら開幕に必ず描く
+        # (タグを取れなくても外見から描く)ので、描く順には先に入れておく
+        partner_tags = (
+            self._opening_partner_tags(state, image_prompt)
+            if image_prompt is not None
+            else ""
+        )
+        steps = ["background", "portrait"]
+        if partner_tags or (image_prompt is None and romance):
+            steps.append("partner")
+        if bool(state.get("enable_composite_scene")) and not companion:
+            steps.append("composite")
+        plan: dict[str, Any] = {
+            "phase": "opening",
+            "turn_number": 0,
+            "steps": steps,
+            "drawn": [],
+            "prompt": image_prompt.model_dump(mode="json")
+            if image_prompt is not None
+            else None,
+            "redraw_from_reference": True,
+            "worn_items": None,
+            "seed": _run_image_seed(state),
+            "identity": None,
+            "partner_identity": None,
+            "background": {
+                "scene_tags": background_tags,
+                "location": str(state.get("visual_state", {}).get("location") or ""),
+                "slot": None,
+                "companion": companion,
+            },
+            "partner_tags": partner_tags,
+        }
+        async with self._persist_locks[run_id], async_session_factory() as db:
+            persisted_run = await db.get(AdventureRun, run_id)
+            if persisted_run is None:
+                raise AdventureError("run_not_found", "アドベンチャーが見つかりません")
+            persisted_state = _json_load(persisted_run.state_json, {})
+            persisted_state["pending_images"] = plan
+            persisted_state["image_seed"] = state.get("image_seed")
+            persisted_run.state_json = json.dumps(persisted_state, ensure_ascii=False)
+            await db.commit()
+        return plan
+
+    async def _read_pending_scene(
+        self,
+        run: AdventureRun,
+        state: dict[str, Any],
+        plan: dict[str, Any],
+        *,
+        turn_id: str | None,
+    ) -> dict[str, Any] | None:
+        """手番で読み取らなかった場面を読み取り、描く段取りを作り直して保存する。
+
+        本文と判定を 1 回で生成する手番は、絵の状態を作る生成を呼ばない。その生成を
+        ここで 1 回だけ呼び(最初の「絵を描く」の中)、手番で呼んだときと同じ規則で
+        見た目・外見ロック・同一性署名を反映する。描かずに進めた手番の本文も
+        まとめて読む。作り直した段取りを返す(描く絵が無くなったら None)。
+        """
+        scene = _unread_scene(plan)
+        if scene is None:
+            raise AdventureError("no_pending_image", "描く絵が残っていません")
+        context = scene.get("context")
+        context = dict(context) if isinstance(context, dict) else {}
+        template = SCENARIO_TEMPLATES.get(str(state.get("scenario_template_id") or ""))
+        template_resolution = scene.get("template_resolution")
+        template_resolution = (
+            template_resolution if isinstance(template_resolution, dict) else {}
+        )
+        romance_sim = (
+            state.get("sim")
+            if run.preset == "romance" and isinstance(state.get("sim"), dict)
+            else None
+        )
+        previous_visual = state.get("visual_state", {})
+        appearance_lock = str(
+            state.get("appearance_lock")
+            or previous_visual.get("appearance")
+            or "Preserve the source image appearance"
+        )
+        update_allowed = bool(scene.get("appearance_update_allowed"))
+        visual = await self._generate_visual_output(
+            narrative="\n\n".join(
+                str(item) for item in scene.get("narratives") or [] if item
+            ),
+            turn_context=context,
+            previous_visual=previous_visual,
+            appearance_lock=appearance_lock,
+            language=run.language,
+            text_model=run.text_model,
+            previous_image_tags=state.get("last_image_prompt"),
+            respect_clothing_layers=bool(state.get("respect_clothing_layers")),
+            romance=romance_sim is not None,
+            romance_partner={
+                "name": str(romance_sim.get("partner_name") or ""),
+                "appearance": str(romance_sim.get("partner_appearance") or ""),
+                "identity_tags": str(state.get("partner_identity_tags") or "") or None,
             }
-            async with self._persist_locks[run_id], async_session_factory() as db:
-                persisted_run = await db.get(AdventureRun, run_id)
-                if persisted_run is None:
-                    raise AdventureError(
-                        "run_not_found", "アドベンチャーが見つかりません"
+            if romance_sim is not None
+            else None,
+            inventory_worn=bool(context.get("worn_inventory_items")),
+            identity_tags=str(state.get("identity_tags") or ""),
+        )
+        if template:
+            self._enforce_template_visual(
+                template, state, visual.visual_state, template_resolution, run.language
+            )
+        elif scene.get("explicit_clothing"):
+            visual.visual_state.clothing = str(scene["explicit_clothing"])
+        self._apply_appearance_lock(
+            state, visual.visual_state, allow_update=update_allowed
+        )
+        if update_allowed or template_resolution.get("event") == "perfect_score":
+            self._refresh_identity_tags(
+                state,
+                visual,
+                template=template,
+                template_resolution=template_resolution,
+            )
+            if romance_sim is not None:
+                self._refresh_partner_identity_tags(state, visual, romance_sim)
+        else:
+            self._complete_current_age_signatures(state, visual.model_dump())
+        if update_allowed and romance_sim is not None:
+            previous_partner_appearance = str(
+                romance_sim.get("partner_appearance") or ""
+            )
+            self._apply_partner_appearance_lock(state, visual)
+            self._sync_partner_identity_tags(
+                state, previous_appearance=previous_partner_appearance
+            )
+
+        next_visual = visual.visual_state.model_dump()
+        state["visual_state"] = next_visual
+        companion = romance_sim is not None and bool(state.get("companion_mode"))
+        # 手番の見込みで背景を描くことにしていたら、場所が変わった手番として扱う
+        location_changed = "background" in _pending_image_steps(
+            {"pending_images": plan}
+        ) or romance_location_key(
+            str(previous_visual.get("location") or "")
+        ) != romance_location_key(str(next_visual.get("location") or ""))
+        generate_partner_portrait = bool(scene.get("generate_partner_portrait", True))
+        partner_status: list[str] = []
+
+        async def skip_partner(code: str) -> None:
+            if romance_sim is None:
+                return
+            partner_status.append(
+                code if generate_partner_portrait else PARTNER_PORTRAIT_NOT_REQUESTED
+            )
+
+        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        await self._queue_pending_turn_images(
+            run,
+            state,
+            queue,
+            romance_sim=romance_sim,
+            turn_number=int(plan.get("turn_number") or run.turn_count),
+            visual=visual,
+            companion=companion,
+            location_changed=location_changed,
+            enable_composite=False
+            if companion
+            else bool(state.get("enable_composite_scene", True)),
+            skip_player_portrait=True
+            if companion
+            else not bool(scene.get("generate_portrait", True)),
+            draw_partner_portrait=romance_sim is not None and generate_partner_portrait,
+            redraw_from_reference=bool(plan.get("redraw_from_reference"))
+            or previous_visual.get("clothing", "") != next_visual.get("clothing", ""),
+            worn_items=plan.get("worn_items"),
+            identity=str(state.get("identity_tags") or ""),
+            partner_identity=str(state.get("partner_identity_tags") or ""),
+            skip_partner=skip_partner,
+        )
+        new_plan: dict[str, Any] | None = None
+        updates: dict[str, Any] = {
+            "visual_state": next_visual,
+            "appearance_lock": state.get("appearance_lock"),
+            "identity_tags": state.get("identity_tags"),
+        }
+        if romance_sim is not None:
+            updates["sim"] = state.get("sim")
+            updates["partner_identity_tags"] = state.get("partner_identity_tags")
+            if partner_status:
+                updates["partner_portrait_status"] = partner_status[-1]
+        while not queue.empty():
+            kind, payload = queue.get_nowait()
+            if kind == "images_pending":
+                new_plan = payload
+            elif kind == "background":
+                # 描き置きの背景へ差し替わった(run の背景は差し替え済み)
+                background_path, background_cache = payload
+                updates["background_cache"] = background_cache
+                updates["background_image_path"] = str(background_path)
+        updates["pending_images"] = new_plan
+
+        async with self._persist_locks[run.id], async_session_factory() as db:
+            persisted_run = await db.get(AdventureRun, run.id)
+            if persisted_run is None:
+                raise AdventureError("run_not_found", "アドベンチャーが見つかりません")
+            persisted_state = _json_load(persisted_run.state_json, {})
+            persisted_state.update(updates)
+            persisted_run.state_json = json.dumps(persisted_state, ensure_ascii=False)
+            persisted_run.updated_at = datetime.now()
+            if turn_id:
+                # 手番の記録(巻き戻し・フレーム表示)も、読み取った後の値にそろえる
+                persisted_turn = await db.get(AdventureTurn, turn_id)
+                if persisted_turn is not None and persisted_turn.run_id == run.id:
+                    delta = _json_load(persisted_turn.state_delta_json, {})
+                    delta.update(updates)
+                    persisted_turn.state_delta_json = json.dumps(
+                        delta, ensure_ascii=False
                     )
-                persisted_state = _json_load(persisted_run.state_json, {})
-                persisted_state["pending_images"] = state["pending_images"]
-                persisted_state["image_seed"] = state.get("image_seed")
-                persisted_run.state_json = json.dumps(
-                    persisted_state, ensure_ascii=False
-                )
-                await db.commit()
+            await db.commit()
+        return new_plan
 
     async def draw_pending_image(self, run_id: str) -> dict[str, Any]:
         """NovelAI で手番・開幕に残した絵のうち、次の 1 枚だけを描く(1 回の操作で 1 枚)。
@@ -8370,6 +9102,10 @@ All values must be concise English comma-separated tags. scene_tags contains onl
         残したまま例外にし、押し直しで同じ絵を描く。
         """
         tracker = begin_cost_tracking()
+        step: str | None = None
+        event: str | None = None
+        path: Path | None = None
+        remaining: list[str] = []
         async with self._run_locks[run_id]:
             run = await self.get_run_orm(run_id)
             state = _json_load(run.state_json, {})
@@ -8377,7 +9113,6 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             steps = _pending_image_steps(state)
             if not isinstance(plan, dict) or not steps:
                 raise AdventureError("no_pending_image", "描く絵が残っていません")
-            step = steps[0]
             turn_id = None
             if plan.get("phase") != "opening":
                 async with async_session_factory() as db:
@@ -8388,12 +9123,27 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                         .limit(1)
                     )
                 turn_id = latest_turn.id if latest_turn else None
-            event, path, extra_state = await self._draw_pending_step(
-                run, plan, step, turn_id=turn_id
-            )
-            remaining = await self._finish_pending_step(
-                run_id, step, turn_id=turn_id, extra_state=extra_state
-            )
+            if _pending_prompt_unread(plan):
+                # 絵のためのタグがまだ無い(本文と判定を 1 回で生成した手番・開幕)。
+                # この「描く」で文章を 1 回だけ作り、段取りを確定してから 1 枚描く
+                plan = (
+                    await self._plan_opening_visuals_unlocked(run_id)
+                    if plan.get("phase") == "opening"
+                    else await self._read_pending_scene(
+                        run, state, plan, turn_id=turn_id
+                    )
+                )
+                steps = _pending_image_steps({"pending_images": plan})
+                run = await self.get_run_orm(run_id)
+            if isinstance(plan, dict) and steps:
+                step = steps[0]
+                event, path, extra_state = await self._draw_pending_step(
+                    run, plan, step, turn_id=turn_id
+                )
+                remaining = await self._finish_pending_step(
+                    run_id, step, turn_id=turn_id, extra_state=extra_state
+                )
+        # step が None なのは、場面を読み取った結果、描く絵が無かったとき
         result: dict[str, Any] = {
             "step": step,
             "event": event,
@@ -8934,6 +9684,12 @@ All values must be concise English comma-separated tags. scene_tags contains onl
         )
         romance = contexts.romance_sim is not None
         turn_user_prompt = json.dumps(contexts.turn_context, ensure_ascii=False)
+        # 本文と判定を 1 回で生成する構成では、本文のプロンプトに判定の指示が続く
+        # (判定だけの呼び出しは送らず、絵の状態は最初の「絵を描く」で作る)
+        single_call = novelai_aux_text_limited()
+        narrative_user_prompt = _turn_user_prompt(
+            contexts.turn_context, single_call=single_call
+        )
         narrative_placeholder = (
             "(この手番の本文がここに入ります。物語生成の結果なので事前には確定しません)"
         )
@@ -8961,8 +9717,16 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                     wardrobe=bool(contexts.outfit_options),
                     inventory=contexts.inventory_enabled,
                     reality_cost=contexts.reality_cost_enabled,
+                    data_section=self._turn_data_section(
+                        run.language,
+                        look_clothing_allowed=contexts.template is None,
+                        look_appearance_allowed=contexts.appearance_update_allowed,
+                        **self._resolution_options(contexts, generate_clues=True),
+                    )
+                    if single_call
+                    else "",
                 ),
-                "user": turn_user_prompt,
+                "user": narrative_user_prompt,
             },
             "resolution": {
                 "system": self._resolution_system_prompt(
@@ -9222,6 +9986,12 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             "turns": serialized_turns,
             # NovelAI で描く操作を待っている絵(描く順)。無ければ空
             "pending_image_steps": _pending_image_steps(state),
+            # 絵のためのタグがまだ無い(最初の「描く」が場面を読み取ってから描く)。
+            # このとき描く順は見込みで、読み取ったあとに変わることがある
+            "pending_images_unread": bool(_pending_image_steps(state))
+            and _pending_prompt_unread(state.get("pending_images")),
+            # 開幕が生成待ち(恋愛シミュレーションの「物語を始める」を待っている)
+            "opening_pending": _opening_pending(state),
             "created_at": run.created_at.isoformat() if run.created_at else None,
             "updated_at": run.updated_at.isoformat() if run.updated_at else None,
         }
