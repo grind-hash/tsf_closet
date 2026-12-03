@@ -929,6 +929,36 @@
   margin-left: auto;
 }
 
+/* まだ見ていない場面(対面・変身や改変への反応)。ステージと「1日進める」の間に並べる */
+.hakoniwa-pending {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--hk-border);
+  border-radius: 12px;
+  background: var(--hk-surface);
+}
+
+.hakoniwa-pending__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.hakoniwa-pending__text {
+  flex: 1 1 220px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.hakoniwa-pending .hakoniwa-note {
+  margin: 0;
+}
+
 .hakoniwa-world__panel {
   display: flex;
   flex-direction: column;
@@ -2707,6 +2737,11 @@
   align-items: center;
   gap: 8px;
   color: var(--hk-muted);
+}
+
+/* 変身のあとの「反応を見る」。返事の本文の下に置く */
+.hakoniwa-chat__reaction {
+  margin-top: 10px;
 }
 
 /* 入力欄とボタン(会話を終える・送る)を1段に並べる。狭い画面では入力欄を上の段に置く */

@@ -31,6 +31,12 @@ describe("currentActivity", () => {
     expect(currentActivity({ ...idle, busy: "scene" })).toEqual({
       kind: "scene",
     });
+    expect(currentActivity({ ...idle, busy: "confrontation" })).toEqual({
+      kind: "confrontation",
+    });
+    expect(currentActivity({ ...idle, busy: "reaction" })).toEqual({
+      kind: "reaction",
+    });
   });
 
   it("follows the phases of an event", () => {

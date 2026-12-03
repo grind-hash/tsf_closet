@@ -438,6 +438,9 @@ class HakoniwaEvent(BaseModel):
     intimate_pairs: list[list[str]] | None = Field(
         None, description="エッチの記録に数えた組"
     )
+    looks_planned: bool = Field(
+        False, description="出来事の結果として姿が変わった住民を、もう決めたか"
+    )
 
 
 class HakoniwaAdaptation(BaseModel):
@@ -469,6 +472,22 @@ class HakoniwaDissonance(BaseModel):
     )
     next_stage: str | None = None
     remaining: int | None = Field(None, description="次の段階までの残り")
+    confrontation_pending: bool = Field(
+        False,
+        description=(
+            "到達点に達していて、対面の出来事をまだ起こしていない"
+            "(POST /confrontation で起こす)"
+        ),
+    )
+
+
+class HakoniwaPendingReaction(BaseModel):
+    """変身・改変のあと、まだ生成していない周りの反応。"""
+
+    id: str
+    resident_id: str
+    kind: Literal["transform", "reality"]
+    change_text: str = Field(..., description="変身の指定・改変の文")
 
 
 class HakoniwaStoryArc(BaseModel):
@@ -724,6 +743,13 @@ class HakoniwaWorldResponse(BaseModel):
         None, description="直近の1日のまとめ(種類と参照。文は表示側で組み立てる)"
     )
     dissonance: HakoniwaDissonance
+    pending_reactions: list[HakoniwaPendingReaction] = Field(
+        default_factory=list,
+        description=(
+            "変身・改変のあと、まだ見ていない周りの反応"
+            "(POST /reactions/{reaction_id} で 1 件ずつ作る)"
+        ),
+    )
     story_arcs: list[HakoniwaStoryArc] = Field(
         default_factory=list, description="進行中と、最近閉じた物語の弧"
     )
@@ -904,6 +930,13 @@ class HakoniwaChatRequest(HakoniwaLanguageRequest):
     confirmed_instruction: str | None = Field(
         None, description="確認のあと送り直すときの変身の指示(分類せずに変身する)"
     )
+    message_recorded: bool = Field(
+        False,
+        description=(
+            "送り直すとき、この発言と返事がもう会話に残っているか"
+            "(真なら発言を二重に残さない)"
+        ),
+    )
 
 
 class HakoniwaChatInvite(BaseModel):
@@ -968,6 +1001,18 @@ class HakoniwaChatResponse(BaseModel):
     alteration: HakoniwaChatAlteration
     new_events: list[HakoniwaEvent] = Field(
         default_factory=list, description="会話からの変身で年代記に積んだ出来事"
+    )
+    cost_usd: float | None = None
+
+
+class HakoniwaReactionResponse(BaseModel):
+    """「反応を見る」の結果。会話の中での変身なら、反応を足した会話の履歴も返す。"""
+
+    world: HakoniwaWorldResponse
+    new_events: list[HakoniwaEvent]
+    resident_id: str
+    history: list[HakoniwaChatEntry] | None = Field(
+        None, description="会話の中での変身のときの、反応を足した会話の履歴"
     )
     cost_usd: float | None = None
 

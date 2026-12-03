@@ -222,7 +222,7 @@ export const settings = {
     "When Play Memory is enabled, automatic memory is generated after each chat, so completion may take 5 seconds or more longer than before.",
   auxTextProvider: "Auxiliary text generation",
   auxTextProviderDesc:
-    'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text and "Use the previous behavior with NovelAI" is off, Preference Memory generation stays off until you choose a provider here, to follow NovelAI’s API usage policy. Normal play, Character Chat, TSF Scenario and Salon Management stay available and switch to a flow with one text generation per action (feelings and conversation summaries are written with a button, in TSF Scenario the first press of Draw reads the scene, and in Salon Management "Show the customer" gives the reaction to a styling turn).',
+    'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text and "Use the previous behavior with NovelAI" is off, Preference Memory generation stays off until you choose a provider here, to follow NovelAI’s API usage policy. Normal play, Character Chat, TSF Scenario, Salon Management and Dollhouse stay available and switch to a flow with one text generation per action (feelings and conversation summaries are written with a button, in TSF Scenario the first press of Draw reads the scene, in Salon Management "Show the customer" gives the reaction to a styling turn, and in Dollhouse "Watch the reactions" writes the reactions to a transformation).',
   auxTextProviderDefault: "Keep NovelAI",
   auxTextProviderDefaultDesc:
     "As before, auxiliary generation also runs on NovelAI.",
@@ -240,7 +240,7 @@ export const settings = {
     "With the current setup no text is generated with NovelAI, so this setting has no effect.",
   novelaiAutoGeneration: "Use the previous behavior with NovelAI",
   novelaiAutoGenerationDesc:
-    "With NovelAI, each press of Draw draws exactly one image, and modes that run NovelAI text generation several times per action are turned off, following NovelAI's API usage policy. When on, automatic and batch generation work as in earlier versions and those modes are available again.",
+    "With NovelAI, each press of Draw draws exactly one image and NovelAI text generation runs only once per action, following NovelAI's API usage policy (Preference Memory generation is turned off). When on, automatic and batch generation work as in earlier versions and Preference Memory generation is available again.",
   novelaiAutoGenerationWarning:
     "NovelAI's API usage policy asks that every generation be started by a person. The behavior turned on here includes generation that does not follow this policy, so your NovelAI account may be suspended or otherwise restricted.",
   novelaiAutoGenerationConfirmTitle: "Switch back to the previous behavior?",

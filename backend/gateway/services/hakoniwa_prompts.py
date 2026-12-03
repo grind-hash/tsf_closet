@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from ..consts.adventure_bgm import (
@@ -72,6 +73,7 @@ from .hakoniwa_logic import (
     swap_partner_id,
     transform_layer,
 )
+from .llm_json import SECTION_MARKER
 from .session_request_prompts import ADULT_CONTENT_RULE
 
 DIALOGUE_CRAFT_GUIDANCE = (
@@ -1003,10 +1005,12 @@ def _event_schema(
     *,
     location_first: bool = False,
     nsfw: bool = False,
+    guide: bool = True,
 ) -> str:
     """出来事の JSON の形。location_first は場所を先に決めさせる(指示した出来事)。
 
     NSFW で2人以上なら、性的な行為をした組(エッチの記録に数える)も書かせる。
+    guide が偽なら BGM の選び方を付けない(何件もまとめて書かせるとき、1度だけ別に書く)。
     """
     names = [resident_name(resident, language) for resident in group]
     lo, hi = HAKONIWA_EVENT_LINES_RANGE[min(len(group), 3)]
@@ -1030,7 +1034,7 @@ def _event_schema(
         f'"participants": [{participants}], '
         + ("" if location_first else location)
         + f'"mood_delta": {{{moods}}}{affinity}, {_bgm_field()}}}\n'
-        f"Write {lo}-{hi} lines.\n{bgm_guide()}"
+        f"Write {lo}-{hi} lines." + (f"\n{bgm_guide()}" if guide else "")
     )
 
 
@@ -1264,15 +1268,8 @@ def event_user_prompt(
     names = [resident_name(resident, language) for resident in group]
     if len(group) == 1 and directed_instruction:
         lead = f"Main character: {names[0]} (the only main character)."
-    elif len(group) == 1:
-        lead = (
-            f"Main character: {names[0]} (the only main character). Depict time alone, "
-            "small discoveries or reflection, centered on the character's monologue."
-        )
-    elif len(group) >= 3:
-        lead = f"Main characters: {', '.join(names)}. All three take part."
     else:
-        lead = f"Main characters: {names[0]} and {names[1]}."
+        lead = _daily_lead(names)
     others = ""
     if others_today:
         groups_text = "; ".join(" & ".join(item) for item in others_today if item)
@@ -1324,14 +1321,8 @@ def event_user_prompt(
         # 乗っ取るため、いまの体への気持ちを色付けとして渡すだけにする
         circumstances = directed_body_color_text(state, group, language)
     else:
-        circumstances = (
-            f"{swap_focus_text(state, group, language)}"
-            f"{appearance_focus_text(state, group, language)}"
-            f"{story_text.adaptation_focus_text(state, group, language)}"
-            f"{story_text.world_adaptation_focus_text(state, group, language)}"
-            f"{risque_focus_text(state, group, language)}"
-            f"{story_text.investigation_focus_text(state, group, language)}"
-            f"{story_text.arc_focus_text(state, arc_focus_id, arc_climax, language)}"
+        circumstances = _daily_circumstances(
+            state, group, language, arc_focus_id, arc_climax
         )
     return (
         f"Today is day {state['day']} at Stardust House.\n"
@@ -1353,6 +1344,155 @@ def event_user_prompt(
         f"{INTERVENTION_DIRECTIVES.get(str(intervention or ''), '')}"
         f"{theme_section(state) if include_theme else ''}{memo_section(state)}"
     )
+
+
+def _daily_lead(names: list[str]) -> str:
+    """日常の出来事の主役の文(人数で書き分ける)。"""
+    if len(names) == 1:
+        return (
+            f"Main character: {names[0]} (the only main character). Depict time alone, "
+            "small discoveries or reflection, centered on the character's monologue."
+        )
+    if len(names) >= 3:
+        return f"Main characters: {', '.join(names)}. All three take part."
+    return f"Main characters: {names[0]} and {names[1]}."
+
+
+def _daily_circumstances(
+    state: dict[str, Any],
+    group: tuple[dict[str, Any], ...],
+    language: str,
+    arc_focus_id: str | None,
+    arc_climax: bool,
+) -> str:
+    """日常の出来事の焦点(入れ替わり・姿・慣れ・きわどい姿・調査・物語の弧)。"""
+    return (
+        f"{swap_focus_text(state, group, language)}"
+        f"{appearance_focus_text(state, group, language)}"
+        f"{story_text.adaptation_focus_text(state, group, language)}"
+        f"{story_text.world_adaptation_focus_text(state, group, language)}"
+        f"{risque_focus_text(state, group, language)}"
+        f"{story_text.investigation_focus_text(state, group, language)}"
+        f"{story_text.arc_focus_text(state, arc_focus_id, arc_climax, language)}"
+    )
+
+
+@dataclass(frozen=True)
+class DayEventPlan:
+    """1日ぶんの出来事をまとめて生成するときの、出来事1件の割り当て。"""
+
+    group: tuple[dict[str, Any], ...]
+    area_id: str | None
+    rule_focus_rule_id: str | None = None
+    arc_focus_id: str | None = None
+    arc_climax: bool = False
+    # 自由文の実験テーマを載せるか(1日1件に絞る)
+    include_theme: bool = False
+    # 現実世界の検索資料の文(SearchContext.prompt(daily=True))。無ければ空
+    reference: str = ""
+
+
+def _day_event_shape(count: int) -> str:
+    """まとめて生成する出来事の、人数ごとの決まり。"""
+    if count == 1:
+        return (
+            "One-person event: the lines are this character's own monologue or "
+            "mutterings, and every speaker is this character. Other residents do not "
+            "appear (mentioning their names in narration is fine). Read the "
+            "back-and-forth part of the dialogue structure as a flow of monologue "
+            "and reflection."
+        )
+    if count >= 3:
+        return (
+            "Three-person event: every speaker is one of the three. Give each of the "
+            "three a line or a memorable role; do not let it become one person's "
+            "conversation. affinity_delta is the change in the three's relationship "
+            "as a whole."
+        )
+    return "Two-person event: every speaker is one of the two."
+
+
+def day_events_prompts(
+    state: dict[str, Any],
+    plans: list[DayEventPlan],
+    language: str,
+    *,
+    nsfw: bool,
+    intervention: str | None = None,
+) -> tuple[str, str]:
+    """その日の出来事を 1 回の生成でまとめて書かせるプロンプト。
+
+    世界の説明は 1 度だけ渡し、出来事ごとの主役・場所・焦点を番号つきで渡す。
+    出力は {"events": [...]} で、要素は割り当てと同じ順に並べさせる。
+    """
+    count = len(plans)
+    output = (
+        '{"events": [event 1, event 2, ...]} with exactly '
+        f"{count} event{'s' if count != 1 else ''}, in the order of the assignments"
+    )
+    system_prompt = (
+        f"{world_brief(state)}\n"
+        "You are the narrator of this miniature world.\n"
+        f"Create today's events at the boarding house: exactly {count} separate "
+        "events, one for each numbered assignment in the user message. Each event "
+        "has its own main characters, and every speaker in an event must be one of "
+        "that event's main characters. Give the events different topics and "
+        "situations from each other.\n"
+        f"{DIALOGUE_CRAFT_GUIDANCE}\n"
+        "Narration must not contain dialogue in quotation marks. Speakers and "
+        "participants must be written exactly as the names given.\n"
+        f"{gender_address_rules(language)}\n"
+        f"{NO_MALE_ROMANCE_RULE}\n"
+        f"{content_rule(nsfw)}\n"
+        "Output only one JSON object, with no preface or code fence: "
+        f"{output}. Each event uses the format given in its assignment.\n"
+        f"{bgm_guide()}\n"
+        f"Write every title, narration and line in {response_language(language)}."
+    )
+    blocks = []
+    for number, plan in enumerate(plans, start=1):
+        group = plan.group
+        names = [resident_name(resident, language) for resident in group]
+        place_id = (
+            plan.area_id if plan.area_id in HAKONIWA_AREA_MAP else DEFAULT_AREA_ID
+        )
+        focus = (
+            custom_rule_focus_text(state, plan.rule_focus_rule_id, nsfw)
+            if plan.rule_focus_rule_id
+            else ""
+        )
+        blocks.append(
+            f"Assignment {number}\n"
+            f"{_daily_lead(names)}\n"
+            f"{_day_event_shape(len(group))}\n"
+            f"{place_text(state, place_id)}"
+            f"{location_choice_text(place_id, fixed=False)}"
+            f"{story_text.memories_context_text(state, group, language)}"
+            f"{player_talk_text(state, group, language)}"
+            f"{_daily_circumstances(state, group, language, plan.arc_focus_id, plan.arc_climax)}"
+            f"{focus}"
+            f"{theme_section(state) if plan.include_theme else ''}"
+            f"{plan.reference}\n"
+            f"Format of event {number}: "
+            f"{_event_schema(group, language, nsfw=nsfw, guide=False)}"
+        )
+    user_prompt = (
+        f"Today is day {state['day']} at Stardust House."
+        f"{story_text.dissonance_context_text(state)}"
+        f"{story_text.acknowledged_player_rule(state, language)}\n\n"
+        f"World rules:\n{active_rules_text(state, language)}\n\n"
+        f"Residents:\n{residents_text(state, language, nsfw=nsfw)}\n\n"
+        f"Recent events:\n{recent_events_text(state)}"
+        f"{story_text.arcs_context_text(state, language)}\n"
+        "Avoid topics and developments similar to the recent events, and make each "
+        "event feel like part of the characters' accumulating relationship."
+        f"{INTERVENTION_DIRECTIVES.get(str(intervention or ''), '')}"
+        f"{memo_section(state)}\n\n"
+        + "\n\n".join(blocks)
+        # 文脈が長いと形式の指示が埋もれるので、最後にもう一度だけ示す
+        + f"\n\nOutput only {output}."
+    )
+    return system_prompt, user_prompt
 
 
 def _player_subject(state: dict[str, Any], *, touch: bool = False) -> str:
@@ -1708,6 +1848,95 @@ def chat_reply_prompts(
     return system_prompt, user_prompt
 
 
+# 会話の返事に続けて書かせる判断の JSON の終わりを、最後にもう一度だけ示す文
+CHAT_TURN_OUTPUT_REMINDER = (
+    f"Part 1: your spoken reply only. Then a new line containing only {SECTION_MARKER}. "
+    "Then part 2: the JSON object. The response is incomplete without part 2."
+)
+
+
+def chat_turn_prompts(
+    state: dict[str, Any],
+    resident: dict[str, Any],
+    history: list[dict[str, Any]],
+    message: str,
+    language: str,
+    *,
+    nsfw: bool,
+    invite_kinds: list[str],
+    judge_alteration: bool,
+) -> tuple[str, str]:
+    """会話の返事と、発言についての判断を 1 回の生成で書かせるプロンプト。
+
+    返事(本文)→ 区切り行 → JSON の順。JSON は好感度の動き(delta)と、出せるときだけ
+    誘い(invite_kinds があるとき)と、姿を変える指示かの分類(judge_alteration のとき)。
+    """
+    system_prompt, user_prompt = chat_reply_prompts(
+        state, resident, history, message, language, nsfw=nsfw
+    )
+    name = resident_name(resident, language)
+    limit = PLAYER_AFFINITY_TALK_DELTA_LIMIT
+    fields = [f'"delta": an integer from -{limit} to {limit}']
+    guides = [
+        "delta is how the player's latest message changes your feelings toward the "
+        "player, judged from your personality and current feelings: "
+        f"+{limit} it deeply delights you (it strikes your interests or values, or "
+        "shows heartfelt care or praise that suits you); +2 kind, considerate, or a "
+        "compliment you welcome; +1 a pleasant, friendly exchange; 0 neutral talk, "
+        "plain questions or requests; -1 or -2 rude, dismissive, mocking or pushy; "
+        f"-{limit} insulting, cruel, or harassment you hate. Flirting, teasing or "
+        "remarks about your body are positive or negative depending on your "
+        "personality and current feelings toward the player."
+    ]
+    if judge_alteration:
+        fields.append(
+            '"alteration": {"action": "transform" | "clear" | "none", '
+            '"instruction": "the change to make"}'
+        )
+        guides.append(
+            "alteration classifies the player's latest message: transform only when "
+            "it is an instruction to change your look or outfit on the spot "
+            "(including hats, scarves, glasses and other accessories), with the "
+            "change written in instruction; clear when it is an instruction to go "
+            "back to your usual look; none for impressions, questions, wishes and "
+            "mentioning clothes as a topic. Besides imperatives, a stage-direction "
+            "style sentence in the plain form that states your change is also an "
+            "instruction (in Japanese, for example 「〜に着替える」「〜を装備する」"
+            "「〜を身につける」). Even when it is transform or clear, the change has "
+            "not been carried out yet, so the reply must not act as if it has."
+        )
+    if invite_kinds:
+        options = "; ".join(INVITE_KIND_TEXT[kind] for kind in invite_kinds)
+        places = "; ".join(
+            f"{location['id']}: {location['scene']}" for location in HAKONIWA_LOCATIONS
+        )
+        fields.append(
+            '"invite": null | {"kind": "...", "line": "...", "location": "id" | null}'
+        )
+        guides.append(
+            f"invite: you are very fond of the player, so decide whether {name} "
+            "invites the player to spend time together right after this reply. Lean "
+            "toward inviting; use null only when the moment is clearly wrong (for "
+            "example the player is sad, angry or busy, is saying goodbye, or the "
+            f"talk is serious). kind is one of: {options}. line is what {name} says "
+            "to invite the player, in character and addressed to the player "
+            "directly, 1-2 sentences, at most 60 Japanese characters or 30 English "
+            "words, with no quotation marks, written in "
+            f"{response_language(language)}. location is where it would happen, one "
+            f"of these ids, or null: {places}."
+        )
+    system_prompt += (
+        "\nThis response has two parts, in this order. Part 1 is your spoken reply "
+        "as described above (the rule about outputting only the spoken words applies "
+        f"to part 1). Then write a new line containing only {SECTION_MARKER}. Part 2 "
+        "is one compact JSON object on the next line, with no code fence and nothing "
+        f"after it: {{{', '.join(fields)}}}.\n" + "\n".join(guides)
+    )
+    # 文脈が長いと返事だけで終わるため、形式を最後にもう一度だけ示す
+    user_prompt += f"\n\nRequired output: {CHAT_TURN_OUTPUT_REMINDER}"
+    return system_prompt, user_prompt
+
+
 def alteration_prompts(
     message: str, resident_label: str, current_look: str
 ) -> tuple[str, str]:
@@ -1932,11 +2161,14 @@ def transform_reaction_prompts(
     *,
     nsfw: bool,
     reality: bool = False,
+    judge_player: bool = False,
 ) -> tuple[str, str]:
     """変身の直後の反応の出来事のプロンプト。
 
     reality=True は住民の改変(その住民についての世界の常識の書き換え)で、驚きの反応ではなく、
     昔からそうだったように過ごす一場面を描かせる。
+    judge_player=True は、変えられた本人のプレイヤーへの好感度の動き(player_delta)も
+    同じ出力に書かせる(会話の中での変身を、別の生成で採点しない構成で使う)。
     """
     involved = [target, *bystanders]
     names = [resident_name(resident, language) for resident in involved]
@@ -1964,6 +2196,22 @@ def transform_reaction_prompts(
             "quotation marks.\n"
             f"{_transform_cause_text(state, language)}"
         )
+    limit = PLAYER_AFFINITY_TALK_DELTA_LIMIT
+    player_field = (
+        f'"player_delta": integer from -{limit} to {limit}, ' if judge_player else ""
+    )
+    player_guide = (
+        f"player_delta is how having their look changed by the player changes "
+        f"{names[0]}'s feelings toward the player, judged from their personality, "
+        "current feelings toward the player and what they said in the recent talks, "
+        f"especially any wish about clothes or looks: +{limit} exactly what they "
+        "wished for or something that truly delights them; +2 a look they welcome; "
+        "+1 mildly pleasant or a fun surprise; 0 neutral or mixed feelings; -1 or -2 "
+        "a look they dislike, find embarrassing in an unwelcome way or feel was "
+        f"forced on them; -{limit} a look they would hate or find humiliating.\n"
+        if judge_player
+        else ""
+    )
     system_prompt = (
         f"{WORLD_BRIEF}\n"
         f"{moment}"
@@ -1974,7 +2222,8 @@ def transform_reaction_prompts(
         '{"title": "short heading", "narration": "narration without dialogue, 1-2 sentences", '
         '"lines": [{"speaker": "resident name", "text": "one line"}], '
         f'"participants": [{", ".join(f"{chr(34)}{name}{chr(34)}" for name in names)}], '
-        f'"mood_delta": {{{moods}}}, {_bgm_field()}}}\n'
+        f'"mood_delta": {{{moods}}}, {player_field}{_bgm_field()}}}\n'
+        f"{player_guide}"
         f"{bgm_guide()}\n"
         f"Write the title, narration and lines in {response_language(language)}."
     )

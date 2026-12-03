@@ -5,16 +5,16 @@ import {
 } from "./novelaiTextPolicy";
 
 describe("isNovelaiTextModeBlocked", () => {
-  it("バックエンドが止めると判定したモードだけ止める", () => {
+  it("バックエンドが止めると判定したときだけ止める", () => {
     expect(
       isNovelaiTextModeBlocked(
-        { novelaiTextBlockedModes: ["hakoniwa"] },
-        "hakoniwa",
+        { novelaiTextBlockedModes: ["memory"] },
+        "memory",
       ),
     ).toBe(true);
-    const memoryOnly = { novelaiTextBlockedModes: ["memory"] };
-    expect(isNovelaiTextModeBlocked(memoryOnly, "memory")).toBe(true);
-    expect(isNovelaiTextModeBlocked(memoryOnly, "hakoniwa")).toBe(false);
+    expect(
+      isNovelaiTextModeBlocked({ novelaiTextBlockedModes: [] }, "memory"),
+    ).toBe(false);
   });
 });
 

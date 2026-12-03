@@ -718,3 +718,56 @@ def test_clean_invite_keeps_only_allowed_kinds_and_a_line():
         ["date"],
         "ja",
     ) == {"kind": "date", "line": "公園に行こう", "location": None}
+
+
+def test_pending_reactions_keep_only_the_latest_per_resident_and_are_normalized():
+    state = _world()
+    first, second = (resident["id"] for resident in state["residents"][:2])
+    state = play.add_pending_reaction(
+        state,
+        "r1",
+        resident_id=first,
+        kind="transform",
+        change_text="メイド服",
+        bystander_ids=[second],
+    )
+    state = play.add_pending_reaction(
+        state,
+        "r2",
+        resident_id=first,
+        kind="reality",
+        change_text="猫の耳がある",
+        bystander_ids=[second, "gone"],
+        from_chat=True,
+    )
+
+    # 同じ住民の前の反応は捨てる(いまの姿への反応だけを残す)
+    assert [item["id"] for item in play.pending_reactions(state)] == ["r2"]
+
+    # 保存と読み込みを通しても残り、いなくなった住民は外れる
+    loaded = logic.normalize_state(state)
+    assert play.pending_reactions(loaded) == [
+        {
+            "id": "r2",
+            "resident_id": first,
+            "kind": "reality",
+            "change_text": "猫の耳がある",
+            "bystander_ids": [second],
+            "day": 1,
+            "from_chat": True,
+        }
+    ]
+
+    rest, entry = play.take_pending_reaction(loaded, "r2")
+    assert entry["change_text"] == "猫の耳がある"
+    assert play.pending_reactions(rest) == []
+    with pytest.raises(HakoniwaError) as missing:
+        play.take_pending_reaction(rest, "r2")
+    assert missing.value.code == "reaction_not_found"
+
+    assert play.pending_reactions(play.clear_pending_reactions(loaded)) == []
+    # 住民を外すと、その住民の反応も読み込みで消える
+    removed = logic.normalize_state(
+        {**loaded, "residents": [r for r in loaded["residents"] if r["id"] != first]}
+    )
+    assert play.pending_reactions(removed) == []

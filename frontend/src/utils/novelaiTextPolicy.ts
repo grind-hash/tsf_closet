@@ -1,19 +1,13 @@
 /**
- * NovelAI の文章生成の方針(生成 1 回ごとに人の操作)に合わせて止めるモードの判定。
+ * NovelAI の文章生成の方針(生成 1 回ごとに人の操作)に合わせて止める機能の判定。
  *
  * 止めるかどうかはバックエンド(providers.novelai_text_blocked_modes)が決め、
- * SettingsContext の novelaiTextBlockedModes に入る。ここでは名前の対応だけを持つ。
+ * SettingsContext の novelaiTextBlockedModes に入る。いま止めるのは、まとめて何回も
+ * 文章を作る好みメモリの生成("memory")だけ。
  */
-
-/**
- * 画面ごと止めるモード。本文を 1 回の操作で何回も作るため、補助の文章生成の
- * 送り先を選ぶだけでは使えない。
- */
-export type NovelaiTextScreenMode = "hakoniwa";
-
 export function isNovelaiTextModeBlocked(
   settings: { novelaiTextBlockedModes: readonly string[] },
-  mode: NovelaiTextScreenMode | "memory",
+  mode: "memory",
 ): boolean {
   return settings.novelaiTextBlockedModes.includes(mode);
 }

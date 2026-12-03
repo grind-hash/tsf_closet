@@ -19,6 +19,7 @@ import HakoniwaDrawStepper from "./HakoniwaDrawStepper";
 import HakoniwaErrorBanner from "./HakoniwaErrorBanner";
 import HakoniwaFurnitureTab from "./HakoniwaFurnitureTab";
 import HakoniwaOpening, { HakoniwaOpeningLauncher } from "./HakoniwaOpening";
+import HakoniwaPendingScenes from "./HakoniwaPendingScenes";
 import HakoniwaResidentsTab from "./HakoniwaResidentsTab";
 import HakoniwaRulesTab from "./HakoniwaRulesTab";
 import HakoniwaSettingsTab from "./HakoniwaSettingsTab";
@@ -204,6 +205,7 @@ export default function HakoniwaWorldView({ worldId }: { worldId: string }) {
         <div className="hakoniwa-world__body">
           <section className="hakoniwa-world__stage">
             <HakoniwaStage />
+            <HakoniwaPendingScenes />
             <div className="hakoniwa-world__advance">
               <div className="hakoniwa-world__advance-options">
                 <div

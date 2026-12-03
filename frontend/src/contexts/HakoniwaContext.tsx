@@ -27,6 +27,7 @@ import {
   applyHakoniwaEventLook,
   chatHakoniwaResident,
   clearHakoniwaTransform,
+  confrontHakoniwaWorld,
   continueHakoniwaEvent,
   createHakoniwaDirectedEvent,
   createHakoniwaWorld,
@@ -82,6 +83,7 @@ import {
   updateHakoniwaMemoLook,
   updateHakoniwaResident,
   updateHakoniwaSettings,
+  watchHakoniwaReaction,
 } from "../apis/hakoniwa";
 import { reactionScenes } from "../components/hakoniwa/reactionScenes";
 import {
@@ -89,7 +91,7 @@ import {
   V5_USAGE_WARN_SUPPRESSED_KEY,
 } from "../constants/novelaiImageModels";
 import { ApiError } from "../utils/http";
-import { imageGenerationNeedsClick } from "../utils/imageGenerationPolicy";
+import { drawingNeedsClick } from "../utils/imageGenerationPolicy";
 import { readStorageFlag, writeStorageFlag } from "../utils/storage";
 import { useNotification } from "./NotificationContext";
 import { useSettings } from "./SettingsContext";
@@ -114,6 +116,8 @@ export type HakoniwaBusy =
   | "chat"
   | "invite"
   | "random"
+  | "confrontation"
+  | "reaction"
   | null;
 
 /** タグを作った結果。失敗したら error に画面に出す文言が入る */
@@ -274,6 +278,8 @@ export const HAKONIWA_ERROR_CODES = [
   "reality_not_found",
   "memo_look_failed",
   "no_memo_look",
+  "no_confrontation",
+  "reaction_not_found",
 ] as const;
 type HakoniwaErrorCode = (typeof HAKONIWA_ERROR_CODES)[number];
 
@@ -422,6 +428,17 @@ interface HakoniwaContextValue {
     instruction: string,
     withSceneImage: boolean,
   ) => void;
+  /**
+   * NovelAI の文章生成が 1 回の操作で 1 回までの構成か(補助の生成も NovelAI へ向かう)。
+   * 真なら、出来事の指示に立ち絵・場面の絵をつなげず、変身の反応と対面は押して見る
+   */
+  auxTextOnClick: boolean;
+  /** 起きた出来事で姿が変わった住民を決め、立ち絵を 1 人ずつ描く順番待ちにする */
+  changeLooksAfterEvent: (eventId: string) => void;
+  /** 対面を見る(world.dissonance.confrontation_pending のとき) */
+  watchConfrontation: () => Promise<void>;
+  /** 反応を見る(world.pending_reactions の 1 件) */
+  watchReaction: (reactionId: string) => Promise<void>;
   clearTransform: (residentId: string) => Promise<void>;
   reapplyTransform: (residentId: string, image: string) => Promise<void>;
   generateAvatar: (residentId: string, variant: "base" | "dress") => void;
@@ -549,8 +566,14 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
   );
   const [drawQueue, setDrawQueue] = useState<HakoniwaDrawQueue | null>(null);
   const [drawingNext, setDrawingNext] = useState(false);
+  // 設定の読み込みが済むまでは、制限があるものとして扱う(読み込む前の既定値で
+  // 自動の生成を始めない)
+  const settingsReady = settingsState.userSettingsLoaded;
   // NovelAI は生成ごとに人の操作が要るため、自動・まとめての生成を drawQueue に回す
-  const needsClick = imageGenerationNeedsClick(settingsState);
+  // (絵が NovelAI 以外でも、絵のためのタグづくりが NovelAI へ続けて送られる構成を含む)
+  const needsClick = !settingsReady || drawingNeedsClick(settingsState);
+  // 補助の文章生成(タグづくり・判定)も NovelAI へ向かう: 本文に続けて自動では作らない
+  const auxTextOnClick = !settingsReady || settingsState.novelaiAuxTextLimited;
   const greetingKey = useRef(0);
   const language = settingsState.language;
   const worldId = world?.id ?? null;
@@ -1390,7 +1413,9 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
               applyWorld(created.world);
               recordCost(created.cost_usd);
               const scene = created.new_events[0];
-              if (changeLook && scene) {
+              // 姿の変化を決める生成は 2 回目の文章になるので、制限のある構成では
+              // つなげない(場面を開いたあと「立ち絵も変える」で決める)
+              if (changeLook && scene && !auxTextOnClick) {
                 lookJobs = await changeEventLooks(worldId, scene.id);
               }
               return created;
@@ -1426,6 +1451,7 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     },
     [
       applyWorld,
+      auxTextOnClick,
       changeEventLooks,
       guardImageGeneration,
       language,
@@ -1434,6 +1460,35 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       run,
       worldId,
     ],
+  );
+
+  /**
+   * 起きた出来事の結果として姿が変わった住民を決め、立ち絵を 1 人ずつ描く順番待ちにする。
+   * 出来事の指示と同じ操作ではつなげない構成で、あとから押して使う。
+   */
+  const changeLooksAfterEvent = useCallback(
+    (eventId: string) => {
+      if (!worldId) return;
+      void (async () => {
+        let lookJobs: HakoniwaDrawJob[] = [];
+        await run("event", async () => {
+          try {
+            lookJobs = await changeEventLooks(worldId, eventId);
+          } finally {
+            setEventProgress(null);
+          }
+        });
+        if (lookJobs.length > 0) {
+          setDrawQueue({
+            worldId,
+            jobs: lookJobs,
+            done: 0,
+            total: lookJobs.length,
+          });
+        }
+      })();
+    },
+    [changeEventLooks, run, worldId],
   );
 
   const continueEvent = useCallback(
@@ -1454,7 +1509,9 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
               applyWorld(continued.world);
               recordCost(continued.cost_usd);
               const scene = continued.new_events[0];
-              if (!withSceneImage || !scene) return continued;
+              // 絵のためのタグづくりは 2 回目の文章になるので、制限のある構成では
+              // つなげない(続きの場面を開いてから「場面の絵を描く」で描く)
+              if (!withSceneImage || !scene || auxTextOnClick) return continued;
               setEventProgress({ phase: "scene", done: 0, total: 0 });
               try {
                 const drawn = await generateHakoniwaSceneImage(
@@ -1481,11 +1538,12 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
           setAdvEventId(scene.id);
         })();
       };
-      if (withSceneImage) guardImageGeneration(task);
+      if (withSceneImage && !auxTextOnClick) guardImageGeneration(task);
       else task();
     },
     [
       applyWorld,
+      auxTextOnClick,
       errorText,
       guardImageGeneration,
       language,
@@ -1706,6 +1764,43 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     worldId,
   ]);
 
+  /** 対面を見る: 到達点に達した世界の違和感の、住民からの呼びかけの出来事を起こす */
+  const watchConfrontation = useCallback(async () => {
+    if (!worldId) return;
+    const result = await run("confrontation", () =>
+      confrontHakoniwaWorld(worldId, language),
+    );
+    if (!result) return;
+    applyWorld(result.world);
+    recordCost(result.cost_usd);
+    setGreeting(null);
+    setPlaybackQueue((current) => [...current, ...result.new_events]);
+  }, [applyWorld, language, recordCost, run, worldId]);
+
+  /**
+   * 反応を見る: 変身・改変のあとの周りの反応を 1 件作る。会話を開いている住民の反応なら、
+   * 会話の履歴に足し、出来事は会話を閉じてから部屋で再生する
+   */
+  const watchReaction = useCallback(
+    async (reactionId: string) => {
+      if (!worldId) return;
+      const result = await run("reaction", () =>
+        watchHakoniwaReaction(worldId, reactionId, language),
+      );
+      if (!result) return;
+      applyWorld(result.world);
+      recordCost(result.cost_usd);
+      if (chatResidentId === result.resident_id) {
+        if (result.history) setChatHistory(result.history);
+        setChatEvents((current) => [...current, ...result.new_events]);
+        return;
+      }
+      setGreeting(null);
+      setPlaybackQueue((current) => [...current, ...result.new_events]);
+    },
+    [applyWorld, chatResidentId, language, recordCost, run, worldId],
+  );
+
   const setIntervention = useCallback(
     async (choice: HakoniwaInterventionChoice) => {
       if (!worldId) return;
@@ -1798,7 +1893,10 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     async (message: string) => {
       if (!worldId || !chatResidentId) return false;
       const residentId = chatResidentId;
-      const send = async (confirmed?: string): Promise<boolean> => {
+      const send = async (
+        confirmed?: string,
+        recorded = false,
+      ): Promise<boolean> => {
         const result = await run("chat", () =>
           chatHakoniwaResident(
             worldId,
@@ -1807,6 +1905,7 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
               message,
               allow_image: confirmed !== undefined || !usageNeedsConfirm(),
               confirmed_instruction: confirmed,
+              message_recorded: recorded || undefined,
             },
             language,
           ),
@@ -1814,6 +1913,13 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
         if (!result) return false;
         if (result.alteration.needs_confirmation) {
           const instruction = result.alteration.instruction || message;
+          // 返事と同じ生成で変身の指示と分かったとき: 発言と返事はもう会話に残っている
+          const replied = result.reply !== null;
+          if (replied) {
+            if (result.world) applyWorld(result.world);
+            setChatHistory(result.history);
+            recordCost(result.cost_usd);
+          }
           if (needsClick) {
             // NovelAI: 変身の絵は、確かめてから「描く」を押したときに送り直して描く
             setDrawQueue({
@@ -1825,7 +1931,7 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
                     residentId,
                     t("hakoniwa.draw.kinds.chat"),
                   ),
-                  run: () => send(instruction),
+                  run: () => send(instruction, replied),
                 },
               ],
               done: 0,
@@ -1835,7 +1941,7 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
           }
           // 変身の指示だった: V5 の利用上限の確認を出してから送り直す
           guardImageGeneration(() => {
-            void send(instruction);
+            void send(instruction, replied);
           });
           return true;
         }
@@ -2043,11 +2149,15 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       );
       if (!updated) return false;
       applyWorld(updated);
-      // メモは世界の現実なので、姿に関わる内容なら住民全員の姿も描き直す
-      if (!updated.memo_look_planned) await applyMemoLook(worldId);
+      // メモは世界の現実なので、姿に関わる内容なら住民全員の姿も描き直す。
+      // 姿に関わるかの判定は文章の生成なので、制限のある構成では保存に続けて送らない
+      // (設定タブの「見た目に関わるか確かめる」で確かめる)
+      if (!updated.memo_look_planned && !auxTextOnClick) {
+        await applyMemoLook(worldId);
+      }
       return true;
     },
-    [applyMemoLook, applyWorld, language, run, worldId],
+    [applyMemoLook, applyWorld, auxTextOnClick, language, run, worldId],
   );
 
   const setPlayerName = useCallback(
@@ -2262,6 +2372,10 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       directEvent,
       eventProgress,
       continueEvent,
+      auxTextOnClick,
+      changeLooksAfterEvent,
+      watchConfrontation,
+      watchReaction,
       clearTransform,
       reapplyTransform,
       generateAvatar,
@@ -2353,6 +2467,10 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       directEvent,
       eventProgress,
       continueEvent,
+      auxTextOnClick,
+      changeLooksAfterEvent,
+      watchConfrontation,
+      watchReaction,
       clearTransform,
       reapplyTransform,
       generateAvatar,

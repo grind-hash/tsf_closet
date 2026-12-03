@@ -39,6 +39,7 @@ def _draw_without_click(monkeypatch) -> None:
     monkeypatch.setattr(
         service_module, "image_generation_needs_click", lambda *_args: False
     )
+    monkeypatch.setattr(service_module, "drawing_needs_click", lambda *_args: False)
 
 
 @pytest.fixture
@@ -615,6 +616,7 @@ def test_dissonance_toggle_and_confrontation_on_rule_changes(client: TestClient)
         "acknowledged": False,
         "next_stage": "stirring",
         "remaining": 20,
+        "confrontation_pending": False,
     }
 
     confrontation = None
@@ -758,9 +760,7 @@ def test_rule_look_on_novelai_refuses_drawing_everyone_in_one_request(
     client: TestClient, llm_outputs, monkeypatch
 ):
     """NovelAI は生成ごとに人の操作が要るため、住民をまとめて描かず 1 人ずつにする。"""
-    monkeypatch.setattr(
-        service_module, "image_generation_needs_click", lambda *_args: True
-    )
+    monkeypatch.setattr(service_module, "drawing_needs_click", lambda *_args: True)
     world = _create(client, ["aoi", "ren"])
     wid = world["id"]
     rule = _custom_rule(client, wid, appearance_tags="maid outfit")

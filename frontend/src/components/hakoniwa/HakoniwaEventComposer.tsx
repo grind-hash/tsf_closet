@@ -35,7 +35,8 @@ export default function HakoniwaEventComposer({
   resident,
 }: HakoniwaEventComposerProps) {
   const { t } = useTranslation();
-  const { world, busy, playbackQueue, directEvent } = useHakoniwa();
+  const { world, busy, playbackQueue, directEvent, auxTextOnClick } =
+    useHakoniwa();
   const inputId = useId();
   const scopeLabelId = useId();
   const partnersLabelId = useId();
@@ -98,7 +99,7 @@ export default function HakoniwaEventComposer({
         partnerIds: partners.map((item) => item.id),
         location,
       },
-      changeLook,
+      changeLook && !auxTextOnClick,
     );
   };
 
@@ -232,6 +233,13 @@ export default function HakoniwaEventComposer({
         />
         <span className="hakoniwa-toggle__switch" aria-hidden />
       </label>
+      {auxTextOnClick && (
+        // 姿の変化を決める生成は別の操作になる。切り替えは残し、オンでも同時には変えない理由と、
+        // あとから変える場所を示す
+        <p className="hakoniwa-note">
+          {t("hakoniwa.panel.eventChangeLookLater")}
+        </p>
+      )}
       <button
         type="button"
         className="hakoniwa-button hakoniwa-button--primary"
@@ -249,7 +257,7 @@ export default function HakoniwaEventComposer({
       </button>
       <p className="hakoniwa-note">
         {t(
-          changeLook
+          changeLook && !auxTextOnClick
             ? "hakoniwa.panel.eventNoteWithLook"
             : "hakoniwa.panel.eventNote",
         )}

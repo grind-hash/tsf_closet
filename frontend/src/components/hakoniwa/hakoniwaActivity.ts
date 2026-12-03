@@ -18,7 +18,9 @@ export type HakoniwaActivityKind =
   | "avatarBatch"
   | "look"
   | "memoPlanning"
-  | "scene";
+  | "scene"
+  | "confrontation"
+  | "reaction";
 
 export interface HakoniwaActivity {
   kind: HakoniwaActivityKind;
@@ -91,6 +93,10 @@ export function currentActivity({
       return lookTarget === "memo" ? { kind: "memoPlanning" } : null;
     case "scene":
       return { kind: "scene" };
+    case "confrontation":
+      return { kind: "confrontation" };
+    case "reaction":
+      return { kind: "reaction" };
     default:
       return null;
   }

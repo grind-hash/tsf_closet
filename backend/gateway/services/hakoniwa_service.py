@@ -89,7 +89,9 @@ from .hakoniwa_generation import (
     convert_scene_to_tags,
     expand_appearance_tags,
     generate_chat_reply,
+    generate_chat_turn,
     generate_confrontation_event,
+    generate_day_events,
     generate_directed_event,
     generate_event,
     generate_greeting,
@@ -121,13 +123,18 @@ from .hakoniwa_images import (
     transparency_mode,
 )
 from .hakoniwa_logic import HakoniwaError
-from .hakoniwa_prompts import rule_look_instruction
+from .hakoniwa_prompts import DayEventPlan, rule_look_instruction
 from .hakoniwa_random import template_residents
 from .hakoniwa_random import validate_count as random_resident_count
 from .hakoniwa_reactions import rule_reactions
 from .hakoniwa_scene import look_tags, scene_request, scene_suggestion
 from .preset_sessions import PresetSessionError, load_preset_play_source
-from .providers import image_generation_needs_click
+from .providers import (
+    drawing_needs_click,
+    image_generation_needs_click,
+    novelai_aux_text_limited,
+    novelai_main_text_limited,
+)
 from .real_world_lookup import web_search_configured
 from .session import DEFAULT_USER_ID, session_store
 
@@ -363,7 +370,22 @@ def _dissonance_view(state: dict[str, Any]) -> dict[str, Any]:
         "acknowledged": story.player_known(state),
         "next_stage": upcoming["stage"] if upcoming else None,
         "remaining": upcoming["remaining"] if upcoming else None,
+        # 到達点に達していて、対面の出来事をまだ起こしていない(「対面を見る」で起こす)
+        "confrontation_pending": story.confrontation_pending(state),
     }
+
+
+def _pending_reactions_view(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """まだ見ていない、変身・改変のあとの周りの反応(「反応を見る」で 1 件ずつ作る)。"""
+    return [
+        {
+            "id": item["id"],
+            "resident_id": item["resident_id"],
+            "kind": item["kind"],
+            "change_text": item["change_text"],
+        }
+        for item in play.pending_reactions(state)
+    ]
 
 
 def _arcs_view(state: dict[str, Any]) -> list[dict[str, Any]]:
@@ -520,6 +542,7 @@ def _world_view(
         ],
         "last_digest": state.get("last_digest"),
         "dissonance": _dissonance_view(state),
+        "pending_reactions": _pending_reactions_view(state),
         "story_arcs": _arcs_view(state),
         "combo_look": _combo_look_view(state),
         "memo_look": _memo_look_view(state),
@@ -571,6 +594,8 @@ def _event_view(world_id: str, event: dict[str, Any], language: str) -> dict[str
     scene = event.get("scene_image")
     view["scene_image_url"] = image_url(world_id, str(scene)) if scene else None
     view["scene_suggestion"] = scene_suggestion(event, language)
+    # 姿の変化をもう決めたか(「立ち絵も変える」を出来事ごとに 1 回だけ出すため)
+    view["looks_planned"] = "look_plan" in event
     return view
 
 
@@ -851,7 +876,9 @@ class HakoniwaService:
         """おまかせの住民の構成を作る(状態は変えない)。
 
         テキストモデルで作り、作れなければ語彙の組み合わせで組み立てる。どの住民にも
-        英語のタグを付けて返す(作成では生成を呼ばない)。
+        英語のタグを付けて返す(作成では生成を呼ばない)。補助の生成も制限つきで
+        NovelAI へ向かう構成では、タグが使えなかった住民のタグづくりを別に呼ばず
+        (1 人ごとに 2 回目以降の生成になるため)、性別ごとの既定のタグにする。
         """
         count = random_resident_count(count)
         exclude = [str(name) for name in exclude_names if str(name or "").strip()]
@@ -865,8 +892,12 @@ class HakoniwaService:
         if profiles is None:
             profiles = template_residents(count, lang, random.Random(), exclude)
             source = "template"
+        derive = not novelai_aux_text_limited()
         for profile in profiles:
             if profile["base_tags"]:
+                continue
+            if not derive:
+                profile["base_tags"] = DEFAULT_BASE_TAGS[profile["gender"]]
                 continue
             # タグが使えなかった住民だけ、外見の説明から順に作る(並列にしない)
             tags, _failed = await self._derive_tags(
@@ -961,9 +992,14 @@ class HakoniwaService:
         user_settings: dict[str, Any],
         rng: random.Random,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """書き換えで違和感を溜め、到達点に達したら対面の出来事を一度だけ積む。"""
+        """書き換えで違和感を溜め、到達点に達したら対面の出来事を一度だけ積む。
+
+        本文の生成が制限つきで NovelAI へ向かう構成では、ここでは対面を生成しない
+        (ほかの操作の中で 2 回目の文章生成になるため)。到達点に達した状態を残し、
+        プレイヤーが「対面を見る」を押したときに confront で起こす。
+        """
         state = story.add_dissonance(state, amount)
-        if not story.confrontation_pending(state):
+        if not story.confrontation_pending(state) or novelai_main_text_limited():
             return state, []
         event = await generate_confrontation_event(
             state,
@@ -986,7 +1022,8 @@ class HakoniwaService:
     ) -> dict[str, Any]:
         """その日の出来事を3件作って適用し、日を1つ進める。
 
-        3件は開始時点の状態から並列に生成し(NovelAI は実行ゲートで直列になる)、順に適用する。
+        3件は開始時点の状態から並列に生成し、順に適用する。本文の生成が制限つきで
+        NovelAI へ向かう構成では、3件を 1 回の生成でまとめて作る(generate_day_events)。
         """
         lang, user_settings = await self._context(language)
         novelai_model = user_settings.get("novelai_text_model")
@@ -1033,30 +1070,55 @@ class HakoniwaService:
             news_index = web_search.choose_news_index(
                 state, groups, focus, arc_focus, theme_index, rng
             )
-            events = await asyncio.gather(
-                *(
-                    generate_event(
-                        state,
-                        group,
-                        lang,
-                        random.Random(rng.random()),
-                        novelai_model=novelai_model,
-                        nsfw=nsfw,
-                        rule_focus_rule_id=focus.get(index),
-                        others_today=[
-                            item for other, item in enumerate(names) if other != index
-                        ],
-                        recent_titles=titles,
-                        area_id=areas[index],
-                        arc_focus_id=(arc_focus.get(index) or {}).get("arc_id"),
-                        arc_climax=bool((arc_focus.get(index) or {}).get("climax")),
-                        intervention=intervention,
-                        include_theme=index == theme_index,
-                        use_web_search=index == news_index,
-                    )
-                    for index, group in enumerate(groups)
+            if novelai_main_text_limited():
+                events = await generate_day_events(
+                    state,
+                    [
+                        DayEventPlan(
+                            group=group,
+                            area_id=areas[index],
+                            rule_focus_rule_id=focus.get(index),
+                            arc_focus_id=(arc_focus.get(index) or {}).get("arc_id"),
+                            arc_climax=bool((arc_focus.get(index) or {}).get("climax")),
+                            include_theme=index == theme_index,
+                        )
+                        for index, group in enumerate(groups)
+                    ],
+                    lang,
+                    rng,
+                    novelai_model=novelai_model,
+                    nsfw=nsfw,
+                    intervention=intervention,
+                    recent_titles=titles,
+                    news_index=news_index,
                 )
-            )
+            else:
+                events = await asyncio.gather(
+                    *(
+                        generate_event(
+                            state,
+                            group,
+                            lang,
+                            random.Random(rng.random()),
+                            novelai_model=novelai_model,
+                            nsfw=nsfw,
+                            rule_focus_rule_id=focus.get(index),
+                            others_today=[
+                                item
+                                for other, item in enumerate(names)
+                                if other != index
+                            ],
+                            recent_titles=titles,
+                            area_id=areas[index],
+                            arc_focus_id=(arc_focus.get(index) or {}).get("arc_id"),
+                            arc_climax=bool((arc_focus.get(index) or {}).get("climax")),
+                            intervention=intervention,
+                            include_theme=index == theme_index,
+                            use_web_search=index == news_index,
+                        )
+                        for index, group in enumerate(groups)
+                    )
+                )
             used_titles = set(titles)
             for index, (group, area_id, event) in enumerate(
                 zip(groups, areas, events, strict=True)
@@ -1093,6 +1155,8 @@ class HakoniwaService:
             state = story.decay_remnants(state)
             state = story.decay_dissonance(state)
             state = play.record_theme_day(state)
+            # その場の反応は翌日には作らない(見ていない分は捨てる)
+            state = play.clear_pending_reactions(state)
             closing = state
             state = logic.finish_day(state, rng)
             digest = build_day_digest(
@@ -1114,6 +1178,44 @@ class HakoniwaService:
             "world": view,
             "new_events": [_event_view(world_id, event, lang) for event in new_events],
             "digest": digest,
+            "cost_usd": tracker.total_usd or None,
+        }
+
+    async def confront(
+        self, world_id: str, language: str | None = None
+    ) -> dict[str, Any]:
+        """世界の違和感が到達点に達しているとき、対面の出来事を 1 件起こす。
+
+        ほかの操作の中で対面を生成しない構成(_apply_dissonance_gain 参照)で、
+        プレイヤーが「対面を見る」を押したときに呼ぶ。
+        """
+        lang, user_settings = await self._context(language)
+        async with self._world_locks[world_id]:
+            async with async_session_factory() as db:
+                state = _load_state(await self._load(db, world_id))
+            if not story.confrontation_pending(state):
+                raise HakoniwaError(
+                    "no_confrontation", "いまは対面の出来事が起きる状態ではありません"
+                )
+            tracker = begin_cost_tracking()
+            rng = random.Random()
+            event = await generate_confrontation_event(
+                state,
+                lang,
+                novelai_model=user_settings.get("novelai_text_model"),
+                nsfw=bool(user_settings.get("nsfw_mode")),
+            )
+            if event is None:
+                raise HakoniwaError(
+                    "no_confrontation", "いまは対面の出来事が起きる状態ではありません"
+                )
+            state = logic.apply_event(state, event, rng)
+            record = state["events"][-1]
+            state = story.resolve_confrontation(state)
+            view = await self._store_view(world_id, state, lang, user_settings)
+        return {
+            "world": view,
+            "new_events": [_event_view(world_id, record, lang)],
             "cost_usd": tracker.total_usd or None,
         }
 
@@ -1313,8 +1415,9 @@ class HakoniwaService:
         body_gender は掟が定める体の性別で、None なら住民それぞれの性別のまま。
         戻り値は (状態, 生成した人数, 失敗した人数)。
         """
-        if resident_id is None and image_generation_needs_click():
+        if resident_id is None and drawing_needs_click():
             # NovelAI は生成ごとに人の操作が要るため、住民をまとめて描かない
+            # (絵が NovelAI 以外でも、タグづくりを続けて NovelAI へ送ることになる)
             raise HakoniwaError(
                 "one_image_per_click", "住民の姿は 1 人ずつ描いてください"
             )
@@ -1548,6 +1651,11 @@ class HakoniwaService:
                 state = _load_state(await self._load(db, world_id))
             if logic.active_memo_look(state) is None:
                 raise HakoniwaError("no_memo_look", "世界のメモは姿を変えていません")
+            if resident_id is None and drawing_needs_click():
+                # 下で 1 人ずつ呼ぶので _generate_look_images の確認を通ってしまう
+                raise HakoniwaError(
+                    "one_image_per_click", "住民の姿は 1 人ずつ描いてください"
+                )
             targets = [
                 resident
                 for resident in state["residents"]
@@ -1937,11 +2045,17 @@ class HakoniwaService:
         user_settings: dict[str, Any],
         *,
         dissonance_gain: int = DISSONANCE_TRANSFORM_GAIN,
+        from_chat: bool = False,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         """変身の本体(タグ変換・画像・変身と反応の出来事・違和感)。世界のロックの中で呼ぶ。
 
         dissonance_gain は溜める違和感。会話の中での変身は、本人がプレイヤーの仕業と
         分かっているので小さくする。
+
+        補助の生成も制限つきで NovelAI へ向かう構成では、タグづくりで文章を 1 回送って
+        いるので、反応の出来事はここで生成しない。あとから見る反応として残し、
+        プレイヤーが「反応を見る」を押したときに react で作る(from_chat は、その反応を
+        会話の履歴にも残すか)。
         """
         novelai_model = user_settings.get("novelai_text_model")
         nsfw = bool(user_settings.get("nsfw_mode"))
@@ -1975,20 +2089,31 @@ class HakoniwaService:
             rng,
         )
         new_events = [state["events"][-1]]
-        target = logic.find_resident(state, resident_id)
-        others = [logic.find_resident(state, item["id"]) for item in others]
-        reaction = await generate_transform_reaction(
-            state,
-            target,
-            change_text,
-            others,
-            lang,
-            novelai_model=novelai_model,
-            nsfw=nsfw,
-        )
-        reaction["area"] = target.get("current_area")
-        state = logic.apply_event(state, reaction, rng)
-        new_events.append(state["events"][-1])
+        if novelai_aux_text_limited():
+            state = play.add_pending_reaction(
+                state,
+                uuid.uuid4().hex[:12],
+                resident_id=resident_id,
+                kind="transform",
+                change_text=change_text,
+                bystander_ids=[item["id"] for item in others],
+                from_chat=from_chat,
+            )
+        else:
+            target = logic.find_resident(state, resident_id)
+            others = [logic.find_resident(state, item["id"]) for item in others]
+            reaction = await generate_transform_reaction(
+                state,
+                target,
+                change_text,
+                others,
+                lang,
+                novelai_model=novelai_model,
+                nsfw=nsfw,
+            )
+            reaction["area"] = target.get("current_area")
+            state = logic.apply_event(state, reaction, rng)
+            new_events.append(state["events"][-1])
         # 変身は世界の書き換えとして違和感を溜める(対面に届くこともある)
         state, confrontation = await self._apply_dissonance_gain(
             state, dissonance_gain, lang, user_settings, rng
@@ -2123,6 +2248,9 @@ class HakoniwaService:
 
         本人も周りも昔からそうだと受け止める。change_look なら変身と同じ仕組みで姿も変える
         (慣れの段階は始めない)。そのあと、新しい日常の一場面を年代記に積み、違和感を溜める。
+
+        補助の生成も制限つきで NovelAI へ向かう構成で姿も変えるときは、タグづくりで
+        文章を 1 回送っているので、一場面はあとから見る反応として残す(react で作る)。
         """
         text = logic.validate_reality_text(instruction)
         lang, user_settings = await self._context(language)
@@ -2152,25 +2280,36 @@ class HakoniwaService:
                 logic.find_resident(state, item["id"])
                 for item in logic.bystanders(state, resident_id, rng)
             ]
-            event = await generate_transform_reaction(
-                state,
-                target,
-                text,
-                others,
-                lang,
-                novelai_model=novelai_model,
-                nsfw=nsfw,
-                reality=True,
-            )
-            event.update(
-                {
-                    "area": target.get("current_area"),
-                    "kind": "reality",
-                    "change_text": text,
-                }
-            )
-            state = logic.apply_event(state, event, rng)
-            new_events = [state["events"][-1]]
+            new_events: list[dict[str, Any]] = []
+            if change_look and novelai_aux_text_limited():
+                state = play.add_pending_reaction(
+                    state,
+                    uuid.uuid4().hex[:12],
+                    resident_id=resident_id,
+                    kind="reality",
+                    change_text=text,
+                    bystander_ids=[item["id"] for item in others],
+                )
+            else:
+                event = await generate_transform_reaction(
+                    state,
+                    target,
+                    text,
+                    others,
+                    lang,
+                    novelai_model=novelai_model,
+                    nsfw=nsfw,
+                    reality=True,
+                )
+                event.update(
+                    {
+                        "area": target.get("current_area"),
+                        "kind": "reality",
+                        "change_text": text,
+                    }
+                )
+                state = logic.apply_event(state, event, rng)
+                new_events.append(state["events"][-1])
             # 改変も世界の書き換えとして違和感を溜める(対面に届くこともある)
             state, confrontation = await self._apply_dissonance_gain(
                 state, DISSONANCE_REALITY_GAIN, lang, user_settings, rng
@@ -2180,6 +2319,65 @@ class HakoniwaService:
         return {
             "world": view,
             "new_events": [_event_view(world_id, event, lang) for event in new_events],
+            "cost_usd": tracker.total_usd or None,
+        }
+
+    async def react(
+        self, world_id: str, reaction_id: str, language: str | None = None
+    ) -> dict[str, Any]:
+        """変身・改変のあとの周りの反応を 1 件生成して年代記に積む(「反応を見る」)。
+
+        _apply_transform・alter_reality が残した、あとから見る反応を作る。会話の中での
+        変身なら、本人の台詞を会話の履歴にも残し、プレイヤーへの好感度も同じ生成で動かす
+        (住民がプレイヤーを知っているときだけ)。
+        """
+        lang, user_settings = await self._context(language)
+        async with self._world_locks[world_id]:
+            async with async_session_factory() as db:
+                state = _load_state(await self._load(db, world_id))
+            state, entry = play.take_pending_reaction(state, reaction_id)
+            resident_id = entry["resident_id"]
+            target = logic.find_resident(state, resident_id)
+            by_id = {resident["id"]: resident for resident in state["residents"]}
+            others = [by_id[pid] for pid in entry["bystander_ids"] if pid in by_id]
+            reality = entry["kind"] == "reality"
+            from_chat = bool(entry.get("from_chat"))
+            tracker = begin_cost_tracking()
+            rng = random.Random()
+            event = await generate_transform_reaction(
+                state,
+                target,
+                entry["change_text"],
+                others,
+                lang,
+                novelai_model=user_settings.get("novelai_text_model"),
+                nsfw=bool(user_settings.get("nsfw_mode")),
+                reality=reality,
+                judge_player=from_chat and story.player_known(state),
+            )
+            delta = int(event.pop("player_delta", 0) or 0)
+            event["area"] = target.get("current_area")
+            if reality:
+                event.update({"kind": "reality", "change_text": entry["change_text"]})
+            state = logic.apply_event(state, event, rng)
+            record = state["events"][-1]
+            if from_chat:
+                reply: dict[str, Any] = {
+                    "role": "resident",
+                    "text": _resident_line([record], resident_id)
+                    or CHAT_TRANSFORM_FALLBACK["ja" if lang == "ja" else "en"],
+                    "kind": "alteration_reaction",
+                }
+                state, moved = _move_player_affinity(state, resident_id, delta)
+                if moved:
+                    reply["affinity_delta"] = moved
+                state = play.append_chat(state, resident_id, [reply])
+            view = await self._store_view(world_id, state, lang, user_settings)
+        return {
+            "world": view,
+            "new_events": [_event_view(world_id, record, lang)],
+            "resident_id": resident_id,
+            "history": play.chat_history(state, resident_id) if from_chat else None,
             "cost_usd": tracker.total_usd or None,
         }
 
@@ -2392,6 +2590,7 @@ class HakoniwaService:
         *,
         allow_image: bool = True,
         confirmed_instruction: str | None = None,
+        message_recorded: bool = False,
         language: str | None = None,
     ) -> dict[str, Any]:
         """住民と会話する。変身・元に戻す指示なら実行し、結果を会話に残す。
@@ -2401,6 +2600,12 @@ class HakoniwaService:
         confirmed_instruction を付けて送り直してもらい、分類せずに変身する。
         NovelAI は生成ごとに人の操作が要るため、会話の判断(分類)では描かず、
         いつも needs_confirmation を返して「描く」の操作を待つ。
+
+        補助の生成も制限つきで NovelAI へ向かう構成では、分類・好感度の採点・誘いを
+        別々に送らず、返事と同じ 1 回の生成で決める(generate_chat_turn)。その生成が
+        変身の指示と分類したときは、返事を会話に残したうえで needs_confirmation を返す
+        (タグづくりは 2 回目の生成になるので、「描く」の操作を待つ)。そのあとの
+        送り直しは message_recorded を付け、発言を会話へ二重に残さない。
         """
         text = play.validate_chat_message(message)
         lang, user_settings = await self._context(language)
@@ -2412,11 +2617,15 @@ class HakoniwaService:
                 state = _load_state(await self._load(db, world_id))
             resident = logic.find_resident(state, resident_id)
             tracker = begin_cost_tracking()
+            single_call = novelai_aux_text_limited()
             if confirmed_instruction:
                 detection = {
                     "action": "transform",
                     "instruction": logic.validate_transform_text(confirmed_instruction),
                 }
+            elif single_call:
+                # はっきりした言い回しだけ規則で決め、残りは返事と同じ生成で分類させる
+                detection = play.detect_chat_alteration(text)
             else:
                 detection = await classify_chat_alteration(
                     state, resident, text, lang, novelai_model=novelai_model
@@ -2443,7 +2652,11 @@ class HakoniwaService:
                 }
             key = "ja" if lang == "ja" else "en"
             new_events: list[dict[str, Any]] = []
-            entries: list[dict[str, Any]] = [{"role": "player", "text": text}]
+            entries: list[dict[str, Any]] = (
+                []
+                if confirmed_instruction and message_recorded
+                else [{"role": "player", "text": text}]
+            )
             reply: dict[str, Any]
             if action == "clear":
                 if logic.current_transformation(state, resident):
@@ -2460,6 +2673,7 @@ class HakoniwaService:
                 # 分かるので違和感は少しだけ。望んだ姿かどうかで好感度も動く(画像の生成と並列)。
                 # 知らなければ原因の分からない書き換えなので、ほかの変身と同じだけ溜める
                 known = story.player_known(state)
+                # 1 回の生成にまとめる構成では別に採点しない(react が反応と一緒に決める)
                 impression = (
                     asyncio.create_task(
                         judge_transform_impression(
@@ -2471,7 +2685,7 @@ class HakoniwaService:
                             novelai_model=novelai_model,
                         )
                     )
-                    if known
+                    if known and not single_call
                     else None
                 )
                 try:
@@ -2487,6 +2701,7 @@ class HakoniwaService:
                             if known
                             else DISSONANCE_TRANSFORM_GAIN
                         ),
+                        from_chat=True,
                     )
                 except HakoniwaError as error:
                     reply = {
@@ -2497,31 +2712,88 @@ class HakoniwaService:
                     entries.append(reply)
                 else:
                     alteration["executed"] = True
-                    entries.append(
-                        {
-                            "role": "system",
-                            "text": CHAT_ALTERATION_RESULT["transform"][key].format(
-                                instruction=instruction
-                            ),
-                            "kind": "alteration",
-                        }
-                    )
                     reply = {
-                        "role": "resident",
-                        "text": _resident_line(new_events, resident_id)
-                        or CHAT_TRANSFORM_FALLBACK[key],
-                        "kind": "alteration_reaction",
+                        "role": "system",
+                        "text": CHAT_ALTERATION_RESULT["transform"][key].format(
+                            instruction=instruction
+                        ),
+                        "kind": "alteration",
                     }
-                    if impression is not None:
-                        state, moved = _move_player_affinity(
-                            state, resident_id, await impression
-                        )
-                        if moved:
-                            reply["affinity_delta"] = moved
                     entries.append(reply)
+                    if not single_call:
+                        # 反応をあとから見る構成では、本人の台詞は react が会話に残す
+                        reply = {
+                            "role": "resident",
+                            "text": _resident_line(new_events, resident_id)
+                            or CHAT_TRANSFORM_FALLBACK[key],
+                            "kind": "alteration_reaction",
+                        }
+                        if impression is not None:
+                            state, moved = _move_player_affinity(
+                                state, resident_id, await impression
+                            )
+                            if moved:
+                                reply["affinity_delta"] = moved
+                        entries.append(reply)
                 finally:
                     if impression is not None and not impression.done():
                         impression.cancel()
+            elif single_call:
+                history = play.chat_history(state, resident_id)
+                options = invites.invite_options(state, resident, nsfw=nsfw)
+                generated = await generate_chat_turn(
+                    state,
+                    resident,
+                    history,
+                    text,
+                    lang,
+                    rng,
+                    novelai_model=novelai_model,
+                    nsfw=nsfw,
+                    invite_kinds=list(options["kinds"]) if options else [],
+                    judge_alteration=play.alteration_candidate(text),
+                )
+                reply = {
+                    "role": "resident",
+                    "text": generated["text"],
+                    "source": generated["source"],
+                    "web_search": None,
+                }
+                state, moved = _move_player_affinity(
+                    state, resident_id, generated["delta"]
+                )
+                if moved:
+                    reply["affinity_delta"] = moved
+                if generated["invite"] and options:
+                    reply["invite"] = {
+                        "id": uuid.uuid4().hex[:12],
+                        **generated["invite"],
+                        "genders": options["genders"],
+                        "status": "open",
+                    }
+                    state = invites.mark_invited(state, resident_id)
+                entries.append(reply)
+                found = generated["alteration"]
+                if found["action"] == "clear":
+                    alteration.update({"action": "clear", "instruction": ""})
+                    if logic.current_transformation(state, resident):
+                        state = logic.clear_transformation(state, resident_id)
+                        result = CHAT_ALTERATION_RESULT["clear"][key]
+                        alteration["executed"] = True
+                    else:
+                        result = CHAT_ALTERATION_RESULT["not_transformed"][key]
+                    entries.append(
+                        {"role": "system", "text": result, "kind": "alteration"}
+                    )
+                elif found["action"] == "transform":
+                    # 絵のためのタグづくりは次の生成になるので、「描く」の操作を待つ
+                    alteration.update(
+                        {
+                            "action": "transform",
+                            "instruction": found["instruction"] or text,
+                            "needs_confirmation": True,
+                        }
+                    )
             else:
                 history = play.chat_history(state, resident_id)
                 # 好感度が「親密」以上なら、返事に添える誘いも決める(1人1日1回まで)
