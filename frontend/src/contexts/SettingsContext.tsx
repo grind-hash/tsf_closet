@@ -262,6 +262,12 @@ export interface SettingsState {
   historyLookbackCount: number;
   historyLookbackTargets: HistoryLookbackTargets;
 
+  // NovelAI でも以前の描き方(自動の生成・まとめての生成)を使うか。既定は 1 回の操作で 1 枚。
+  // バックエンドの users に保存し、localStorage には書かない
+  novelaiAutoGeneration: boolean;
+  // バックエンドのユーザー設定(novelaiAutoGeneration など)を読み終えたか。localStorage には書かない
+  userSettingsLoaded: boolean;
+
   // メモリ機能: ユーザーの好み・性的嗜好を保持するテキスト
   memoryText: string | null;
 }
@@ -342,6 +348,7 @@ type SettingsAction =
   | { type: "SET_TTS_STYLE_ID"; payload: string | null }
   | { type: "SET_TTS_OUTPUT_FORMAT"; payload: "wav" }
   | { type: "SET_HISTORY_LOOKBACK_COUNT"; payload: number }
+  | { type: "SET_NOVELAI_AUTO_GENERATION"; payload: boolean }
   | {
       type: "SET_HISTORY_LOOKBACK_TARGET";
       payload: { target: HistoryLookbackTarget; enabled: boolean };
@@ -409,6 +416,8 @@ export const defaultState: SettingsState = {
   ttsOutputFormat: "wav",
   historyLookbackCount: 10,
   historyLookbackTargets: { ...DEFAULT_HISTORY_LOOKBACK_TARGETS },
+  novelaiAutoGeneration: false,
+  userSettingsLoaded: false,
   memoryText: null,
 };
 
@@ -592,6 +601,8 @@ function settingsReducer(
       return { ...state, ttsStyleId: action.payload };
     case "SET_TTS_OUTPUT_FORMAT":
       return { ...state, ttsOutputFormat: action.payload };
+    case "SET_NOVELAI_AUTO_GENERATION":
+      return { ...state, novelaiAutoGeneration: action.payload };
     case "SET_HISTORY_LOOKBACK_COUNT":
       return {
         ...state,
@@ -701,6 +712,7 @@ interface SettingsContextType {
   setTtsStyleId: (styleId: string | null) => void;
   setTtsOutputFormat: (format: "wav") => void;
   setHistoryLookbackCount: (count: number) => void;
+  setNovelaiAutoGeneration: (enabled: boolean) => void;
   setHistoryLookbackTarget: (
     target: HistoryLookbackTarget,
     enabled: boolean,
@@ -868,6 +880,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             ttsStyleId: data.tts_style_id ?? null,
             ttsOutputFormat: data.tts_output_format ?? "wav",
             historyLookbackCount: data.history_lookback_count ?? 10,
+            novelaiAutoGeneration: data.novelai_auto_generation ?? false,
+            userSettingsLoaded: true,
           },
         });
       } catch (error) {
@@ -921,6 +935,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         novelaiImageModel: _ignored9,
         novelaiCuratedImageModel: _ignored10,
         memoryText: _ignored8,
+        novelaiAutoGeneration: _ignored11,
+        userSettingsLoaded: _ignored12,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1380,6 +1396,20 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const setNovelaiAutoGeneration = useCallback(async (enabled: boolean) => {
+    dispatch({ type: "SET_NOVELAI_AUTO_GENERATION", payload: enabled });
+    try {
+      await updateUserSettings({ novelai_auto_generation: enabled });
+    } catch (error) {
+      // 保存できなければ画面の表示をバックエンドの判定(元の値)に戻す
+      dispatch({ type: "SET_NOVELAI_AUTO_GENERATION", payload: !enabled });
+      console.error(
+        "Failed to save novelai_auto_generation to backend:",
+        error,
+      );
+    }
+  }, []);
+
   const setHistoryLookbackTarget = useCallback(
     (target: HistoryLookbackTarget, enabled: boolean) => {
       dispatch({
@@ -1488,6 +1518,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setTtsStyleId,
       setTtsOutputFormat,
       setHistoryLookbackCount,
+      setNovelaiAutoGeneration,
       setHistoryLookbackTarget,
       memoryText: state.memoryText,
       setMemoryText,
@@ -1566,6 +1597,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setTtsStyleId,
       setTtsOutputFormat,
       setHistoryLookbackCount,
+      setNovelaiAutoGeneration,
       setHistoryLookbackTarget,
       setMemoryText,
       loadMemoryText,

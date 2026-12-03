@@ -247,6 +247,9 @@ export const salon = {
     experienceFailed:
       "Could not draw the dream. Try again, or check out as is.",
     experienceRetry: "Draw the dream again",
+    experienceReady:
+      "You are using NovelAI, so the dream scene is drawn when you press Draw the dream. You can also check out without it.",
+    experienceDraw: "Draw the dream",
     sensitiveFallback:
       "An adult request could not be written for this customer, so this visit uses an all-ages request.",
     sensitiveFallbackMinor:

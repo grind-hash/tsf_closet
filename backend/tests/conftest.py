@@ -23,6 +23,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 from gateway.databases import base as db_base
+from gateway.services import image_generation
 
 
 def _enable_foreign_keys(dbapi_connection, _connection_record) -> None:
@@ -102,3 +103,14 @@ def isolated_db(
         sync_factory=sync_factory,
     )
     sync_engine.dispose()
+
+
+@pytest.fixture(autouse=True)
+def _skip_novelai_image_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
+    """単体テストはリクエストの外からサービスを呼ぶため、NovelAI 画像生成の枠の確認を外す。
+
+    枠そのものの挙動は test_novelai_generation_guard.py で確かめる。
+    """
+    monkeypatch.setattr(
+        image_generation, "consume_novelai_image_generation", lambda: None
+    )

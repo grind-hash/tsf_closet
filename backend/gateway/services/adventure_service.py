@@ -11,7 +11,7 @@ import re
 import shutil
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncGenerator, Iterable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -42,6 +42,7 @@ from ..consts.adventure_partner_portrait import (
     PARTNER_PORTRAIT_GENERATED,
     PARTNER_PORTRAIT_NOT_REQUESTED,
     PARTNER_PORTRAIT_PARTNER_ABSENT,
+    PARTNER_PORTRAIT_PENDING,
     PARTNER_PORTRAIT_SCENE_UNCHANGED,
     PARTNER_PORTRAIT_VISUAL_FAILED,
     normalize_partner_portrait_status,
@@ -164,6 +165,7 @@ from .adventure_romance import (
     strip_romance_time_of_day,
 )
 from .adventure_template_loader import SCENARIO_TEMPLATES, template_localized
+from .aux_text_routing import aux_text_generation
 from .avatar_service import (
     avatar_exists,
     avatar_file_url,
@@ -206,7 +208,12 @@ from .portrait_generation import (
     portrait_prompt_suffix,
 )
 from .prompts import enhance_prompt_for_novelai
-from .providers import Provider, resolve_image_provider, resolve_text_provider
+from .providers import (
+    Provider,
+    image_generation_needs_click,
+    resolve_image_provider,
+    resolve_text_provider,
+)
 from .session import DEFAULT_USER_ID, session_store
 from .source_snapshot import (
     CLOTHING_TAG_PATTERN,
@@ -243,6 +250,14 @@ def _run_image_seed(state: dict[str, Any]) -> int:
     seed = random.randint(0, _IMAGE_SEED_MAX)
     state["image_seed"] = seed
     return seed
+
+
+def _pending_image_steps(state: dict[str, Any]) -> list[str]:
+    """NovelAI で描く操作を待っている絵の種類(描く順)。"""
+    plan = state.get("pending_images")
+    if not isinstance(plan, dict):
+        return []
+    return [str(step) for step in plan.get("steps") or []]
 
 
 def _image_calls_parallelizable() -> bool:
@@ -2377,6 +2392,8 @@ class _TurnArtifacts:
     background_path: Path | None = None
     background_cache: dict[str, str] | None = None
     image_path: Path | None = None
+    # NovelAI で描かずに残した絵の段取り(draw_pending_image で 1 枚ずつ描く)
+    pending_images: dict[str, Any] | None = None
     failures: list[tuple[str, Exception]] = field(default_factory=list)
     resolution_done: bool = False
     visual_done: bool = False
@@ -2822,6 +2839,7 @@ When previous_image_tags is provided, treat it as the wording a human editor del
 scene_tags contains only environment, camera, composition, lighting, and the observable interaction; it must not contain any character's gender, body, face, hair, or clothing. player_tags describes only the player from visual_state.appearance and visual_state.clothing. The player is always the primary subject in the center foreground. visual_state.clothing is authoritative and must never be replaced with an NPC outfit. npc_tags must contain one entry per NPC in main_characters, in the same order, describing only that NPC; every NPC is a secondary subject placed to the side or behind the player. Never merge player and NPC attributes. Do not add text, UI, split panels, or unstated changes. When authored_scene_tags is provided, reuse those environment tags as the base of scene_tags and only append concrete changes required by the narrative. When authored_visual_style is provided, keep visual_state.location and visual_state.surroundings aligned with it unless the narrative explicitly moves the scene to a new place after a successful exit.
 {_IDENTITY_TAGS_INSTRUCTION}{layer_rule}{romance_rule}{inventory_rule}"""
 
+    @aux_text_generation
     async def _generate_structured_output(
         self,
         model: type[_StructuredOutputT],
@@ -3423,7 +3441,11 @@ The objective must name a concrete target and an observable end condition that c
             image_model=effective_image_model,
         )
         try:
-            await self._generate_opening_visuals(run_id)
+            if image_generation_needs_click():
+                # NovelAI は生成ごとに人の操作が要るため、開幕の絵も「描く」で 1 枚ずつ
+                await self._plan_opening_visuals(run_id)
+            else:
+                await self._generate_opening_visuals(run_id)
         except Exception:
             logger.exception(
                 "Adventure opening visual generation failed: run_id=%s", run_id
@@ -5797,6 +5819,25 @@ The objective must name a concrete target and an observable end condition that c
         draw_partner_portrait = (
             romance_sim is not None and job.generate_partner_portrait
         )
+        if image_generation_needs_click():
+            # NovelAI は生成ごとに人の操作が要るため、手番では描かずに段取りだけを
+            # 残し、「描く」を押すたびに 1 枚ずつ描く(draw_pending_image)
+            await self._queue_pending_turn_images(
+                job,
+                queue,
+                visual=visual,
+                companion=companion,
+                location_changed=location_changed,
+                enable_composite=enable_composite,
+                skip_player_portrait=skip_player_portrait,
+                draw_partner_portrait=draw_partner_portrait,
+                redraw_from_reference=clothing_changed or item_actions,
+                worn_items=resolved_worn_items,
+                identity=identity_override,
+                partner_identity=partner_identity_override,
+                skip_partner=skip_partner,
+            )
+            return
         # 合成シーンは立ち絵の設定に関わらず毎ターン描き直すため、
         # 画像工程が全く無くなるのは非合成モードのときだけ
         if not enable_composite and skip_player_portrait and not draw_partner_portrait:
@@ -5960,6 +6001,116 @@ The objective must name a concrete target and an observable end condition that c
             logger.warning("Adventure turn image generation failed: %s", error)
             await queue.put(("image_error", error))
 
+    async def _queue_pending_turn_images(
+        self,
+        job: _TurnVisualJob,
+        queue: asyncio.Queue[tuple[str, Any]],
+        *,
+        visual: AdventureVisualOutput,
+        companion: bool,
+        location_changed: bool,
+        enable_composite: bool,
+        skip_player_portrait: bool,
+        draw_partner_portrait: bool,
+        redraw_from_reference: bool,
+        worn_items: list[str] | None,
+        identity: str,
+        partner_identity: str,
+        skip_partner: Callable[[str], Awaitable[None]],
+    ) -> None:
+        """NovelAI の手番: 絵は描かず、描く順と描くための材料を images_pending で積む。
+
+        描かずに済む背景(同じ場所・時間帯の描き置き)はこの場で反映する。手番中と
+        同じ材料(タグ・シード・同一性署名)で描けるよう、draw_pending_image へ渡す。
+        """
+        run = job.run
+        state = job.state
+        romance_sim = job.contexts.romance_sim
+        steps: list[str] = []
+        background: dict[str, Any] | None = None
+        if romance_sim is not None and not (
+            companion
+            and not location_changed
+            and getattr(run, "background_image_path", None)
+        ):
+            background_slot: str | None
+            if companion:
+                background_slot = None
+                background_tags = strip_romance_time_of_day(visual.scene_tags)
+            else:
+                _, background_slot = romance_day_slot(run.turn_count + 1)
+                background_tags = apply_romance_time_of_day(
+                    visual.scene_tags, background_slot
+                )
+            location = str(visual.visual_state.location or "")
+            if await self._romance_background_needs_drawing(
+                run.id, location=location, slot=background_slot
+            ):
+                steps.append("background")
+                background = {
+                    "scene_tags": background_tags,
+                    "location": location,
+                    "slot": background_slot,
+                }
+            else:
+                # 描き置きがあれば生成せずに差し替わる(無ければ今の背景のまま)
+                try:
+                    cached = await self._ensure_romance_background_unlocked(
+                        run.id,
+                        scene_tags=background_tags,
+                        location=location,
+                        slot=background_slot,
+                        nsfw_mode=bool(run.nsfw_mode),
+                    )
+                except Exception as error:
+                    logger.warning(
+                        "Adventure romance background lookup failed: %s", error
+                    )
+                    cached = None
+                if cached is not None:
+                    await queue.put(("background", cached))
+        if not skip_player_portrait:
+            steps.append("portrait")
+        partner_tags = ""
+        if draw_partner_portrait and romance_sim is not None:
+            partner_tags = _romance_partner_turn_portrait_tags(
+                list(visual.visual_state.main_characters),
+                list(visual.npc_tags),
+                str(romance_sim.get("partner_name") or ""),
+                str(romance_sim.get("partner_appearance") or ""),
+            )
+            if partner_tags:
+                steps.append("partner")
+        if enable_composite:
+            steps.append("composite")
+        await skip_partner(
+            PARTNER_PORTRAIT_PENDING
+            if partner_tags
+            else PARTNER_PORTRAIT_PARTNER_ABSENT
+        )
+        if steps:
+            await queue.put(
+                (
+                    "images_pending",
+                    {
+                        "phase": "turn",
+                        "turn_number": run.turn_count + 1,
+                        "steps": steps,
+                        "drawn": [],
+                        "prompt": visual.model_dump(mode="json"),
+                        "redraw_from_reference": redraw_from_reference,
+                        "worn_items": worn_items,
+                        "seed": _run_image_seed(state),
+                        "identity": identity,
+                        "partner_identity": partner_identity,
+                        "background": background,
+                        "partner_tags": partner_tags,
+                    },
+                )
+            )
+        await queue.put(("portrait_skipped", None))
+        await queue.put(("image_skipped", None))
+
     async def _collect_turn_artifacts(
         self,
         queue: asyncio.Queue[tuple[str, Any]],
@@ -6033,6 +6184,12 @@ The objective must name a concrete target and an observable end condition that c
                     artifacts.image_done = True
                 elif kind == "image_skipped":
                     artifacts.image_done = True
+                elif kind == "images_pending":
+                    artifacts.pending_images = payload
+                    yield {
+                        "event": "images_pending",
+                        "data": {"steps": list(payload.get("steps") or [])},
+                    }
         finally:
             await asyncio.gather(resolution_task, visual_task, return_exceptions=True)
 
@@ -6314,6 +6471,8 @@ The objective must name a concrete target and an observable end condition that c
             next_state["background_cache"] = artifacts.background_cache
         if artifacts.background_path is not None:
             next_state["background_image_path"] = str(artifacts.background_path)
+        # NovelAI で描く操作を待つ絵。前の手番の残りは持ち越さない
+        next_state["pending_images"] = artifacts.pending_images
 
         if artifacts.image_path is not None:
             turn_image_path = str(artifacts.image_path)
@@ -6884,6 +7043,7 @@ The objective must name a concrete target and an observable end condition that c
                 "invalid_image_prompt", "場面の見た目を解析できませんでした"
             ) from error
 
+    @aux_text_generation
     async def _generate_image_prompt_output(
         self,
         visual_state: dict[str, Any],
@@ -8092,6 +8252,335 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                     persisted_run.updated_at = datetime.now()
                     await db.commit()
 
+    async def _romance_background_needs_drawing(
+        self, run_id: str, *, location: str, slot: str | None
+    ) -> bool:
+        """_ensure_romance_background_unlocked が新しく描くことになるか(描き置きが無い)。"""
+        location_key = romance_location_key(location)
+        if not location_key:
+            return False
+        key = location_key if slot is None else f"{location_key}|{slot}"
+        run = await self.get_run_orm(run_id)
+        cache = _json_load(run.state_json, {}).get("background_cache")
+        cache = dict(cache) if isinstance(cache, dict) else {}
+        cached_name = cache.get(key)
+        if (
+            cached_name
+            and (self._images_dir / run_id / Path(str(cached_name)).name).is_file()
+        ):
+            return False
+        return len(cache) < ROMANCE_BACKGROUND_CACHE_MAX
+
+    @staticmethod
+    def _opening_partner_tags(
+        state: dict[str, Any], image_prompt: AdventureImagePromptOutput
+    ) -> str:
+        """開幕に描く攻略対象の立ち絵タグ(romance 以外は空)。"""
+        sim_state = state.get("sim")
+        if not isinstance(sim_state, dict):
+            return ""
+        partner_entry, partner_tags = _romance_partner_visual_entry(
+            list(state.get("visual_state", {}).get("main_characters") or []),
+            list(image_prompt.npc_tags),
+            str(sim_state.get("partner_name") or ""),
+        )
+        if partner_tags:
+            return partner_tags
+        clothing = partner_entry["clothing"] if partner_entry else ""
+        return ", ".join(
+            part
+            for part in (str(sim_state.get("partner_appearance") or ""), clothing)
+            if part
+        )
+
+    async def _plan_opening_visuals(self, run_id: str) -> None:
+        """NovelAI の開幕: 絵は描かず、描く順と材料を state の pending_images に残す。
+
+        画像プロンプトの準備と同一性署名の確定は _generate_opening_visuals と同じ。
+        """
+        async with self._run_locks[run_id]:
+            run = await self.get_run_orm(run_id)
+            state = _json_load(run.state_json, {})
+            (
+                prepared_prompt,
+                _outfit_changed,
+                _nsfw_mode,
+                _use_precise_reference,
+                _extra_negative,
+                image_prompt,
+            ) = await self._prepare_image_prompt(
+                run,
+                state,
+                redraw_from_reference=True,
+                prompt_override=None,
+                turn_number=1,
+            )
+            await self._persist_opening_identity(run_id, state, image_prompt)
+            run = await self.get_run_orm(run_id)
+            state = _json_load(run.state_json, {})
+            companion = bool(state.get("companion_mode")) and isinstance(
+                state.get("sim"), dict
+            )
+            partner_tags = self._opening_partner_tags(state, image_prompt)
+            steps = ["background", "portrait"]
+            if partner_tags:
+                steps.append("partner")
+            if bool(state.get("enable_composite_scene")) and not companion:
+                steps.append("composite")
+            state["pending_images"] = {
+                "phase": "opening",
+                "turn_number": 0,
+                "steps": steps,
+                "drawn": [],
+                "prompt": image_prompt.model_dump(mode="json"),
+                "redraw_from_reference": True,
+                "worn_items": None,
+                "seed": _run_image_seed(state),
+                "identity": None,
+                "partner_identity": None,
+                "background": {
+                    "scene_tags": prepared_prompt.scene_tags,
+                    "location": str(
+                        state.get("visual_state", {}).get("location") or ""
+                    ),
+                    "slot": None,
+                    "companion": companion,
+                },
+                "partner_tags": partner_tags,
+            }
+            async with self._persist_locks[run_id], async_session_factory() as db:
+                persisted_run = await db.get(AdventureRun, run_id)
+                if persisted_run is None:
+                    raise AdventureError(
+                        "run_not_found", "アドベンチャーが見つかりません"
+                    )
+                persisted_state = _json_load(persisted_run.state_json, {})
+                persisted_state["pending_images"] = state["pending_images"]
+                persisted_state["image_seed"] = state.get("image_seed")
+                persisted_run.state_json = json.dumps(
+                    persisted_state, ensure_ascii=False
+                )
+                await db.commit()
+
+    async def draw_pending_image(self, run_id: str) -> dict[str, Any]:
+        """NovelAI で手番・開幕に残した絵のうち、次の 1 枚だけを描く(1 回の操作で 1 枚)。
+
+        返り値の event は SSE のイベント名(background_image / portrait_image /
+        partner_image / image)、remaining は残りの描く順。描けなかったときは段取りを
+        残したまま例外にし、押し直しで同じ絵を描く。
+        """
+        tracker = begin_cost_tracking()
+        async with self._run_locks[run_id]:
+            run = await self.get_run_orm(run_id)
+            state = _json_load(run.state_json, {})
+            plan = state.get("pending_images")
+            steps = _pending_image_steps(state)
+            if not isinstance(plan, dict) or not steps:
+                raise AdventureError("no_pending_image", "描く絵が残っていません")
+            step = steps[0]
+            turn_id = None
+            if plan.get("phase") != "opening":
+                async with async_session_factory() as db:
+                    latest_turn = await db.scalar(
+                        select(AdventureTurn)
+                        .where(AdventureTurn.run_id == run.id)
+                        .order_by(AdventureTurn.turn_number.desc())
+                        .limit(1)
+                    )
+                turn_id = latest_turn.id if latest_turn else None
+            event, path, extra_state = await self._draw_pending_step(
+                run, plan, step, turn_id=turn_id
+            )
+            remaining = await self._finish_pending_step(
+                run_id, step, turn_id=turn_id, extra_state=extra_state
+            )
+        result: dict[str, Any] = {
+            "step": step,
+            "event": event,
+            "image_url": self.image_url(run_id, path) if path is not None else None,
+            "turn_id": turn_id,
+            "remaining": remaining,
+        }
+        if tracker.total_usd > 0:
+            result["cost_usd"] = tracker.total_usd
+        return result
+
+    async def _draw_pending_step(
+        self,
+        run: AdventureRun,
+        plan: dict[str, Any],
+        step: str,
+        *,
+        turn_id: str | None,
+    ) -> tuple[str, Path | None, dict[str, Any]]:
+        """pending_images の 1 工程を描く。(イベント名, 画像, state へ書き足す値) を返す。"""
+        opening = plan.get("phase") == "opening"
+        turn_number = int(plan.get("turn_number") or 0)
+        prompt_data = plan.get("prompt") or {}
+        prompt: AdventureImagePromptOutput = (
+            AdventureImagePromptOutput.model_validate(prompt_data)
+            if opening
+            else AdventureVisualOutput.model_validate(prompt_data)
+        )
+        seed = plan.get("seed")
+        identity = plan.get("identity")
+        partner_identity = plan.get("partner_identity")
+        worn_items = plan.get("worn_items")
+        redraw = bool(plan.get("redraw_from_reference"))
+        drawn = [str(item) for item in plan.get("drawn") or []]
+        if step == "background":
+            background = plan.get("background") or {}
+            scene_tags = str(background.get("scene_tags") or prompt.scene_tags)
+            if opening and not background.get("companion"):
+                path = await self._generate_background_image_unlocked(
+                    run.id, scene_tags=scene_tags, nsfw_mode=bool(run.nsfw_mode)
+                )
+                # 合成場面を描かない開幕は、背景をそのまま場面の絵にする
+                extra = (
+                    {}
+                    if "composite" in _pending_image_steps({"pending_images": plan})
+                    else {"current_image_path": str(path)}
+                )
+                return "background_image", path, extra
+            if opening:
+                scene_tags = strip_romance_time_of_day(scene_tags)
+            ensured = await self._ensure_romance_background_unlocked(
+                run.id,
+                scene_tags=scene_tags,
+                location=str(background.get("location") or ""),
+                slot=background.get("slot"),
+                nsfw_mode=bool(run.nsfw_mode),
+            )
+            if ensured is None:
+                return "background_image", None, {}
+            path, cache = ensured
+            extra = {"background_cache": cache, "background_image_path": str(path)}
+            if opening and "composite" not in plan.get("steps", []):
+                extra["current_image_path"] = str(path)
+            return "background_image", path, extra
+        if step == "portrait":
+            path, _ = await self._generate_portrait_unlocked(
+                run.id,
+                turn_id,
+                redraw_from_reference=redraw,
+                prompt_override=prompt,
+                turn_number=turn_number,
+                worn_items_override=worn_items,
+                seed_override=seed,
+                identity_tags_override=identity,
+                partner_identity_override=partner_identity,
+            )
+            return "portrait_image", path, {}
+        if step == "partner":
+            path = await self._generate_partner_portrait_unlocked(
+                run.id,
+                partner_tags=str(plan.get("partner_tags") or ""),
+                turn_number=turn_number,
+                seed_override=seed,
+                partner_identity_override=partner_identity,
+            )
+            return "partner_image", path, {}
+        if step == "composite":
+            # 前の工程で描いた背景・立ち絵を参照する(描いていなければ前の 1 枚)
+            current = await self.get_run_orm(run.id)
+            current_state = _json_load(current.state_json, {})
+            background_file = _stored_image(
+                getattr(current, "background_image_path", None)
+            )
+            portrait_file = _stored_image(getattr(current, "portrait_image_path", None))
+            partner_file = (
+                _stored_image(current_state.get("partner_portrait_path"))
+                if "partner" in drawn
+                else None
+            )
+            path, _ = await self._generate_image_unlocked(
+                run.id,
+                turn_id,
+                redraw_from_reference=redraw,
+                prompt_override=prompt,
+                turn_number=turn_number,
+                source_image_override=background_file.read_bytes()
+                if background_file is not None
+                else None,
+                character_reference_image_override=portrait_file.read_bytes()
+                if portrait_file is not None
+                else None,
+                character_reference_is_fresh="portrait" in drawn,
+                partner_reference_image_override=partner_file.read_bytes()
+                if partner_file is not None
+                else None,
+                worn_items_override=worn_items,
+                seed_override=seed,
+                identity_tags_override=identity,
+                partner_identity_override=partner_identity,
+            )
+            return "image", path, {}
+        raise AdventureError("no_pending_image", "描く絵が残っていません")
+
+    async def _finish_pending_step(
+        self,
+        run_id: str,
+        step: str,
+        *,
+        turn_id: str | None,
+        extra_state: dict[str, Any],
+    ) -> list[str]:
+        """描いた工程を段取りから外し、run の state と最新手番の記録へ反映する。"""
+        async with self._persist_locks[run_id], async_session_factory() as db:
+            persisted_run = await db.get(AdventureRun, run_id)
+            if persisted_run is None:
+                raise AdventureError("run_not_found", "アドベンチャーが見つかりません")
+            current_image_path = extra_state.get("current_image_path")
+            state_updates = {
+                key: value
+                for key, value in extra_state.items()
+                if key != "current_image_path"
+            }
+
+            def advance(target: dict[str, Any]) -> list[str]:
+                plan = target.get("pending_images")
+                remaining: list[str] = []
+                if isinstance(plan, dict):
+                    remaining = [
+                        str(item) for item in plan.get("steps") or [] if item != step
+                    ]
+                    plan = {
+                        **plan,
+                        "steps": remaining,
+                        "drawn": [*plan.get("drawn", []), step],
+                    }
+                    target["pending_images"] = plan if remaining else None
+                target.update(state_updates)
+                if step == "partner" and target.get("partner_portrait_path"):
+                    target["partner_portrait_status"] = PARTNER_PORTRAIT_GENERATED
+                return remaining
+
+            persisted_state = _json_load(persisted_run.state_json, {})
+            remaining = advance(persisted_state)
+            persisted_run.state_json = json.dumps(persisted_state, ensure_ascii=False)
+            if current_image_path:
+                persisted_run.current_image_path = current_image_path
+            persisted_run.updated_at = datetime.now()
+            if turn_id:
+                # 手番の記録(巻き戻し・フレーム表示)にも、描いた絵と残りをそろえる
+                persisted_turn = await db.get(AdventureTurn, turn_id)
+                if persisted_turn is not None and persisted_turn.run_id == run_id:
+                    delta = _json_load(persisted_turn.state_delta_json, {})
+                    for key in (
+                        "partner_portrait_path",
+                        "partner_portrait_status",
+                        "background_image_path",
+                        "last_image_prompt",
+                    ):
+                        if key in persisted_state:
+                            delta[key] = persisted_state[key]
+                    advance(delta)
+                    persisted_turn.state_delta_json = json.dumps(
+                        delta, ensure_ascii=False
+                    )
+            await db.commit()
+        return remaining
+
     def image_url(self, run_id: str, image_path: Path) -> str:
         return f"/adventure/images/{run_id}/{image_path.name}"
 
@@ -8731,6 +9220,8 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             if "reality_costs" in state or reality_cost_enabled(state)
             else None,
             "turns": serialized_turns,
+            # NovelAI で描く操作を待っている絵(描く順)。無ければ空
+            "pending_image_steps": _pending_image_steps(state),
             "created_at": run.created_at.isoformat() if run.created_at else None,
             "updated_at": run.updated_at.isoformat() if run.updated_at else None,
         }

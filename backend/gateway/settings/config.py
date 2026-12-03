@@ -237,9 +237,6 @@ class Settings:
     novelai_curated_inpaint_model: str = os.getenv(
         "NOVELAI_CURATED_INPAINT_MODEL", "nai-diffusion-4-5-curated-inpainting"
     )
-    novelai_inpaint_fallback_model: str = os.getenv(
-        "NOVELAI_INPAINT_FALLBACK_MODEL", ""
-    )
     novelai_inpaint_action: str = os.getenv("NOVELAI_INPAINT_ACTION", "infill")
     novelai_size: str = os.getenv("NOVELAI_SIZE", "portrait")
     novelai_steps: int = int(os.getenv("NOVELAI_STEPS", "28"))

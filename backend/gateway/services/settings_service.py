@@ -12,7 +12,14 @@ from ..consts.novelai_models import DEFAULT_NSFW_IMAGE_MODEL, DEFAULT_SFW_IMAGE_
 from ..consts.novelai_text_models import DEFAULT_NOVELAI_TEXT_MODEL
 from ..databases.base import async_session_factory
 from ..databases.models import User
+from .aux_text_routing import (
+    AUX_TEXT_PROVIDER_DEFAULT,
+    normalize_aux_text_provider,
+    set_aux_text_provider,
+)
 from .history_context import clamp_history_lookback_count
+from .novelai_generation_guard import set_novelai_auto_generation
+from .providers import aux_text_provider_options
 
 DEFAULT_USER_ID = "default-user"
 
@@ -48,6 +55,8 @@ class SettingsService:
             "tts_style_id": None,
             "tts_output_format": "wav",
             "history_lookback_count": HISTORY_LOOKBACK_DEFAULT,
+            "novelai_auto_generation": False,
+            "aux_text_provider": AUX_TEXT_PROVIDER_DEFAULT,
         }
 
     @staticmethod
@@ -81,6 +90,13 @@ class SettingsService:
             "history_lookback_count": clamp_history_lookback_count(
                 getattr(user, "history_lookback_count", None)
             ),
+            "novelai_auto_generation": bool(
+                getattr(user, "novelai_auto_generation", 0)
+            ),
+            "aux_text_provider": normalize_aux_text_provider(
+                getattr(user, "aux_text_provider", None)
+            )
+            or AUX_TEXT_PROVIDER_DEFAULT,
         }
 
     async def _get_user_settings_with_session(
@@ -122,6 +138,8 @@ class SettingsService:
         tts_style_id: str | None = None,
         tts_output_format: str | None = None,
         history_lookback_count: int | None = None,
+        novelai_auto_generation: bool | None = None,
+        aux_text_provider: str | None = None,
     ) -> dict:
         has_updates = any(
             value is not None
@@ -144,6 +162,8 @@ class SettingsService:
                 tts_style_id,
                 tts_output_format,
                 history_lookback_count,
+                novelai_auto_generation,
+                aux_text_provider,
             )
         )
 
@@ -219,10 +239,38 @@ class SettingsService:
                     history_lookback_count
                 )
 
+            if novelai_auto_generation is not None:
+                user.novelai_auto_generation = 1 if novelai_auto_generation else 0
+            if aux_text_provider is not None:
+                if aux_text_provider == AUX_TEXT_PROVIDER_DEFAULT:
+                    user.aux_text_provider = None
+                elif aux_text_provider in aux_text_provider_options():
+                    user.aux_text_provider = aux_text_provider
+                else:
+                    # 設定の無い送り先は選ばせない(呼ぶと失敗するため)
+                    raise ValueError(
+                        f"Aux text provider '{aux_text_provider}' is not configured."
+                    )
+
             if has_updates:
                 await session.commit()
 
-            return self._serialize_user_settings(user)
+            serialized = self._serialize_user_settings(user)
+            if user_id == DEFAULT_USER_ID:
+                self._apply_generation_settings(serialized)
+            return serialized
+
+    @staticmethod
+    def _apply_generation_settings(current: dict) -> None:
+        set_novelai_auto_generation(current["novelai_auto_generation"])
+        set_aux_text_provider(current["aux_text_provider"])
+
+    async def load_generation_settings(self) -> None:
+        """保存されている生成の設定を反映する(起動時)。
+
+        「NovelAI でも以前の描き方を使う」と「補助の文章生成」の送り先。
+        """
+        self._apply_generation_settings(await self.get_user_settings())
 
     async def get_self_profile(
         self,

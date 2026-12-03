@@ -318,7 +318,28 @@ export const adventure = {
       not_requested: "この手番は立ち絵を描かない設定だったため",
       failed: "立ち絵の生成に失敗したため",
       visual_failed: "場面の読み取りに失敗したため",
+      pending: "まだ描いていないため",
       unknown: "理由は記録されていません",
+    },
+  },
+  drawOnClickNotice: {
+    title: "絵の描き方が変わりました",
+    reason:
+      "NovelAI の API 利用方針では、生成のたびに人が操作して始めることが求められています。これに合わせて、NovelAI を使っているときは、手番やシナリオ開始のときに絵を自動で描かなくなりました。",
+    howTo:
+      "メッセージ窓の右上に出る「絵を描く」を押すと、背景・主人公の立ち絵・攻略対象の立ち絵・場面の順に、1回につき1枚ずつ描きます。描かずに次の手番へ進むこともできます。",
+    previous:
+      "設定画面の「NovelAI でも以前の描き方を使う」で以前の描き方に戻せますが、この動きは方針に沿わないものを含むため、NovelAI のアカウントが利用停止などの対象になるおそれがあります。",
+    confirm: "わかりました",
+  },
+  drawPending: {
+    button: "絵を描く：{{step}}（残り{{count}}枚）",
+    hint: "NovelAI の利用方針に合わせて、絵は1回押すごとに1枚ずつ描きます。描かずに次の手番へ進むこともできます。",
+    steps: {
+      background: "背景",
+      portrait: "主人公の立ち絵",
+      partner: "攻略対象の立ち絵",
+      composite: "場面",
     },
   },
   regeneratePartnerPortrait: "攻略対象の立ち絵を再生成",
@@ -341,6 +362,8 @@ export const adventure = {
   preparing: "シナリオを準備中...",
   preparingTitle: "シナリオを準備しています",
   preparingDetail: "開始場面の物語と画像を生成中です。",
+  preparingDetailDrawLater:
+    "開始場面の物語を生成中です。絵は始まってから「絵を描く」で1枚ずつ描けます。",
   preparingNote:
     "生成には2分以上かかる場合があります。このまま画面を開いてお待ちください。",
   noRuns: "保存されたシナリオはありません",
@@ -690,6 +713,8 @@ export const adventure = {
   anlasBadgeV5: "V5",
   anlasWarnBody:
     "精密参照が有効なため、このターンの画像生成で追加のAnlasを消費します（見積もり: {{estimate}}、1参照あたり5 Anlas）。続行しますか？",
+  anlasWarnDrawBody:
+    "精密参照が有効なため、この絵（{{step}}）の生成で追加のAnlasを消費します（見積もり: {{estimate}}、1参照あたり5 Anlas）。描きますか？",
   anlasWarnStartBody:
     "精密参照が有効なため、開始時の画像生成から追加のAnlasを消費します（見積もり: {{estimate}}、1参照あたり5 Anlas）。開始しますか？",
   anlasEstimateExact: "{{value}} Anlas",

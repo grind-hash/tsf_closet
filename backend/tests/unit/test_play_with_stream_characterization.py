@@ -19,6 +19,7 @@ import pytest
 
 from gateway.models import SessionStats
 from gateway.services import game_service as gs_module
+from gateway.services import novelai_generation_guard as novelai_guard
 from gateway.services.achievements import AchievementStats
 from gateway.services.game_service import GameService
 from gateway.services.llm_service import LLMServiceError
@@ -631,7 +632,31 @@ async def test_action_text_error_uses_fallback_chunk(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_action_surroundings_image_on_novelai(monkeypatch, tmp_path) -> None:
+async def test_action_surroundings_image_needs_its_own_action_on_novelai(
+    monkeypatch,
+) -> None:
+    # NovelAI は生成ごとに人の操作が要るため、行動の画像に続けて 2 枚目を描かない
+    monkeypatch.setattr(novelai_guard, "_auto_generation", False)
+    harness = _build(monkeypatch, provider="novelai", store=FakeSessionStore())
+    surroundings = AsyncMock(return_value=(b"surroundings", 0.2, 77))
+    monkeypatch.setattr(harness.service, "_generate_surroundings_image", surroundings)
+    events = await _run(
+        harness,
+        instruction="街を歩く",
+        instruction_type="action",
+        enable_surroundings_image=True,
+    )
+
+    assert "surroundings_image" not in _types(events)
+    surroundings.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_action_surroundings_image_with_previous_drawing_setting(
+    monkeypatch, tmp_path
+) -> None:
+    # 設定の「NovelAI でも以前の描き方を使う」が ON なら、以前と同じく続けて描く
+    monkeypatch.setattr(novelai_guard, "_auto_generation", True)
     store = FakeSessionStore(
         latest_history=SimpleNamespace(
             after_description="current look", feeling_text="", instruction="x"

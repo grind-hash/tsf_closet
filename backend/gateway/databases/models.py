@@ -80,6 +80,14 @@ class User(Base):
     history_lookback_count: Mapped[int] = mapped_column(
         Integer, default=10, nullable=False, server_default="10"
     )
+    # NovelAI でも以前の描き方(自動の生成・まとめての生成)を使うか。既定の 0 は
+    # 1 回の操作で 1 枚(services/novelai_generation_guard を参照)
+    novelai_auto_generation: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False, server_default="0"
+    )
+    # 補助の文章生成(計画・判定・タグ変換・要約など)を NovelAI の代わりに送る先。
+    # "openrouter" / "selfhost"。NULL は変えない(services/aux_text_routing を参照)
+    aux_text_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
     self_profile_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     memory_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Prompt Expander 専用設定（JSON）。スキーマは services/prompt_expander_service.PromptExpanderSettings

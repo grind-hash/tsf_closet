@@ -368,6 +368,14 @@
   }
 }
 
+/* NovelAI のとき 1 枚ずつ描く画面の、次に描く絵の行 */
+.hakoniwa-draw-stepper__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* --- 一覧と作成 --- */
 
 /* つくった世界の見出しと件数 */

@@ -24,6 +24,7 @@ from gateway.databases.models import (
     Session,
     User,
 )
+from gateway.services import adventure_service as adventure_module
 from gateway.services.adventure_romance import (
     apply_romance_outcome,
     clamp_romance_max_turns,
@@ -85,6 +86,11 @@ def _novelai_providers(monkeypatch):
     """
     monkeypatch.setattr(app_settings, "image_provider", "novelai")
     monkeypatch.setattr(app_settings, "feeling_provider", "novelai")
+    # 既存テストは手番・開幕で絵を続けて描く動き(設定「NovelAI でも以前の描き方を
+    # 使う」が ON のとき)を前提にしている。1 枚ずつ描く動きは個別テストで確かめる
+    monkeypatch.setattr(
+        adventure_module, "image_generation_needs_click", lambda *_args: False
+    )
 
 
 class FakeDatabase:
@@ -8805,3 +8811,101 @@ def test_serialize_run_and_turn_expose_reality_costs() -> None:
     assert payload["reality_costs_applied"][0]["type"] == "created"
     plain = service._serialize_turn(make_serializable_turn({"clues": []}))
     assert "reality_costs" not in plain
+
+
+@pytest.mark.asyncio
+async def test_novelai_turn_leaves_images_for_draw_clicks(
+    monkeypatch, tmp_path
+) -> None:
+    """NovelAI では手番中に描かず、描く順と材料を残して images_pending を送る。"""
+    monkeypatch.setattr(
+        adventure_module, "image_generation_needs_click", lambda *_args: True
+    )
+    service = AdventureService()
+    service._images_dir = tmp_path
+    run, persisted = _companion_stream_run(stale_status="generated")
+    monkeypatch.setattr(
+        service, "_romance_background_needs_drawing", AsyncMock(return_value=False)
+    )
+    partner = AsyncMock()
+
+    events = await _run_companion_turn(
+        service,
+        monkeypatch,
+        run,
+        persisted,
+        visual=AsyncMock(return_value=_companion_visual(scene_tags="campus, sunset")),
+        partner=partner,
+    )
+
+    assert events[-1]["event"] == "complete"
+    partner.assert_not_awaited()
+    pending = [event for event in events if event["event"] == "images_pending"]
+    assert [event["data"]["steps"] for event in pending] == [["partner"]]
+    saved = json.loads(persisted.state_json)
+    assert saved["pending_images"]["steps"] == ["partner"]
+    assert saved["pending_images"]["partner_tags"]
+    assert saved["pending_images"]["seed"] == saved["image_seed"]
+    assert saved["partner_portrait_status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_draw_pending_image_draws_one_step_per_call(
+    monkeypatch, tmp_path
+) -> None:
+    service = AdventureService()
+    service._images_dir = tmp_path
+    run, persisted = _companion_stream_run()
+    partner_path = tmp_path / "run-1" / "partner-4-abcd1234.png"
+    partner_path.parent.mkdir(parents=True)
+    partner_path.write_bytes(b"png")
+    state = json.loads(run.state_json)
+    state["partner_portrait_path"] = str(partner_path)
+    state["pending_images"] = {
+        "phase": "turn",
+        "turn_number": 4,
+        "steps": ["partner", "composite"],
+        "drawn": [],
+        "prompt": _companion_visual().model_dump(mode="json"),
+        "redraw_from_reference": False,
+        "worn_items": None,
+        "seed": 7,
+        "identity": "1boy",
+        "partner_identity": "1girl",
+        "background": None,
+        "partner_tags": "1girl, smile",
+    }
+    run.state_json = persisted.state_json = json.dumps(state, ensure_ascii=False)
+    partner = AsyncMock(return_value=partner_path)
+    composite = AsyncMock()
+    monkeypatch.setattr(service, "get_run_orm", AsyncMock(return_value=run))
+    monkeypatch.setattr(service, "_generate_partner_portrait_unlocked", partner)
+    monkeypatch.setattr(service, "_generate_image_unlocked", composite)
+    monkeypatch.setattr(
+        "gateway.services.adventure_service.async_session_factory",
+        _fake_database(persisted),
+    )
+
+    drawn = await service.draw_pending_image("run-1")
+
+    assert drawn["event"] == "partner_image"
+    assert drawn["remaining"] == ["composite"]
+    partner.assert_awaited_once()
+    assert partner.await_args.kwargs["partner_tags"] == "1girl, smile"
+    assert partner.await_args.kwargs["seed_override"] == 7
+    composite.assert_not_awaited()
+    saved = json.loads(persisted.state_json)
+    assert saved["pending_images"]["steps"] == ["composite"]
+    assert saved["pending_images"]["drawn"] == ["partner"]
+    assert saved["partner_portrait_status"] == "generated"
+
+
+@pytest.mark.asyncio
+async def test_draw_pending_image_without_plan_is_refused(monkeypatch) -> None:
+    service = AdventureService()
+    run, _persisted = _companion_stream_run()
+    monkeypatch.setattr(service, "get_run_orm", AsyncMock(return_value=run))
+
+    with pytest.raises(AdventureError) as caught:
+        await service.draw_pending_image("run-1")
+    assert caught.value.code == "no_pending_image"

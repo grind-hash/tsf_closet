@@ -113,6 +113,11 @@ export const characterChat = {
       "The chosen 3D model has been deleted, so the selection went back to automatic.",
     appearanceTagsOnly:
       'Only the appearance tags were updated. The displayed model does not change. Use "Redraw portrait" in the Appearance menu to draw the portrait.',
+    portraitPendingNotice:
+      'The portrait has not been drawn yet. Press "Draw new look" on the stage to draw one image.',
+    portraitPendingLabel:
+      "The portrait for the new look has not been drawn yet",
+    drawPendingPortrait: "Draw new look",
     changeAppearance: "Change appearance",
     appearancePickerTitle: "Choose an image for the appearance",
     regeneratePortrait: "Redraw portrait",
@@ -162,6 +167,8 @@ export const characterChat = {
     expressionVariantsGenerate: "Draw the chosen expressions ({{count}})",
     expressionVariantsCost:
       "Generates one image per expression (this takes a while). Redraw the variants after redrawing the portrait.",
+    expressionVariantsOnePerClick:
+      "Draws one expression at a time (one image per press). Redraw the variants after redrawing the portrait.",
     expressionAnlasBody:
       "The expression variants will be drawn with a precise reference. Each reference costs extra Anlas. Continue?",
     gestureHeading: "Gesture",

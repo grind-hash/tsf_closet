@@ -265,5 +265,6 @@ class AdventureImageRequest(BaseModel):
     npc_tags: list[str] = Field(default_factory=list, max_length=3)
     redraw_from_reference: bool = True
     # portrait は立ち絵だけを作り直す。生成失敗ターンからの復旧に使う。
-    # partner は romance の攻略対象の立ち絵だけを作り直す(対面会話モードの↻)
-    target: Literal["scene", "portrait", "partner"] = "scene"
+    # partner は romance の攻略対象の立ち絵だけを作り直す(対面会話モードの↻)。
+    # next は NovelAI で描く操作を待っている絵(pending_images)の次の 1 枚を描く
+    target: Literal["scene", "portrait", "partner", "next"] = "scene"

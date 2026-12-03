@@ -85,6 +85,14 @@ export interface UserSettingsResponse {
   tts_output_format?: "wav";
   /** プロンプト生成時の履歴遡及件数 (5..20, default 10) */
   history_lookback_count?: number;
+  /** NovelAI でも以前の描き方(自動の生成・まとめての生成)を使うか(default false) */
+  novelai_auto_generation?: boolean;
+  /** 補助の文章生成(計画・判定・タグ変換・要約など)の送り先。"default" は変えない */
+  aux_text_provider?: AuxTextProvider;
+  /** 補助の文章生成の送り先として選べるプロバイダー(設定済みのもの)。読み取り専用 */
+  aux_text_provider_options?: string[];
+  /** いまの構成で NovelAI へ文章生成を送ることがあるか。読み取り専用 */
+  novelai_text_in_use?: boolean;
   /** ENABLE_PROMPT_PREVIEW。読み取り専用(PUT では送らない) */
   enable_prompt_preview?: boolean;
   /** サーバーに TAVILY_API_KEY があるか(キャラチャットの Web 検索)。読み取り専用 */
@@ -92,6 +100,8 @@ export interface UserSettingsResponse {
   /** サーバーに WEATHER_LOCATION があるか(キャラチャットの天気)。読み取り専用 */
   weather_configured?: boolean;
 }
+
+export type AuxTextProvider = "default" | "openrouter" | "selfhost";
 
 /** PUT /api/settings/user に送る差分（未指定の項目は据え置き） */
 export type UserSettingsUpdate = Partial<UserSettingsResponse>;

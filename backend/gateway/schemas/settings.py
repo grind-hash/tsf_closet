@@ -46,6 +46,14 @@ class UserSettingsResponse(BaseModel):
     tts_style_id: str | None = None
     tts_output_format: Literal["wav"] = "wav"
     history_lookback_count: int = HISTORY_LOOKBACK_DEFAULT
+    novelai_auto_generation: bool = False
+    # 補助の文章生成の送り先。"default" は変えない
+    aux_text_provider: Literal["default", "openrouter", "selfhost"] = "default"
+    # 補助の文章生成の送り先として選べるプロバイダー。環境変数由来の読み取り専用
+    aux_text_provider_options: list[str] = Field(default_factory=list)
+    # いまの構成で NovelAI へ文章生成を送ることがあるか(読み取り専用)。
+    # False なら「補助の文章生成」は効かない
+    novelai_text_in_use: bool = False
     # ENABLE_PROMPT_PREVIEW。環境変数由来の読み取り専用で DB には持たない。
     # 開発者にしか意味がない案内(リポジトリ内のパス等)の出し分けに使う
     enable_prompt_preview: bool = False
@@ -78,6 +86,8 @@ class UserSettingsUpdateRequest(BaseModel):
     history_lookback_count: int | None = Field(
         default=None, ge=HISTORY_LOOKBACK_MIN, le=HISTORY_LOOKBACK_MAX
     )
+    novelai_auto_generation: bool | None = None
+    aux_text_provider: Literal["default", "openrouter", "selfhost"] | None = None
 
 
 class SelfProfileGenerateRequest(BaseModel):

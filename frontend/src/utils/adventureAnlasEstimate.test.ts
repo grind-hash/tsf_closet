@@ -61,4 +61,22 @@ describe("estimateAdventureAnlas", () => {
       }),
     ).toEqual({ min: 5, max: 5 });
   });
+
+  it("estimates one drawn image by its step", () => {
+    const draw = (
+      step: "background" | "portrait" | "partner" | "composite",
+      preset: "romance" | "escape" = "romance",
+    ) =>
+      estimateAdventureAnlas({
+        kind: "draw",
+        preset,
+        enableCompositeScene: true,
+        step,
+      });
+    expect(draw("background")).toEqual({ min: 0, max: 0 });
+    expect(draw("portrait")).toEqual({ min: 5, max: 5 });
+    expect(draw("partner")).toEqual({ min: 5, max: 5 });
+    expect(draw("composite")).toEqual({ min: 5, max: 10 });
+    expect(draw("composite", "escape")).toEqual({ min: 5, max: 5 });
+  });
 });

@@ -79,6 +79,7 @@ export default function AdventureMessageBox({
     narrativeSettled,
     regenerateChoices,
     startEpilogue,
+    drawNextImage,
   } = useAdventure();
   const streamingNarrative = useAdventureStreamingNarrative();
   const messageTextRef = useRef<HTMLDivElement>(null);
@@ -100,6 +101,11 @@ export default function AdventureMessageBox({
     boundaryNote,
     realityCostNote,
   } = scene;
+  // NovelAI: この手番の絵は 1 回押すごとに 1 枚ずつ描く(過去の場面を見ている間は出さない)
+  const pendingImageSteps = viewingPast
+    ? []
+    : (activeRun.pending_image_steps ?? []);
+  const nextImageStep = pendingImageSteps[0];
 
   return (
     <section
@@ -157,6 +163,21 @@ export default function AdventureMessageBox({
             <span aria-hidden>⚖</span>
             {realityCostNote}
           </span>
+        )}
+        {nextImageStep && (
+          <button
+            type="button"
+            className="adventure-messagebox__draw-button"
+            onClick={drawNextImage}
+            disabled={streaming}
+            title={t("adventure.drawPending.hint")}
+            data-testid="adventure-draw-pending"
+          >
+            {t("adventure.drawPending.button", {
+              step: t(`adventure.drawPending.steps.${nextImageStep}`),
+              count: pendingImageSteps.length,
+            })}
+          </button>
         )}
         <button
           type="button"

@@ -14,6 +14,8 @@ from sqlalchemy import delete, select
 
 from ..databases.base import async_session_factory
 from ..databases.models import PlaySummary as PlaySummaryORM
+from .aux_text_routing import aux_text_generation
+from .cost_tracker import record_cost
 from .llm_json import strip_code_fence
 from .session import session_store
 from .summary_prompts import (
@@ -54,6 +56,7 @@ class SummaryService:
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
             }
 
+    @aux_text_generation
     async def generate_summary(
         self,
         session_id: str,
@@ -99,6 +102,7 @@ class SummaryService:
 
         # Call LLM
         result = await llm_service.generate_text(system_prompt, user_prompt)
+        record_cost(getattr(result, "cost_usd", None))
         raw_content = result.content.strip()
 
         # Parse JSON from LLM response
@@ -167,6 +171,7 @@ class SummaryService:
 
         return title, summary, timeline
 
+    @aux_text_generation
     async def generate_branch_situation_summary(
         self,
         timeline: list[tuple[str, str]],
@@ -190,6 +195,7 @@ class SummaryService:
 
         try:
             result = await llm_service.generate_text(system_prompt, user_prompt)
+            record_cost(getattr(result, "cost_usd", None))
             text = strip_code_fence(result.content or "")
             if len(text) > 400:
                 text = text[:400].rstrip() + "…"

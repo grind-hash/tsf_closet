@@ -71,6 +71,7 @@ from .adult_content_guard import (
     find_minor_markers,
 )
 from .anlas_service import get_anlas_balance
+from .aux_text_routing import aux_text_generation, aux_text_scope
 from .character_service import (
     CHARACTER_STATS_DEFAULTS,
     StageCharacter,
@@ -157,7 +158,7 @@ from .prompts import (
     enhance_prompt_for_novelai,
     get_critical_speech,
 )
-from .providers import resolve_image_provider
+from .providers import image_generation_needs_click, resolve_image_provider
 from .reality_prompts import (
     build_reality_edit_prompt,
     build_reality_feeling_prompt,
@@ -1207,11 +1208,13 @@ class GameService:
                 reality_alter_descriptions=reality_alter_descriptions,
             )
 
-            scenery_prompt_result = await llm_service.generate_text(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                novelai_model_override=novelai_model_override,
-            )
+            # 周囲の絵のタグ作りは補助の生成
+            with aux_text_scope():
+                scenery_prompt_result = await llm_service.generate_text(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    novelai_model_override=novelai_model_override,
+                )
             record_cost(getattr(scenery_prompt_result, "cost_usd", None))
             scenery_prompt = scenery_prompt_result.content.strip()
             logger.info(
@@ -1316,6 +1319,7 @@ class GameService:
             )
             return instruction + history_context, None
 
+    @aux_text_generation
     async def _generate_image_only_edit_prompt(
         self,
         instruction: str,
@@ -1709,6 +1713,7 @@ class GameService:
         ):
             yield chunk
 
+    @aux_text_generation
     async def _generate_reality_edit_prompt(
         self,
         instruction: str,
@@ -2425,6 +2430,7 @@ class GameService:
         )
         return congruence
 
+    @aux_text_generation
     async def _summarize_previous_situation(
         self, last_hist: Any | None, novelai_text_model: str | None
     ) -> str | None:
@@ -2973,8 +2979,14 @@ class GameService:
         async for event in self._emit_cost_and_anlas(cost):
             yield event
 
-        # US2: 周囲状況画像（NovelAI のみ）
-        if request.enable_surroundings_image and ctx.is_novelai:
+        # US2: 周囲状況画像（NovelAI のみ）。NovelAI は生成ごとに人の操作が要るため、
+        # 行動の画像に続けて 2 枚目を自動で描かない(1 回の操作で 1 枚)。NovelAI への
+        # 問い合わせの回答しだいで、別の操作で描く形にする
+        if (
+            request.enable_surroundings_image
+            and ctx.is_novelai
+            and not image_generation_needs_click(ctx.provider)
+        ):
             async for event in self._stream_surroundings_image(
                 ctx,
                 cost,
@@ -2998,6 +3010,7 @@ class GameService:
             },
         )
 
+    @aux_text_generation
     async def _generate_action_image_prompt(
         self,
         ctx: TurnContext,

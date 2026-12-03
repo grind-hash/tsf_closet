@@ -758,7 +758,8 @@
 }
 
 .settings-screen--v2 .settings-screen__item > .settings-screen__choice-desc,
-.settings-screen--v2 .settings-screen__item > .settings-screen__font-preview {
+.settings-screen--v2 .settings-screen__item > .settings-screen__font-preview,
+.settings-screen--v2 .settings-screen__item > .settings-screen__item-note {
   grid-column: 1 / -1;
 }
 

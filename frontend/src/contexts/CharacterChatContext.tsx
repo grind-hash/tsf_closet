@@ -89,6 +89,11 @@ interface CharacterChatContextValue {
   createFromCharacter: (presetId: string) => Promise<string | null>;
   /** createFromSource で立ち絵生成を予約したスレッドなら true を 1 回だけ返す */
   takePendingPortrait: (threadId: string) => boolean;
+  /**
+   * 立ち絵を描き待ちにする(ステージに「新しい姿を描く」を出す)。NovelAI は生成ごとに
+   * 人の操作が要るため、自動で描く代わりにこれを使う。画面上だけの印で、描けば外れる
+   */
+  markPortraitPending: (threadId: string) => void;
   loadThread: (threadId: string) => Promise<CharacterChatThread | null>;
   leaveThread: () => void;
   deleteThread: (threadId: string) => Promise<boolean>;
@@ -404,6 +409,18 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
     return true;
   }, []);
 
+  const markPortraitPending = useCallback((threadId: string) => {
+    const mark = (thread: CharacterChatThread) =>
+      thread.id === threadId
+        ? {
+            ...thread,
+            appearance: { ...thread.appearance, portrait_pending: true },
+          }
+        : thread;
+    setActiveThread((prev) => (prev ? mark(prev) : prev));
+    setThreads((prev) => prev.map(mark));
+  }, []);
+
   const loadThread = useCallback(
     async (threadId: string) => {
       const epoch = ++threadEpochRef.current;
@@ -536,8 +553,8 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
                 : prev,
             );
           } else if (event.type === "appearance_updated") {
-            // 3D モデル表示中の着替え: 立ち絵は描かず外見タグだけ変わった
-            const { appearance, portrait_url } = event.data;
+            // 着替え: 立ち絵は描かず外見タグだけ変わった(3D モデル表示中・NovelAI)
+            const { appearance, portrait_url, reason } = event.data;
             setActiveThread((prev) =>
               prev && prev.id === threadId
                 ? { ...prev, appearance, portrait_url }
@@ -546,7 +563,11 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
             showNotification(
               "info",
               t("characterChat.thread.appearanceChanged"),
-              t("characterChat.room.appearanceTagsOnly"),
+              t(
+                reason === "manual_draw"
+                  ? "characterChat.room.portraitPendingNotice"
+                  : "characterChat.room.appearanceTagsOnly",
+              ),
             );
           } else if (event.type === "portrait_error") {
             showNotification(
@@ -928,6 +949,7 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
       createFromSource,
       createFromCharacter,
       takePendingPortrait,
+      markPortraitPending,
       loadThread,
       leaveThread,
       deleteThread,
@@ -972,6 +994,7 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
       createFromSource,
       createFromCharacter,
       takePendingPortrait,
+      markPortraitPending,
       loadThread,
       leaveThread,
       deleteThread,

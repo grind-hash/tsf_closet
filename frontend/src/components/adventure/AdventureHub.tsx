@@ -70,6 +70,7 @@ import {
   readSetupPrefs,
 } from "../../utils/adventureSetupPrefs";
 import { API_BASE } from "../../utils/api";
+import { imageGenerationNeedsClick } from "../../utils/imageGenerationPolicy";
 import {
   readStorageFlag,
   writeStorage,
@@ -81,6 +82,7 @@ import {
   AvatarModelOptions,
   AvatarWardrobeHint,
 } from "./AdventureAvatarOptions";
+import AdventureDrawOnClickNotice from "./AdventureDrawOnClickNotice";
 import {
   AdventureImageModelPicker,
   AdventureToggleRow,
@@ -1009,11 +1011,13 @@ export default function AdventureHub() {
   };
 
   // 精密参照ONの開始はオープニング画像生成からAnlasを消費するため確認を挟む。
-  // Anlasを消費するのはNovelAIプロバイダーのときだけ
+  // Anlasを消費するのはNovelAIプロバイダーのときだけ。
+  // 1 枚ずつ描くとき(既定の NovelAI)は開始時に描かないので、確認は描く操作で出す
   const handleCreate = async () => {
     if (!hasSource) return;
     if (
       settingsState.imageProvider === "novelai" &&
+      !imageGenerationNeedsClick(settingsState) &&
       usePreciseReference &&
       !setupPreciseUnavailable &&
       !readStorageFlag("session", ANLAS_WARN_SUPPRESSED_KEY)
@@ -1887,12 +1891,19 @@ export default function AdventureHub() {
         >
           <span className="adventure-preparing-overlay__spinner" aria-hidden />
           <strong>{t("adventure.preparingTitle")}</strong>
-          <p>{t("adventure.preparingDetail")}</p>
+          <p>
+            {t(
+              imageGenerationNeedsClick(settingsState)
+                ? "adventure.preparingDetailDrawLater"
+                : "adventure.preparingDetail",
+            )}
+          </p>
           <p className="adventure-preparing-overlay__note">
             {t("adventure.preparingNote")}
           </p>
         </div>
       )}
+      <AdventureDrawOnClickNotice />
       <AnlasConfirmDialog
         open={startAnlasConfirmOpen}
         body={t("adventure.anlasWarnStartBody", {

@@ -9,9 +9,12 @@ IMAGE_PROVIDER / FEELING_PROVIDER / IMAGE_DESCRIPTION_PROVIDER は文字列設�
 from __future__ import annotations
 
 import logging
+import os
 from enum import StrEnum
 
 from ..settings.config import settings
+from .aux_text_routing import aux_text_provider_setting, in_aux_text_scope
+from .novelai_generation_guard import novelai_auto_generation_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -48,9 +51,82 @@ def resolve_image_provider(override: object = None) -> Provider:
     return normalize_provider(override or settings.image_provider)
 
 
+def image_generation_needs_click(override: object = None) -> bool:
+    """画像を 1 クリック 1 枚で描くか(NovelAI のとき)。
+
+    NovelAI は生成ごとに人の操作を求めるため、自動生成・まとめて生成・LLM の判断による
+    生成をせず、「描く」ボタンを押したときだけ 1 枚描く(novelai_generation_guard 参照)。
+    設定画面で「NovelAI でも以前の描き方を使う」を ON にしているときは False。
+    """
+    return (
+        resolve_image_provider(override) == Provider.NOVELAI
+        and not novelai_auto_generation_enabled()
+    )
+
+
 def resolve_text_provider(override: object = None) -> Provider:
     """テキスト生成（心境・Adventure・補助判定）のプロバイダー。FEELING_PROVIDER に従う。"""
     return normalize_provider(override or settings.feeling_provider)
+
+
+# 配布用の設定ファイルの雛形に入っている、未記入を表す値
+_OPENROUTER_KEY_PLACEHOLDER = "your_api_key_here"
+
+
+def openrouter_text_configured() -> bool:
+    """OpenRouter の API キーが設定されているか(雛形のままの値は除く)。"""
+    key = str(settings.openrouter_api_key or "").strip()
+    return bool(key) and key != _OPENROUTER_KEY_PLACEHOLDER
+
+
+def selfhost_text_configured() -> bool:
+    """自分のサーバー(LiteLLM)を文章生成に使える構成か。
+
+    LITELLM_BASE_URL には既定値があるため、値の有無ではなく、環境変数で明示
+    されているか、文章生成のプロバイダーに selfhost を選んでいるかで判定する。
+    """
+    return (
+        bool(os.getenv("LITELLM_BASE_URL", "").strip())
+        or resolve_text_provider() is Provider.SELFHOST
+    )
+
+
+def aux_text_provider_options() -> list[str]:
+    """補助の文章生成の送り先として選べるプロバイダー(設定済みのものだけ)。"""
+    options: list[str] = []
+    if openrouter_text_configured():
+        options.append(Provider.OPENROUTER.value)
+    if selfhost_text_configured():
+        options.append(Provider.SELFHOST.value)
+    return options
+
+
+def novelai_text_in_use() -> bool:
+    """いまの構成で NovelAI へ文章生成を送ることがあるか。
+
+    文章生成のプロバイダーが NovelAI のときに加え、画像が NovelAI のときも
+    画像用のタグへの変換を NovelAI の文章 API で行う。
+    """
+    return (
+        resolve_text_provider() is Provider.NOVELAI
+        or resolve_image_provider() is Provider.NOVELAI
+    )
+
+
+def route_text_provider(provider: Provider, *, aux: bool = False) -> Provider:
+    """文章生成の送り先を決める。
+
+    補助の生成(aux=True か aux_text_scope の中)が NovelAI へ向かうときだけ、
+    設定画面「補助の文章生成」で選んだ送り先を返す。選んでいない、または
+    選んだ送り先の設定が無くなっているときは provider のまま(勝手に別の
+    プロバイダーへは回さない)。
+    """
+    if provider is not Provider.NOVELAI or not (aux or in_aux_text_scope()):
+        return provider
+    chosen = aux_text_provider_setting()
+    if chosen and chosen in aux_text_provider_options():
+        return Provider(chosen)
+    return provider
 
 
 def resolve_image_description_provider(override: object = None) -> Provider:
@@ -124,5 +200,6 @@ def cost_tracking_enabled() -> bool:
         resolve_image_provider() is Provider.OPENROUTER
         or resolve_image_description_provider() is Provider.OPENROUTER
         or resolve_text_provider() is Provider.OPENROUTER
+        or route_text_provider(Provider.NOVELAI, aux=True) is Provider.OPENROUTER
         or jev_judge_enabled()
     )

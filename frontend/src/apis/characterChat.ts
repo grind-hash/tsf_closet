@@ -60,6 +60,8 @@ export interface CharacterChatAppearance {
   description: string;
   /** scene = 素材からコピーした場面画像(素通し)、standing = 生成した立ち絵(白抜き対象) */
   portrait_kind: "scene" | "standing";
+  /** 外見タグを変えたが、立ち絵はまだ描いていない(「新しい姿を描く」で描く) */
+  portrait_pending?: boolean;
   source: CharacterChatAppearanceSource;
 }
 
@@ -278,11 +280,15 @@ export type CharacterChatStreamEvent =
       data: { image_url: string; appearance: CharacterChatAppearance };
     }
   | {
-      /** 3D モデル表示中の着替え: 立ち絵は描かず外見タグだけ更新した */
+      /**
+       * 着替え: 立ち絵は描かず外見タグだけ更新した。avatar は 3D モデル表示中、
+       * manual_draw は NovelAI 利用時(生成ごとに人の操作が要るため会話の判断では描かない)
+       */
       type: "appearance_updated";
       data: {
         appearance: CharacterChatAppearance;
         portrait_url: string | null;
+        reason: "avatar" | "manual_draw";
       };
     }
   | { type: "portrait_error"; data: { code: string; message: string } }
@@ -582,12 +588,14 @@ async function readSse(
       const payload = parsed as {
         appearance: CharacterChatAppearance;
         portrait_url: string | null;
+        reason?: string;
       };
       onEvent({
         type: "appearance_updated",
         data: {
           appearance: payload.appearance,
           portrait_url: characterChatImageUrl(payload.portrait_url),
+          reason: payload.reason === "manual_draw" ? "manual_draw" : "avatar",
         },
       });
       continue;

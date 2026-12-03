@@ -218,9 +218,38 @@ export const settings = {
     "Use session history and user notes as context for future generations.",
   experimentalPlayMemoryWarning:
     "When Play Memory is enabled, automatic memory is generated after each chat, so completion may take 5 seconds or more longer than before.",
+  auxTextProvider: "Auxiliary text generation",
+  auxTextProviderDesc:
+    "Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI.",
+  auxTextProviderDefault: "Keep NovelAI",
+  auxTextProviderDefaultDesc:
+    "As before, auxiliary generation also runs on NovelAI.",
+  auxTextProviderOpenrouter: "OpenRouter",
+  auxTextProviderOpenrouterDesc:
+    "Uses the OPENROUTER_LLM_MODEL model from the config file. API fees apply and are added to the cost display. Some models may decline adult content.",
+  auxTextProviderSelfhost: "Your own server",
+  auxTextProviderSelfhostDesc:
+    "Uses the LITELLM_FEELING_MODEL model on the LITELLM_BASE_URL server from the config file.",
+  auxTextProviderNoOptions:
+    "No provider is available. Add OPENROUTER_API_KEY or LITELLM_BASE_URL to the config file (config.env) and restart to choose one.",
+  auxTextProviderUnavailable:
+    "The chosen provider is no longer configured, so auxiliary generation runs on NovelAI.",
+  auxTextProviderNotInUse:
+    "With the current setup no text is generated with NovelAI, so this setting has no effect.",
+  novelaiAutoGeneration: "Use the previous drawing behavior with NovelAI",
+  novelaiAutoGenerationDesc:
+    "With NovelAI, each press of Draw draws exactly one image, following NovelAI's API usage policy. When on, automatic and batch generation work as in earlier versions.",
+  novelaiAutoGenerationWarning:
+    "NovelAI's API usage policy asks that every generation be started by a person. The behavior turned on here includes generation that does not follow this policy, so your NovelAI account may be suspended or otherwise restricted.",
+  novelaiAutoGenerationConfirmTitle:
+    "Switch back to the previous drawing behavior?",
+  novelaiAutoGenerationConfirmBody:
+    "Please read this and decide for yourself. You can turn it off again at any time.",
+  novelaiAutoGenerationConfirm: "Turn on",
+  novelaiAutoGenerationCancel: "Cancel",
   experimentalSurroundings: "Generate Surroundings Image",
   experimentalSurroundingsDesc:
-    "Generate an additional image showing the surrounding environment after action instructions. Uses extra Anlas on non-Opus plans.",
+    "Generate an additional image showing the surrounding environment after action instructions. Currently paused: under NovelAI's policy, one action draws at most one image.",
   experimentalSurroundingsPeople: "Include bystanders in surroundings",
   experimentalSurroundingsPeopleDesc:
     "Include 2-3 reactive bystanders in the surroundings image.",

@@ -57,6 +57,7 @@ from ..consts.session_request import (
 )
 from ..models import PersistedSession
 from .adult_content_guard import find_minor_markers, has_minor_markers
+from .aux_text_routing import aux_text_generation
 from .characters import character_manager
 from .clothing_layers import split_worn_under_layers
 from .cost_tracker import begin_cost_tracking, record_cost
@@ -1274,6 +1275,7 @@ class SessionRequestService:
         )
         return view, tracker.total_usd
 
+    @aux_text_generation
     async def evaluate_turn(
         self,
         request: dict[str, Any],

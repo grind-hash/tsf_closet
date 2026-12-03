@@ -6,6 +6,8 @@ import asyncio
 import logging
 from collections import defaultdict
 
+from .aux_text_routing import aux_text_generation
+from .cost_tracker import record_cost
 from .session import session_store
 
 logger = logging.getLogger(__name__)
@@ -108,6 +110,7 @@ class PlayMemoryService:
                 raise ValueError("session not found")
             return saved
 
+    @aux_text_generation
     async def _generate(
         self,
         *,
@@ -139,6 +142,7 @@ class PlayMemoryService:
             )
         async with self._generation_lock:
             result = await llm_service.generate_text(system_prompt, "\n".join(lines))
+        record_cost(getattr(result, "cost_usd", None))
         text = result.content.strip()
         if not text:
             raise ValueError("empty play memory response")

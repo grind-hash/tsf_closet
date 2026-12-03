@@ -14,6 +14,7 @@ import { useAdventureSpeechInput } from "../../hooks/useAdventureSpeechInput";
 import { useCharacterChatPortraitPreference } from "../../hooks/useCharacterChatPortraitPreference";
 import { usePersistedState } from "../../hooks/usePersistedState";
 import { ROUTES } from "../../routes";
+import { imageGenerationNeedsClick } from "../../utils/imageGenerationPolicy";
 import { readStorageFlag, writeStorageFlag } from "../../utils/storage";
 import AdventureSessionPickerModal, {
   type AdventureSourceSelection,
@@ -89,6 +90,7 @@ export default function CharacterChatRoom({
     setAdventureAppearance,
     setAvatar,
     takePendingPortrait,
+    markPortraitPending,
     avatarFailed,
     setAvatarFailed,
     ensureThreadsLoaded,
@@ -134,6 +136,10 @@ export default function CharacterChatRoom({
     null,
   );
 
+  // 開いた時点の判定に使う(設定の取得で値が変わっても読み込みをやり直さない)
+  const needsClickRef = useRef(false);
+  needsClickRef.current = imageGenerationNeedsClick(settingsState);
+
   useEffect(() => {
     setLoaded(false);
     setLogOpen(false);
@@ -146,9 +152,11 @@ export default function CharacterChatRoom({
     ensureThreadsLoaded();
     void loadThread(threadId).then((thread) => {
       setLoaded(true);
-      // Hub で「立ち絵を生成する」を ON にして作った直後は、開いた時点で描く
+      // Hub で「立ち絵を生成する」を ON にして作った直後は、開いた時点で描く。
+      // NovelAI は生成ごとに人の操作が要るため、描かずに「新しい姿を描く」を出す
       if (thread && takePendingPortrait(threadId)) {
-        void regeneratePortrait(threadId);
+        if (needsClickRef.current) markPortraitPending(threadId);
+        else void regeneratePortrait(threadId);
       }
     });
     return leaveThread;
@@ -157,6 +165,7 @@ export default function CharacterChatRoom({
     loadThread,
     leaveThread,
     takePendingPortrait,
+    markPortraitPending,
     regeneratePortrait,
     ensureThreadsLoaded,
   ]);
@@ -336,8 +345,15 @@ export default function CharacterChatRoom({
   ) => {
     setPickerOpen(false);
     const ok = await setAppearanceFromSource(selection);
-    // 「立ち絵を生成する」が ON なら、選んだ画像を参照に外見タグから描き直す
-    if (ok && generatePortrait) await regeneratePortrait();
+    // 「立ち絵を生成する」が ON なら、選んだ画像を参照に外見タグから描き直す。
+    // NovelAI は生成ごとに人の操作が要るため、描かずに「新しい姿を描く」を出す
+    if (ok && generatePortrait) {
+      if (imageGenerationNeedsClick(settingsState)) {
+        markPortraitPending(threadId);
+      } else {
+        await regeneratePortrait();
+      }
+    }
   };
 
   const runRedrawFromScene = useCallback(
@@ -469,6 +485,7 @@ export default function CharacterChatRoom({
                 portraitAvailable={Boolean(thread.portrait_url)}
                 preciseAvailable={preciseAvailable}
                 preciseUnsupportedModel={preciseUnsupportedModel}
+                onePerClick={imageGenerationNeedsClick(settingsState)}
                 onGenerateExpressions={handleGenerateExpressions}
               />
               <CharacterChatAppearanceMenu

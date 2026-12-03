@@ -14,6 +14,8 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from .aux_text_routing import aux_text_scope
+
 logger = logging.getLogger(__name__)
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
@@ -130,9 +132,12 @@ async def generate_validated(
             model.__name__,
             first_error,
         )
-        repaired = await generate(
-            repair_system_prompt or system_prompt, repair_prompt(first_error, raw)
-        )
+        # JSON の修復は補助の生成として扱う(設定しだいで NovelAI 以外へ回す)
+        with aux_text_scope():
+            repaired = await generate(
+                repair_system_prompt or system_prompt,
+                repair_prompt(first_error, raw),
+            )
         try:
             return validate_model_json(model, repaired, context=context)
         except ValidationError as second_error:

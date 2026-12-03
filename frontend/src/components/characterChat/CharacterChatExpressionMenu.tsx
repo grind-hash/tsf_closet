@@ -43,6 +43,8 @@ interface CharacterChatExpressionMenuProps {
   preciseAvailable: boolean;
   /** 精密参照に非対応のモデル(V5 節約モード)。選択は無効にして理由を出す */
   preciseUnsupportedModel?: boolean;
+  /** NovelAI: 1 回に 1 つの表情だけ選んで描く(まとめて描かない) */
+  onePerClick?: boolean;
   /** 表情差分を描く(精密参照の確認は呼び出し側で挟む) */
   onGenerateExpressions: (expressions: string[], usePrecise: boolean) => void;
 }
@@ -61,6 +63,7 @@ export default function CharacterChatExpressionMenu({
   portraitAvailable,
   preciseAvailable,
   preciseUnsupportedModel = false,
+  onePerClick = false,
   onGenerateExpressions,
 }: CharacterChatExpressionMenuProps) {
   const { t } = useTranslation();
@@ -77,16 +80,20 @@ export default function CharacterChatExpressionMenu({
         ? key === "neutral" || key in expressionPortraits
         : !missingExpressions.includes(key);
   // 描く表情の選択。既定はまだ差分が無い表情
+  // 1 クリック 1 枚(NovelAI)のときは 1 つだけ選ぶ
   const [selected, setSelected] = useState<string[] | null>(null);
-  const chosen =
-    selected ??
-    PORTRAIT_EXPRESSIONS.filter((key) => !(key in expressionPortraits));
+  const missing = PORTRAIT_EXPRESSIONS.filter(
+    (key) => !(key in expressionPortraits),
+  );
+  const chosen = selected ?? (onePerClick ? missing.slice(0, 1) : missing);
   const [usePrecise, setUsePrecise] = useState(false);
   const toggleChosen = (key: string) =>
     setSelected(
       chosen.includes(key)
         ? chosen.filter((item) => item !== key)
-        : [...chosen, key],
+        : onePerClick
+          ? [key]
+          : [...chosen, key],
     );
   const expressionNote = portrait
     ? hasVariants
@@ -291,7 +298,11 @@ export default function CharacterChatExpressionMenu({
                     })}
                   </strong>
                   <small>
-                    {t("characterChat.room.expressionVariantsCost")}
+                    {t(
+                      onePerClick
+                        ? "characterChat.room.expressionVariantsOnePerClick"
+                        : "characterChat.room.expressionVariantsCost",
+                    )}
                   </small>
                 </button>
               )}

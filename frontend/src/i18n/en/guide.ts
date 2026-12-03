@@ -62,6 +62,22 @@ export const guide = {
     title: "Settings",
     desc: "Change the difficulty, NSFW, language, image and text providers, read-aloud and more.",
     note: 'The "Preference Memory", which summarizes your tastes from past play, is also generated and edited in the settings screen.',
+    details: [
+      {
+        heading: "Drawing with NovelAI",
+        items: [
+          "With NovelAI, each press of Draw draws exactly one image, following NovelAI's API usage policy (Dollhouse, Character Chat, Salon Management and so on).",
+          'Turning on "Use the previous drawing behavior with NovelAI" in the settings screen brings back automatic and batch generation as in earlier versions. This behavior includes generation that does not follow NovelAI\'s policy, so your NovelAI account may be suspended or otherwise restricted (a confirmation appears when you turn it on).',
+        ],
+      },
+      {
+        heading: "Generating text with NovelAI",
+        items: [
+          'Choosing OpenRouter or your own server under "Auxiliary text generation" in the settings screen sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
+          "Only providers set up in the config file with OPENROUTER_API_KEY or LITELLM_BASE_URL can be chosen. OpenRouter charges API fees, which are added to the cost display.",
+        ],
+      },
+    ],
   },
   adventure: {
     title: "TSF Scenario",
@@ -80,6 +96,13 @@ export const guide = {
         items: [
           'With NovelAI, turn on "Use precise character reference" on the setup screen or in the image settings to keep the face consistent using the starting image and portraits. Each reference costs 5 extra Anlas. Available with V4.5 and V5 (except economy mode).',
           "With V5, turns where the outfit changes reference the face and hair without carrying over the old clothes, and turns where the outfit stays reference the clothes too.",
+        ],
+      },
+      {
+        heading: "Drawing images",
+        items: [
+          'With NovelAI, turns and the opening do not draw images by themselves. A button such as "Draw: background (3 left)" appears at the top right of the message window, and each press draws one image in the order background, protagonist sprite, partner sprite, scene (NovelAI requires a person to start each generation).',
+          'You can go on to the next turn without drawing; the undrawn images are then replaced by those of the new turn. Only the images turned on with the "draw every turn" settings are queued. The precise reference Anlas confirmation appears when you press the draw button instead of when you send a turn.',
         ],
       },
     ],
@@ -158,6 +181,16 @@ export const guide = {
     desc: "Talk one-on-one with a character outside the TSF scenario. The guide character Serena remembers your tastes and past play and looks things up when you ask about recent sessions, tendencies or what changed in recent app updates. You can also bring back a character from a past session with the feelings they had at that point, choose the appearance from past images, and ask for a change of clothes to redraw the portrait.",
     note: 'Each reply first decides what to look up, so replies take a little longer than a plain chat. Asking for a change of clothes also runs image generation. Optionally, turning on "Let Serena check the weather" and "Let Serena search the web" in the settings screen lets her look up the weather and recent topics on the web (requires server-side setup).',
     open: "Open Character Chat",
+    details: [
+      {
+        heading: "Portrait",
+        items: [
+          'Asking for a change of clothes changes the portrait. With NovelAI it is not drawn automatically: a "Draw new look" button appears under the portrait and draws one image when pressed (NovelAI\'s policy requires a human action for every generation).',
+          'Even with "Generate a portrait" on, NovelAI does not draw automatically when you open the room or choose a different look; press "Draw new look" to draw it.',
+          "With NovelAI, expression variants are drawn one expression at a time.",
+        ],
+      },
+    ],
   },
   salon: {
     title: "Salon Management",
@@ -180,6 +213,7 @@ export const guide = {
           "A perfect finish (satisfaction 100) doubles the course price, and granting the wish of a regular who came back in your look adds a regular’s fee.",
           "You can send home a customer you have not styled yet (reputation −3). You can close the week while serving; a styled customer is checked out at the current satisfaction.",
           "In adult styling, all characters are adults aged 18 or over. If a customer's profile or arrival look suggests a child, the visit uses an all-ages request; if the styled look or wish does, the reveal shows no dream.",
+          'With NovelAI, the dream scene at the reveal is not drawn automatically; it is drawn when you press "Draw the dream" (you can also check out without it).',
         ],
       },
       {
@@ -213,7 +247,7 @@ export const guide = {
           "Besides the 5 residents of Stardust House, you can bring in characters you made on the Characters screen (those with a portrait) or residents you write yourself.",
           "For NovelAI portraits with transparent backgrounds, we recommend NAI Diffusion V5 (Curated in all-ages mode, Full in NSFW mode). Select it in your world’s Settings tab. Generation counts toward your V5 usage limit.",
           'Open "Advanced settings" on the creation screen to use random residents and an experiment theme. "Random residents" puts together residents with different names, personalities and looks (regenerate any one with "Regenerate"; uses text generation).',
-          'With "Also generate portraits and dress looks after creating" (on by default), random residents get their portrait and dress look one resident at a time during the opening (two images each). If it is off, "Generate looks for residents without a portrait" on the Residents tab draws them later.',
+          'With "Also generate portraits and dress looks after creating" (on by default), random residents get their portrait and dress look one resident at a time during the opening (two images each). If it is off, "Generate looks for residents without a portrait" on the Residents tab draws them later. With NovelAI, press Draw once per image after the opening.',
           "Pick an experiment theme (keep the swap going, a week of the dress rule, grow the strangeness to a confrontation, transformation experiment, free experiment, or write your own) and its progress appears in the recap. A theme you write also gently shapes events and conversations.",
           '"You and the residents" (also on the Settings tab): with Familiar face (default) they know you, and a look you give them in chat raises their feelings toward you if they wanted it, or lowers them if not. With Unseen presence you are a mysterious voice and an invisible hand; as world strangeness grows they look for you, and after the confrontation it works like Familiar face.',
           'Right after you create a world, an opening introduces its residents and "You and the residents" (click to advance; Skip or Esc closes it). Your first world also gets an explanation of rules, getting involved and how a day goes. Replay it with "Replay the opening" on the Settings tab.',
@@ -266,6 +300,7 @@ export const guide = {
           "With NAI Diffusion V5, looks are generated with a transparent background; with other settings (V4.5 or other providers) they are generated on white and made transparent when shown.",
           'Rule looks, the combined look and the memo look can be redrawn for chosen residents only with "Choose residents to redraw" (handy when just one portrait came out unlike a portrait, so you need not redraw everyone).',
           "While an event, a transformation, looks or a scene picture is being generated, the bar at the top shows the progress (visible whichever tab is open).",
+          'With NovelAI, one action draws one image (NovelAI\'s policy requires a human action for every generation). Batch generation, saving the world memo, "Change portraits too" on an event and asking for a transformation in chat do not draw right away: the "Draw one at a time" dialog opens and draws one resident each time you press Draw. You can also close it without drawing.',
         ],
       },
       {

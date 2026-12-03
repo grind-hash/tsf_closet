@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchAdventureRun, streamAdventureImage } from "../../apis/adventure";
 import {
   AdventureProvider,
   useAdventure,
@@ -55,8 +56,15 @@ vi.mock("../../apis/adventure", () => ({
 }));
 
 function StreamProbe() {
-  const { activeRun, loadRun, submitTurn, phase, phaseStep, narrativeSettled } =
-    useAdventure();
+  const {
+    activeRun,
+    loadRun,
+    submitTurn,
+    drawNextImage,
+    phase,
+    phaseStep,
+    narrativeSettled,
+  } = useAdventure();
   const streamingNarrative = useAdventureStreamingNarrative();
   return (
     <>
@@ -72,6 +80,15 @@ function StreamProbe() {
       <div data-testid="narrative-settled">
         {narrativeSettled ? "yes" : "no"}
       </div>
+      <div data-testid="pending-steps">
+        {(activeRun?.pending_image_steps ?? []).join(",")}
+      </div>
+      <div data-testid="background">
+        {activeRun?.background_image_url ?? "none"}
+      </div>
+      <button type="button" onClick={drawNextImage}>
+        draw
+      </button>
       <div data-testid="inventory">
         {(activeRun?.inventory?.items ?? []).map((item) => item.name).join("|")}
       </div>
@@ -326,5 +343,56 @@ describe("AdventureContext turn stream", () => {
     expect(screen.getByTestId("phase-step").textContent).toBe("partner:1/1");
 
     await finishTurnStream();
+  });
+
+  it("NovelAI: 手番で残した絵を、描く操作 1 回につき 1 枚ずつ描く", async () => {
+    vi.mocked(streamAdventureImage).mockImplementation(
+      async (_runId, _options, onEvent) => {
+        onEvent({ type: "background_image", data: { image_url: "/bg.png" } });
+        onEvent({ type: "images_pending", data: { steps: ["composite"] } });
+      },
+    );
+    await startTurnStream();
+    act(() => {
+      streamControl.onEvent?.({
+        type: "images_pending",
+        data: { steps: ["background", "composite", "unknown"] },
+      });
+    });
+    expect(screen.getByTestId("pending-steps").textContent).toBe(
+      "background,composite",
+    );
+    // 手番の後に取り直す run にも、描く順が載っている
+    vi.mocked(fetchAdventureRun).mockResolvedValueOnce({
+      id: "run-1",
+      preset: "romance",
+      status: "active",
+      turn_count: 3,
+      turns: [],
+      choices: [],
+      pending_image_steps: ["background", "composite"],
+    } as unknown as Awaited<ReturnType<typeof fetchAdventureRun>>);
+    await finishTurnStream();
+    await waitFor(() =>
+      expect(screen.getByTestId("turn-count").textContent).toBe("3"),
+    );
+    expect(screen.getByTestId("pending-steps").textContent).toBe(
+      "background,composite",
+    );
+    const fetchCalls = vi.mocked(fetchAdventureRun).mock.calls.length;
+
+    act(() => {
+      screen.getByRole("button", { name: "draw" }).click();
+    });
+    await waitFor(() =>
+      expect(vi.mocked(fetchAdventureRun).mock.calls.length).toBe(
+        fetchCalls + 1,
+      ),
+    );
+    expect(vi.mocked(streamAdventureImage)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(streamAdventureImage).mock.calls[0][1]).toEqual({
+      redraw_from_reference: false,
+      target: "next",
+    });
   });
 });

@@ -216,9 +216,37 @@ export const settings = {
     "セッションごとの経緯とユーザーメモを以後の生成へ反映します。",
   experimentalPlayMemoryWarning:
     "プレイメモを有効にすると、チャットごとに自動メモを生成するため、従来より完了まで5秒以上長くかかる場合があります。",
+  auxTextProvider: "補助の文章生成",
+  auxTextProviderDesc:
+    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。",
+  auxTextProviderDefault: "NovelAI のまま",
+  auxTextProviderDefaultDesc:
+    "これまでどおり、補助の生成も NovelAI で行います。",
+  auxTextProviderOpenrouter: "OpenRouter",
+  auxTextProviderOpenrouterDesc:
+    "設定ファイルの OPENROUTER_LLM_MODEL のモデルで生成します。API 料金がかかり、料金の表示に加わります。モデルによっては成人向けの内容を断ることがあります。",
+  auxTextProviderSelfhost: "自分のサーバー",
+  auxTextProviderSelfhostDesc:
+    "設定ファイルの LITELLM_BASE_URL のサーバーで、LITELLM_FEELING_MODEL のモデルを使って生成します。",
+  auxTextProviderNoOptions:
+    "選べる送り先がありません。設定ファイル（config.env）に OPENROUTER_API_KEY か LITELLM_BASE_URL を書いて起動し直すと選べます。",
+  auxTextProviderUnavailable:
+    "選んでいる送り先の設定が見つからないため、補助の生成も NovelAI で行っています。",
+  auxTextProviderNotInUse:
+    "いまの構成では NovelAI で文章を生成していないため、この設定は効きません。",
+  novelaiAutoGeneration: "NovelAI でも以前の描き方を使う",
+  novelaiAutoGenerationDesc:
+    "NovelAI を使っているときは、NovelAI の API 利用方針に合わせて、絵は「描く」を1回押すごとに1枚だけ描きます。ON にすると、以前のバージョンと同じく、場面に応じた自動の生成やまとめての生成も行います。",
+  novelaiAutoGenerationWarning:
+    "NovelAI の API 利用方針では、生成のたびに人が操作して始めることが求められています。ON にしたときの動きはこの方針に沿わないものを含むため、NovelAI のアカウントが利用停止などの対象になるおそれがあります。",
+  novelaiAutoGenerationConfirmTitle: "以前の描き方に戻しますか？",
+  novelaiAutoGenerationConfirmBody:
+    "内容を確かめたうえで、ご自身の判断で選んでください。設定はいつでも OFF に戻せます。",
+  novelaiAutoGenerationConfirm: "ON にする",
+  novelaiAutoGenerationCancel: "やめる",
   experimentalSurroundings: "周囲状況画像の生成",
   experimentalSurroundingsDesc:
-    "行動指示の後に周囲の状況を描写した画像を追加生成します。Opusプランでない場合は追加の Anlas を消費します。",
+    "行動指示の後に周囲の状況を描写した画像を追加生成します。現在は停止中です（NovelAI の方針で、1回の操作で描くのは1枚までのため）。",
   experimentalSurroundingsPeople: "周囲画像に通行人を含める",
   experimentalSurroundingsPeopleDesc:
     "周囲状況画像にリアクションする通行人（2‐3人）を描写します。",

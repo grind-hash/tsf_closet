@@ -18,6 +18,8 @@ from typing import Any, Literal, Protocol
 import httpx
 
 from ..settings.config import settings
+from .aux_text_routing import aux_text_scope
+from .cost_tracker import record_cost
 from .http_client import async_client
 from .llm_json import strip_code_fence
 from .model_execution_gate import model_execution_gate
@@ -25,6 +27,7 @@ from .providers import (
     Provider,
     resolve_image_description_provider,
     resolve_text_provider,
+    route_text_provider,
 )
 
 logger = logging.getLogger(__name__)
@@ -731,7 +734,8 @@ class LLMService:
         Returns:
             LLMResult
         """
-        provider = resolve_text_provider(provider_override)
+        # 補助の生成なら、設定で選んだ送り先へ回すことがある
+        provider = route_text_provider(resolve_text_provider(provider_override))
         return await self._client_for(provider).generate(
             system_prompt,
             user_prompt,
@@ -791,7 +795,7 @@ class LLMService:
         Returns:
             LLMResult
         """
-        provider = resolve_text_provider(provider_override)
+        provider = route_text_provider(resolve_text_provider(provider_override))
         return await self._client_for(provider).generate(
             system_prompt,
             user_prompt,
@@ -900,11 +904,19 @@ class LLMService:
             session_characters_section=session_characters_section,
         )
 
-        # NovelAI GLM-4.6を使用
-        client = self._get_novelai_client()
-        result = await client.generate_text(
-            system_prompt, user_prompt, model_override=novelai_model_override
-        )
+        # NovelAI GLM-4.6を使用。タグへの変換は補助の生成なので、設定画面
+        # 「補助の文章生成」で選んだ送り先があればそちらで生成する
+        provider = route_text_provider(Provider.NOVELAI, aux=True)
+        if provider is Provider.NOVELAI:
+            result = await self._get_novelai_client().generate_text(
+                system_prompt, user_prompt, model_override=novelai_model_override
+            )
+        else:
+            result = await self._client_for(provider).generate(
+                system_prompt, user_prompt, purpose="text"
+            )
+            # 戻り値は文字列だけなので、料金はここで集計へ加算する
+            record_cost(getattr(result, "cost_usd", None))
 
         # 生成されたプロンプトをクリーンアップ（余分な空白・改行を除去）
         generated_prompt = result.content.strip()
@@ -969,12 +981,14 @@ class LLMService:
         user_prompt = json.dumps({"items": items}, ensure_ascii=False)
 
         async def _call_once() -> str:
-            result = await self.generate_feeling(
-                system_prompt,
-                user_prompt,
-                provider_override=provider_override,
-                novelai_model_override=novelai_model_override,
-            )
+            # タグへの変換は補助の生成として扱う
+            with aux_text_scope():
+                result = await self.generate_feeling(
+                    system_prompt,
+                    user_prompt,
+                    provider_override=provider_override,
+                    novelai_model_override=novelai_model_override,
+                )
             return result.content
 
         last_error: Exception | None = None

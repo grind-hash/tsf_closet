@@ -82,6 +82,9 @@ export default function CharacterChatStage({
     PORTRAIT_ALPHA_OPTIONS,
   );
   const working = busy || drawing;
+  // 着替えたが立ち絵はまだ描いていない(NovelAI は会話の判断では描かない)。2D 立ち絵のときだけ出す
+  const pending =
+    Boolean(thread.appearance.portrait_pending) && !avatar && !live2d && !!url;
 
   return (
     <div className="character-chat-room__stage" aria-busy={working}>
@@ -142,6 +145,20 @@ export default function CharacterChatStage({
         </div>
       )}
       <div className="character-chat-room__scrim" />
+      {pending && !working && !processing && (
+        <div className="character-chat-room__stage-status">
+          <span role="status">
+            {t("characterChat.room.portraitPendingLabel")}
+          </span>
+          <button
+            type="button"
+            className="character-chat__secondary"
+            onClick={onGenerate}
+          >
+            {t("characterChat.room.drawPendingPortrait")}
+          </button>
+        </div>
+      )}
       {(working || processing) && (
         <div className="character-chat-room__stage-status" role="status">
           <span className="character-chat__progress">

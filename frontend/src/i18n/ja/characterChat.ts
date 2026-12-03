@@ -112,6 +112,10 @@ export const characterChat = {
       "選んでいた 3D モデルが削除されていたため、自動に戻しました。",
     appearanceTagsOnly:
       "モデルを表示中なので外見タグだけ更新しました。モデルの見た目は変わりません。立ち絵は「姿」の「立ち絵を描き直す」で描けます。",
+    portraitPendingNotice:
+      "立ち絵はまだ描いていません。ステージの「新しい姿を描く」を押すと、1 枚描きます。",
+    portraitPendingLabel: "新しい姿の立ち絵は、まだ描いていません",
+    drawPendingPortrait: "新しい姿を描く",
     changeAppearance: "姿を変更",
     appearancePickerTitle: "姿にする画像を選ぶ",
     regeneratePortrait: "立ち絵を描き直す",
@@ -163,6 +167,8 @@ export const characterChat = {
     expressionVariantsGenerate: "選んだ表情を描く（{{count}} 枚）",
     expressionVariantsCost:
       "表情ごとに 1 枚ずつ画像を生成します（待ち時間がかかります）。立ち絵を描き直したら、表情差分も描き直します。",
+    expressionVariantsOnePerClick:
+      "表情は 1 つずつ描きます（押すたびに 1 枚）。立ち絵を描き直したら、表情差分も描き直します。",
     expressionAnlasBody:
       "精密参照を使って表情差分を描きます。参照1枚あたり Anlas を追加消費します。続けますか？",
     gestureHeading: "しぐさ",

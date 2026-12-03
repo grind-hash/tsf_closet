@@ -95,6 +95,7 @@ from .adventure_romance import (
     romance_script_names,
     talk_relationship_context,
 )
+from .aux_text_routing import aux_text_generation
 from .avatar_service import (
     avatar_display_name,
     avatar_exists,
@@ -168,7 +169,12 @@ from .portrait_generation import (
     generate_expression_bytes,
     generate_portrait_bytes,
 )
-from .providers import Provider, resolve_image_provider, resolve_text_provider
+from .providers import (
+    Provider,
+    image_generation_needs_click,
+    resolve_image_provider,
+    resolve_text_provider,
+)
 from .release_notes import current_release
 from .session import DEFAULT_USER_ID, session_store
 from .settings_service import settings_service
@@ -945,6 +951,7 @@ class CharacterChatService:
                 "clothing_tags": str(appearance.get("clothing_tags") or ""),
                 "description": str(appearance.get("description") or ""),
                 "portrait_kind": str(appearance.get("portrait_kind") or "scene"),
+                "portrait_pending": bool(appearance.get("portrait_pending")),
                 "source": appearance.get("source") or {},
             },
             "persona": self._public_persona(thread),
@@ -1566,6 +1573,7 @@ class CharacterChatService:
             )
             self._remove_generated_portrait(thread)
             appearance = {**appearance, "portrait_kind": "standing"}
+            appearance.pop("portrait_pending", None)
             if thread.kind == CHARACTER_CHAT_KIND_ADVENTURE:
                 # チャット側で描いた姿は run に追従させない(シナリオの姿に合わせるで戻す)
                 source = dict(appearance.get("source") or {})
@@ -1621,9 +1629,13 @@ class CharacterChatService:
                 view = await _load_adventure_view(source_run_id)
                 if view is not None:
                     nsfw_mode = bool(view.run.nsfw_mode)
-                    # 参照画像に合わせて外見タグも run の最新値にしておく
+                    # 参照画像に合わせて外見タグも run の最新値にしておく。ただし
+                    # チャット側で変えた姿(custom)をそのまま描くときは上書きしない
+                    follow_run = reference in ("scene", "partner") or (
+                        self._adventure_mode(appearance) != "custom"
+                    )
                     identity, clothing = self._adventure_identity(view)
-                    if identity:
+                    if identity and follow_run:
                         appearance = {
                             **appearance,
                             "identity_tags": identity,
@@ -1715,6 +1727,10 @@ class CharacterChatService:
         ]
         if not wanted:
             raise CharacterChatError("invalid_expression", "描く表情を選んでください")
+        if len(wanted) > 1 and image_generation_needs_click():
+            raise CharacterChatError(
+                "one_image_per_click", "NovelAI では表情を 1 つずつ描きます"
+            )
         tracker = begin_cost_tracking()
         async with async_session_factory() as db:
             thread = await self._get_thread_orm(db, thread_id)
@@ -2043,18 +2059,20 @@ class CharacterChatService:
             return await self._thread_payload(db, thread, with_messages=False, limit=1)
 
     async def _apply_appearance_tags(
-        self, thread_id: str, appearance: dict[str, Any]
+        self, thread_id: str, appearance: dict[str, Any], *, reason: str = "avatar"
     ) -> dict[str, Any]:
         """立ち絵を描かずに外見タグだけ thread へ反映し、appearance_updated の data を返す。
 
-        3D モデル表示中の着替えに使う。見えない立ち絵の画像生成を省き、
-        「立ち絵を描き直す」で後から描ける状態にしておく。
+        3D モデル表示中の着替え(reason=avatar)と、NovelAI 利用時の着替え
+        (reason=manual_draw: 生成ごとに人の操作が要るため、会話の判断では描かない)に使う。
+        立ち絵は描き待ち(portrait_pending)にし、「新しい姿を描く」で後から描ける状態にする。
         """
         async with async_session_factory() as db:
             thread = await self._get_thread_orm(db, thread_id)
             merged = _json_load(thread.appearance_json, {})
             for key in ("identity_tags", "clothing_tags", "description"):
                 merged[key] = str(appearance.get(key) or "")
+            merged["portrait_pending"] = True
             if thread.kind == CHARACTER_CHAT_KIND_ADVENTURE:
                 # チャット側で変えた姿は run に追従させない(シナリオの姿に合わせるで戻す)
                 source = dict(merged.get("source") or {})
@@ -2070,6 +2088,7 @@ class CharacterChatService:
         return {
             "appearance": payload["appearance"],
             "portrait_url": payload["portrait_url"],
+            "reason": reason,
         }
 
     # ------------------------------------------------------------------
@@ -2581,6 +2600,7 @@ class CharacterChatService:
             )
         return entries[-ADVENTURE_RECENT_CHAT_MAX:]
 
+    @aux_text_generation
     async def _plan(
         self,
         *,
@@ -2721,6 +2741,7 @@ class CharacterChatService:
             gate_policy=jev_live("search_policy"),
         )
 
+    @aux_text_generation
     async def _propose_play(
         self,
         *,
@@ -2822,6 +2843,7 @@ class CharacterChatService:
             grounding_details=grounding.details,
         )
 
+    @aux_text_generation
     async def _resolve_appearance_change(
         self,
         appearance: dict[str, Any],
@@ -3068,6 +3090,7 @@ class CharacterChatService:
             await db.refresh(character_message)
         return user_message, character_message
 
+    @aux_text_generation
     async def _update_summary(
         self, thread_id: str, *, language: str, text_model: str | None
     ) -> None:
@@ -3432,10 +3455,13 @@ class CharacterChatService:
                 yield {"event": "status", "data": {"phase": "portrait"}}
                 try:
                     new_appearance = await appearance_task
-                    if avatar_shown:
-                        # 3D モデル表示中は見えない立ち絵を描かず、外見タグだけ更新する
+                    if avatar_shown or image_generation_needs_click():
+                        # 3D モデル表示中は見えない立ち絵を描かず、NovelAI は生成ごとに
+                        # 人の操作が要るため会話の判断では描かない。外見タグだけ更新する
                         data = await self._apply_appearance_tags(
-                            thread_id, new_appearance
+                            thread_id,
+                            new_appearance,
+                            reason="avatar" if avatar_shown else "manual_draw",
                         )
                         yield {"event": "appearance_updated", "data": data}
                     else:

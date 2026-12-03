@@ -242,6 +242,9 @@ export const salon = {
     experienceFailed:
       "夢の場面を描けませんでした。やり直すか、このまま会計できます。",
     experienceRetry: "夢をもう一度描く",
+    experienceReady:
+      "NovelAI を使っているので、夢の場面は「夢を描く」を押したときに描きます。描かずに会計もできます。",
+    experienceDraw: "夢を描く",
     sensitiveFallback:
       "このお客様の成人向けの依頼を作れなかったため、今回は全年齢の依頼になりました。",
     sensitiveFallbackMinor:

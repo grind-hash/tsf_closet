@@ -54,6 +54,7 @@ from ..consts.hakoniwa_random import (
 from . import hakoniwa_play as play
 from . import hakoniwa_story as story
 from . import hakoniwa_web_search as web_search
+from .aux_text_routing import aux_text_generation
 from .cost_tracker import record_cost
 from .hakoniwa_errors import HakoniwaError
 from .hakoniwa_logic import (
@@ -399,6 +400,7 @@ async def generate_event(
     async def generate(system: str, user: str) -> str:
         return await _generate_text(system, user, novelai_model=novelai_model)
 
+    @aux_text_generation
     async def plan_search(system: str, user: str) -> str:
         return await _generate_text(
             system, user, novelai_model=novelai_model, max_tokens=250
@@ -599,6 +601,7 @@ def needs_tag_expansion(text: str) -> bool:
     return bool(_JAPANESE_CHARS.search(str(text or "")))
 
 
+@aux_text_generation
 async def convert_change_to_tags(
     instruction: str, base_tags: str, *, novelai_model: str | None
 ) -> str | None:
@@ -776,6 +779,7 @@ def _memo_group(output: MemoLookGroupOutput | None) -> dict[str, Any] | None:
     return {"tags": ", ".join(tags), "body_gender": output.body_gender}
 
 
+@aux_text_generation
 async def plan_memo_look(
     memo: str, *, novelai_model: str | None
 ) -> dict[str, dict[str, Any] | None]:
@@ -815,6 +819,7 @@ async def plan_memo_look(
     return {"female": _memo_group(output.female), "male": _memo_group(output.male)}
 
 
+@aux_text_generation
 async def generate_rule_look_tags(
     name: str, text: str, description: str, *, novelai_model: str | None
 ) -> str | None:
@@ -836,6 +841,7 @@ async def generate_rule_look_tags(
     return None
 
 
+@aux_text_generation
 async def expand_appearance_tags(
     description: str, gender: str, *, dress: bool, novelai_model: str | None
 ) -> str | None:
@@ -963,6 +969,7 @@ class SceneTags:
     action: SceneAction | None = None
 
 
+@aux_text_generation
 async def convert_scene_to_tags(
     event: dict[str, Any],
     names: dict[str, str],
@@ -1070,6 +1077,7 @@ def _same_tags(left: str, right: str) -> bool:
     return normalized(left) == normalized(right)
 
 
+@aux_text_generation
 async def plan_event_looks(
     event: dict[str, Any],
     names: dict[str, str],
@@ -1251,6 +1259,7 @@ async def generate_chat_reply(
 ) -> dict[str, Any]:
     """住民本人としての会話の返事。失敗したら定型の相槌。"""
 
+    @aux_text_generation
     async def plan_search(system: str, user: str) -> str:
         return await _generate_text(
             system, user, novelai_model=novelai_model, max_tokens=250
@@ -1302,6 +1311,7 @@ def _parse_impression(raw: str) -> int:
     return play.clamp_talk_affinity_delta(data.get("delta"))
 
 
+@aux_text_generation
 async def judge_player_impression(
     state: dict[str, Any],
     resident: dict[str, Any],
@@ -1327,6 +1337,7 @@ async def judge_player_impression(
     return _parse_impression(raw)
 
 
+@aux_text_generation
 async def judge_transform_impression(
     state: dict[str, Any],
     resident: dict[str, Any],
@@ -1375,6 +1386,7 @@ def _parse_alteration(raw: str, message: str) -> dict[str, str] | None:
     }
 
 
+@aux_text_generation
 async def classify_chat_alteration(
     state: dict[str, Any],
     resident: dict[str, Any],
@@ -1539,6 +1551,7 @@ async def generate_random_resident_profiles(
 # --- 住民からの誘い ---
 
 
+@aux_text_generation
 async def plan_player_invite(
     state: dict[str, Any],
     resident: dict[str, Any],

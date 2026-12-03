@@ -108,6 +108,17 @@ export const SETTINGS_ITEMS = [
     searchKeys: ["settings.language", "settings.ja", "settings.en"],
     keywords: ["Language", "言語"],
   },
+  {
+    id: "auxTextProvider",
+    category: "game",
+    searchKeys: [
+      "settings.auxTextProvider",
+      "settings.auxTextProviderDesc",
+      "settings.auxTextProviderOpenrouter",
+      "settings.auxTextProviderSelfhost",
+    ],
+    keywords: ["NovelAI", "OpenRouter", "LiteLLM"],
+  },
 
   // TSFシナリオ
   {
@@ -200,6 +211,16 @@ export const SETTINGS_ITEMS = [
       isNovelai(input) &&
       input.isNovelaiV5Active &&
       Boolean(input.state.anlasBalance?.usage),
+  },
+  {
+    id: "novelaiAutoGeneration",
+    category: "image",
+    searchKeys: [
+      "settings.novelaiAutoGeneration",
+      "settings.novelaiAutoGenerationDesc",
+    ],
+    keywords: ["NovelAI"],
+    available: isNovelai,
   },
 
   // 自分自身モード キャラ設定（ブロック単位）

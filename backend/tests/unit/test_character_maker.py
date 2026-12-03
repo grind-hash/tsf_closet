@@ -441,6 +441,10 @@ async def test_expression_portraits_are_stored_and_go_stale(
     expression = AsyncMock(return_value=_png("green"))
     monkeypatch.setattr(chat_module, "generate_expression_bytes", expression)
     monkeypatch.setattr(chat_module, "resolve_image_provider", lambda: "openrouter")
+    # OpenRouter の想定なので、まとめて描く(ローカルの .env が NovelAI でも同じにする)
+    monkeypatch.setattr(
+        chat_module, "image_generation_needs_click", lambda *_args, **_kwargs: False
+    )
 
     events = await _collect(
         service.stream_expression_portraits(

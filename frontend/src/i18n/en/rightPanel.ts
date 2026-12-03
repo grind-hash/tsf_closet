@@ -80,7 +80,7 @@ export const rightPanel = {
   seedHint: "Empty = random. Set a value to reproduce the same image.",
   enableSurroundingsImage: "Generate surroundings image",
   enableSurroundingsImageHint:
-    "Generate an additional image showing the surrounding environment after action instructions. Uses extra Anlas on non-Opus plans.",
+    "Generate an additional image showing the surrounding environment after action instructions. Currently paused: under NovelAI's policy, one action draws at most one image.",
   surroundingsIncludePeople: "Include bystanders in surroundings",
   surroundingsIncludePeopleHint:
     "Include 2-3 reactive bystanders in the surroundings image.",

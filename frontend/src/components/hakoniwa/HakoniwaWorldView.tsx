@@ -15,6 +15,7 @@ import HakoniwaAdv from "./HakoniwaAdv";
 import HakoniwaBgmControl from "./HakoniwaBgmControl";
 import HakoniwaChat from "./HakoniwaChat";
 import HakoniwaChronicle from "./HakoniwaChronicle";
+import HakoniwaDrawStepper from "./HakoniwaDrawStepper";
 import HakoniwaErrorBanner from "./HakoniwaErrorBanner";
 import HakoniwaFurnitureTab from "./HakoniwaFurnitureTab";
 import HakoniwaOpening, { HakoniwaOpeningLauncher } from "./HakoniwaOpening";
@@ -309,6 +310,7 @@ export default function HakoniwaWorldView({ worldId }: { worldId: string }) {
       {/* 開幕の合図は小さな部品で受け、世界の画面全体を設定の変化で描き直さない */}
       <HakoniwaOpeningLauncher worldReady={shown !== null} />
       <HakoniwaOpening />
+      <HakoniwaDrawStepper />
       <ConfirmDialog
         open={usageConfirmOpen}
         title={t("hakoniwa.usage.title")}

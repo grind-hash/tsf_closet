@@ -31,6 +31,7 @@ import {
 } from "../../hooks/useTransformRequest";
 import { getSalonRunPath } from "../../routes";
 import { splitHintMarkers, stripHintMarkers } from "../../utils/hintMarkers";
+import { imageGenerationNeedsClick } from "../../utils/imageGenerationPolicy";
 import {
   type ExperienceFrame,
   formatYen,
@@ -114,6 +115,8 @@ export default function SalonServing({
   const playTurn = usePlayTurn();
   const adultTurn = isAdultSalonTurn(game.request, settingsState.nsfwMode);
   const isNovelAI = settingsState.imageProvider === "novelai";
+  // NovelAI は生成ごとに人の操作が要るため、夢の場面はお披露目で自動に描かず、ボタンで描く
+  const drawExperienceOnClick = imageGenerationNeedsClick(settingsState);
   const [rangeState, setRangeState] = useState<StylingRange | null>(null);
   const [rangeEditorOpen, setRangeEditorOpen] = useState(false);
   // 別のお客様へ移ったら、前のお客様のために選んだ範囲は使わない
@@ -450,7 +453,7 @@ export default function SalonServing({
       emphasizeHints,
     });
     setAct("reveal");
-    if (request?.sensitive && request.experience) {
+    if (request?.sensitive && request.experience && !drawExperienceOnClick) {
       startExperience(request.experience);
     }
   };
@@ -1008,6 +1011,28 @@ export default function SalonServing({
               </>
             )}
 
+            {act === "reveal" &&
+              drawExperienceOnClick &&
+              !experience &&
+              request?.sensitive &&
+              request.experience &&
+              !game.history.some(isExperienceTurn) && (
+                <>
+                  <p className="salon-window__note">
+                    {t("salon.serving.experienceReady")}
+                  </p>
+                  <button
+                    type="button"
+                    className="salon-button"
+                    disabled={busy !== null}
+                    onClick={() =>
+                      request.experience && startExperience(request.experience)
+                    }
+                  >
+                    {t("salon.serving.experienceDraw")}
+                  </button>
+                </>
+              )}
             {act === "reveal" && experienceBusy && (
               <p className="salon-progress" role="status">
                 <span className="salon-spinner" aria-hidden />

@@ -11,6 +11,8 @@ import type { TranslationKey } from "../../i18n";
 import type { HistoryLookbackTarget } from "../../utils/historyLookback";
 import MainLayout from "../layout/MainLayout";
 import { NovelaiUsageBar } from "../NovelaiUsageBar";
+import ConfirmDialog from "../ui/ConfirmDialog";
+import AuxTextProviderSetting from "./AuxTextProviderSetting";
 import AvatarModelSettings, {
   type AvatarModelSummary,
 } from "./AvatarModelSettings";
@@ -130,6 +132,7 @@ export default function SettingsScreen() {
     setNovelaiCuratedImageModel,
     isNovelaiV5Active,
     setHistoryLookbackCount,
+    setNovelaiAutoGeneration,
     setHistoryLookbackTarget,
     setNewSettingsScreenEnabled,
     resetSettings,
@@ -152,6 +155,9 @@ export default function SettingsScreen() {
       },
     );
   const [query, setQuery] = useState("");
+  // 「NovelAI でも以前の描き方を使う」を ON にする前の確認
+  const [autoGenerationConfirmOpen, setAutoGenerationConfirmOpen] =
+    useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
   const searchTexts = useMemo(() => buildSearchTexts((key) => t(key)), [t]);
@@ -628,6 +634,36 @@ export default function SettingsScreen() {
     selfProfile: <SelfProfileEditor />,
     memory: <MemorySettings />,
     speech: <SpeechSynthesisSettings />,
+    auxTextProvider: <AuxTextProviderSetting />,
+    novelaiAutoGeneration: (
+      <div className="settings-screen__item">
+        <label className="settings-screen__toggle">
+          <div className="settings-screen__toggle-info">
+            <span className="settings-screen__item-label">
+              {t("settings.novelaiAutoGeneration")}
+            </span>
+            <span className="settings-screen__item-desc">
+              {t("settings.novelaiAutoGenerationDesc")}
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={state.novelaiAutoGeneration}
+            onChange={(event) => {
+              if (event.target.checked) setAutoGenerationConfirmOpen(true);
+              else setNovelaiAutoGeneration(false);
+            }}
+            className="settings-screen__toggle-input"
+          />
+          <span className="settings-screen__toggle-switch" />
+        </label>
+        {state.novelaiAutoGeneration && (
+          <p className="settings-screen__item-note">
+            {t("settings.novelaiAutoGenerationWarning")}
+          </p>
+        )}
+      </div>
+    ),
     achievementNotify: (
       <div className="settings-screen__item">
         <label className="settings-screen__toggle">
@@ -1291,6 +1327,21 @@ export default function SettingsScreen() {
           )}
         </div>
       </SettingsViewContext.Provider>
+      <ConfirmDialog
+        open={autoGenerationConfirmOpen}
+        title={t("settings.novelaiAutoGenerationConfirmTitle")}
+        confirmLabel={t("settings.novelaiAutoGenerationConfirm")}
+        cancelLabel={t("settings.novelaiAutoGenerationCancel")}
+        onConfirm={() => {
+          setAutoGenerationConfirmOpen(false);
+          setNovelaiAutoGeneration(true);
+        }}
+        onCancel={() => setAutoGenerationConfirmOpen(false)}
+        testId="novelai-auto-generation-confirm"
+      >
+        <p>{t("settings.novelaiAutoGenerationWarning")}</p>
+        <p>{t("settings.novelaiAutoGenerationConfirmBody")}</p>
+      </ConfirmDialog>
     </MainLayout>
   );
 }

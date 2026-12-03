@@ -127,6 +127,7 @@ from .hakoniwa_random import validate_count as random_resident_count
 from .hakoniwa_reactions import rule_reactions
 from .hakoniwa_scene import look_tags, scene_request, scene_suggestion
 from .preset_sessions import PresetSessionError, load_preset_play_source
+from .providers import image_generation_needs_click
 from .real_world_lookup import web_search_configured
 from .session import DEFAULT_USER_ID, session_store
 
@@ -1312,6 +1313,11 @@ class HakoniwaService:
         body_gender は掟が定める体の性別で、None なら住民それぞれの性別のまま。
         戻り値は (状態, 生成した人数, 失敗した人数)。
         """
+        if resident_id is None and image_generation_needs_click():
+            # NovelAI は生成ごとに人の操作が要るため、住民をまとめて描かない
+            raise HakoniwaError(
+                "one_image_per_click", "住民の姿は 1 人ずつ描いてください"
+            )
         rule_instruction = rule_look_instruction(
             source_tags, dress=dress, body_gender=body_gender
         )
@@ -2393,6 +2399,8 @@ class HakoniwaService:
         変身は画像を生成するので、allow_image が偽(V5 の利用上限を使い切っていて
         確認が要る)なら実行せず needs_confirmation を返す。確認のあとは
         confirmed_instruction を付けて送り直してもらい、分類せずに変身する。
+        NovelAI は生成ごとに人の操作が要るため、会話の判断(分類)では描かず、
+        いつも needs_confirmation を返して「描く」の操作を待つ。
         """
         text = play.validate_chat_message(message)
         lang, user_settings = await self._context(language)
@@ -2420,7 +2428,10 @@ class HakoniwaService:
                 "executed": False,
                 "needs_confirmation": False,
             }
-            if action == "transform" and not allow_image:
+            if action == "transform" and (
+                not allow_image
+                or (not confirmed_instruction and image_generation_needs_click())
+            ):
                 alteration["needs_confirmation"] = True
                 return {
                     "world": None,

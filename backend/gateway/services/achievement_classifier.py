@@ -13,6 +13,8 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime
 
+from .aux_text_routing import aux_text_generation
+from .cost_tracker import record_cost
 from .llm_service import LLMServiceError, llm_service
 from .providers import Provider, resolve_image_provider, resolve_text_provider
 
@@ -89,6 +91,7 @@ def parse_classification(response: str) -> list[str]:
     return valid_cats
 
 
+@aux_text_generation
 async def classify_for_achievement(
     query: str,
     gender: str = "man",
@@ -129,6 +132,7 @@ async def classify_for_achievement(
             user_prompt=user_prompt,
             provider_override=effective_provider,
         )
+        record_cost(getattr(result, "cost_usd", None))
 
         # 応答をパース
         categories = parse_classification(result.content)

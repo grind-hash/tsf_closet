@@ -30,6 +30,17 @@ def _png() -> bytes:
     return buffer.getvalue()
 
 
+@pytest.fixture(autouse=True)
+def _draw_without_click(monkeypatch) -> None:
+    """既定は NovelAI 以外(まとめて描く・会話の変身をそのまま描く)。.env に左右されない。
+
+    NovelAI の 1 クリック 1 枚を確かめるテストは True に差し替える。
+    """
+    monkeypatch.setattr(
+        service_module, "image_generation_needs_click", lambda *_args: False
+    )
+
+
 @pytest.fixture
 def llm_outputs(monkeypatch) -> list:
     """_generate_text が順に返す値(例外なら送出)。空なら失敗させて定型へ落とす。"""
@@ -741,6 +752,68 @@ def test_rule_look_generates_one_resident_at_a_time(
         f"/api/hakoniwa/worlds/{wid}/custom-rules/{rule['id']}/look", json={}
     ).json()
     assert again["generated"] == 0
+
+
+def test_rule_look_on_novelai_refuses_drawing_everyone_in_one_request(
+    client: TestClient, llm_outputs, monkeypatch
+):
+    """NovelAI は生成ごとに人の操作が要るため、住民をまとめて描かず 1 人ずつにする。"""
+    monkeypatch.setattr(
+        service_module, "image_generation_needs_click", lambda *_args: True
+    )
+    world = _create(client, ["aoi", "ren"])
+    wid = world["id"]
+    rule = _custom_rule(client, wid, appearance_tags="maid outfit")
+
+    async def fake_avatar(tags, *, image_model, nsfw_mode):
+        return _png()
+
+    monkeypatch.setattr(service_module, "generate_avatar_bytes", fake_avatar)
+    llm_outputs.extend(["1girl, brown hair, maid outfit"])
+    url = f"/api/hakoniwa/worlds/{wid}/custom-rules/{rule['id']}/look"
+
+    refused = client.post(url, json={})
+    assert refused.status_code == 400
+    assert refused.json()["detail"]["code"] == "one_image_per_click"
+    one = client.post(url, json={"resident_id": "aoi"}).json()
+    assert (one["generated"], one["failed"]) == (1, 0)
+
+
+def test_chat_transform_on_novelai_waits_for_the_draw_click(
+    client: TestClient, llm_outputs, monkeypatch
+):
+    """NovelAI では会話の判断で変身の絵を描かず、「描く」の操作(確認付きの送り直し)を待つ。"""
+    monkeypatch.setattr(
+        service_module, "image_generation_needs_click", lambda *_args: True
+    )
+    drawn: list[str] = []
+
+    async def fake_avatar(tags, *, image_model, nsfw_mode):
+        drawn.append(tags)
+        return _png()
+
+    monkeypatch.setattr(service_module, "generate_avatar_bytes", fake_avatar)
+    world = _create(client, ["aoi", "ren"])
+    url = f"/api/hakoniwa/worlds/{world['id']}/residents/aoi/chat"
+
+    asked = client.post(url, json={"message": "メイド服に着替えて", "language": "ja"})
+    body = asked.json()
+    assert body["alteration"]["needs_confirmation"] is True
+    assert body["alteration"]["executed"] is False
+    assert drawn == []
+
+    llm_outputs.append("1girl, brown hair, maid outfit")
+    done = client.post(
+        url,
+        json={
+            "message": "メイド服に着替えて",
+            "language": "ja",
+            "confirmed_instruction": body["alteration"]["instruction"]
+            or "メイド服に着替えて",
+        },
+    ).json()
+    assert done["alteration"]["executed"] is True
+    assert len(drawn) == 1
 
 
 def test_rule_look_for_one_resident_saves_each_time(

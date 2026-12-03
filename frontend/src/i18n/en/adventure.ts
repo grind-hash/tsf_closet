@@ -319,7 +319,28 @@ export const adventure = {
       not_requested: "sprite drawing was off for this turn",
       failed: "the sprite could not be generated",
       visual_failed: "the scene could not be analyzed",
+      pending: "it has not been drawn yet",
       unknown: "no reason was recorded",
+    },
+  },
+  drawOnClickNotice: {
+    title: "Images are now drawn one at a time",
+    reason:
+      "NovelAI's API usage policy asks that each generation be started by a person. To follow it, turns and the opening no longer draw images by themselves while you use NovelAI.",
+    howTo:
+      "Press Draw at the top right of the message window to draw one image per press, in the order background, protagonist sprite, partner sprite, scene. You can also go on to the next turn without drawing.",
+    previous:
+      '"Use the previous drawing behavior with NovelAI" in the settings screen brings back the old behavior, but it includes generation that does not follow the policy, so your NovelAI account may be suspended or otherwise restricted.',
+    confirm: "Got it",
+  },
+  drawPending: {
+    button: "Draw: {{step}} ({{count}} left)",
+    hint: "With NovelAI, each press draws one image, following NovelAI's API usage policy. You can also go on to the next turn without drawing.",
+    steps: {
+      background: "background",
+      portrait: "protagonist sprite",
+      partner: "partner sprite",
+      composite: "scene",
     },
   },
   regeneratePartnerPortrait: "Regenerate the partner sprite",
@@ -342,6 +363,8 @@ export const adventure = {
   preparing: "Preparing scenario...",
   preparingTitle: "Preparing the scenario",
   preparingDetail: "Generating the opening story and scene image.",
+  preparingDetailDrawLater:
+    "Generating the opening story. Once it starts, use Draw to make the images one at a time.",
   preparingNote:
     "This can take more than 2 minutes. Please keep this screen open while it finishes.",
   noRuns: "No saved scenarios",
@@ -686,6 +709,8 @@ export const adventure = {
   anlasBadgeV5: "V5",
   anlasWarnBody:
     "Precise reference is enabled, so this turn's image generation will consume additional Anlas (estimated {{estimate}}; 5 Anlas per reference). Continue?",
+  anlasWarnDrawBody:
+    "Precise reference is enabled, so generating this image ({{step}}) will consume additional Anlas (estimated {{estimate}}; 5 Anlas per reference). Draw it?",
   anlasWarnStartBody:
     "Precise reference is enabled, so additional Anlas will be consumed starting with the opening image generation (estimated {{estimate}}; 5 Anlas per reference). Start the run?",
   anlasEstimateExact: "{{value}} Anlas",
