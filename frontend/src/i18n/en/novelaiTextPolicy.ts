@@ -1,6 +1,5 @@
 export const novelaiTextPolicy = {
   modes: {
-    salon: "Salon Management",
     hakoniwa: "Dollhouse",
   },
   title: "{{mode}} is not available with the current settings",

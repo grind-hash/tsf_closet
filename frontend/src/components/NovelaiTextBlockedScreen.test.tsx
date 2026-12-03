@@ -24,11 +24,11 @@ afterEach(cleanup);
 
 describe("NovelaiTextBlockedScreen", () => {
   it("止めた理由と、以前の動きで使えることを案内する", () => {
-    render(<NovelaiTextBlockedScreen mode="salon" />);
+    render(<NovelaiTextBlockedScreen mode="hakoniwa" />);
 
     expect(
       screen.getByRole("heading", {
-        name: "サロン経営は、いまの設定では使えません",
+        name: "箱庭は、いまの設定では使えません",
       }),
     ).toBeTruthy();
     expect(screen.getByText(/以前の動きを使う」を ON にする/)).toBeTruthy();

@@ -22,10 +22,13 @@ import {
   deleteSalonRun,
   fetchSalonRun,
   fetchSalonRuns,
+  requestSalonVisit,
   type SalonAchievementUnlocked,
   type SalonCloseWeek,
   type SalonCustomerType,
   type SalonDifficulty,
+  SalonRequestError,
+  type SalonRequestStage,
   type SalonRun,
   type SalonRunSettings,
   type SalonSeasonLength,
@@ -39,6 +42,7 @@ import {
   type SalonSoundEffects,
   useSalonSoundEffects,
 } from "../hooks/useSalonSoundEffects";
+import type { SessionRequestView } from "../types";
 import { useChat } from "./ChatContext";
 import { useGame } from "./GameContext";
 import { useNotification } from "./NotificationContext";
@@ -52,11 +56,18 @@ export type SalonBusy =
   | "decline"
   | "close"
   | "start"
+  | "request"
   | "checkout"
   | "settings"
   | "extra"
   | "nextSeason"
   | null;
+
+/** 依頼を聞けなかった来店。stage は次に試す段階(同じ段階を試すだけなら null) */
+export interface SalonRequestRetry {
+  visitId: string;
+  stage: SalonRequestStage | null;
+}
 
 interface SalonContextValue {
   runs: SalonRun[];
@@ -94,11 +105,25 @@ interface SalonContextValue {
   }) => Promise<SalonCloseWeek | null>;
   /** 決算で解除された実績を通知で知らせる */
   announceAchievements: (achievements: SalonAchievementUnlocked[]) => void;
-  /** 接客を始める(接客中なら戻る)。ゲームのセッションを差し替え、開始の応答を返す */
+  /**
+   * 接客を始める(接客中なら戻る)。ゲームのセッションを差し替え、開始の応答を返す。
+   * 依頼は作らない(依頼をまだ聞いていなければ、応答の request は null)
+   */
   startVisit: (
     runId: string,
     visitId: string,
   ) => Promise<SalonVisitStart | null>;
+  /**
+   * 接客中のお客様の依頼を聞く(1回の呼び出しで、依頼の生成を1回だけ試す)。
+   * 成功したら依頼をゲームの状態へ入れて返す。失敗したら null で、次に試す段階を
+   * requestRetry に残す(次の呼び出しがその段階で聞き直す)
+   */
+  requestVisit: (
+    runId: string,
+    visitId: string,
+  ) => Promise<SessionRequestView | null>;
+  /** 依頼を聞けなかった来店と、聞き直すときの段階(段階が変わらなければ stage は null) */
+  requestRetry: SalonRequestRetry | null;
   /** 資金を払って施術を1手足す。依頼の手数を差し替え、成功したら true */
   buyExtraTurn: (visitId: string) => Promise<boolean>;
   /** 会計する。ゲームのセッションを手放し、会計後の来店を返す */
@@ -122,6 +147,9 @@ export function SalonProvider({ children }: { children: ReactNode }) {
   const [activeRun, setActiveRun] = useState<SalonRun | null>(null);
   const [busy, setBusy] = useState<SalonBusy>(null);
   const [error, setError] = useState<string | null>(null);
+  const [requestRetry, setRequestRetry] = useState<SalonRequestRetry | null>(
+    null,
+  );
   const language = settingsState.language;
   const soundEffects = useSalonSoundEffects(
     settingsState.experimentalSalonEnabled,
@@ -320,6 +348,34 @@ export function SalonProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const requestVisit = useCallback(
+    (runId: string, visitId: string) =>
+      run("request", async () => {
+        // 前の失敗で返った段階から聞き直す(別の来店の失敗は持ち込まない)
+        const stage =
+          requestRetry?.visitId === visitId ? requestRetry.stage : null;
+        try {
+          const result = await requestSalonVisit(
+            runId,
+            visitId,
+            language,
+            stage,
+          );
+          if (result.cost_usd) addTotalCost(result.cost_usd);
+          setRequestRetry(null);
+          setActiveRun(result.run);
+          applyRequestView(result.request);
+          return result.request;
+        } catch (caught) {
+          if (caught instanceof SalonRequestError) {
+            setRequestRetry({ visitId, stage: caught.nextStage ?? stage });
+          }
+          throw caught;
+        }
+      }),
+    [addTotalCost, applyRequestView, language, requestRetry, run],
+  );
+
   const buyExtraTurn = useCallback(
     async (visitId: string) => {
       if (!activeRun) return false;
@@ -371,6 +427,8 @@ export function SalonProvider({ children }: { children: ReactNode }) {
       closeWeek,
       announceAchievements,
       startVisit,
+      requestVisit,
+      requestRetry,
       buyExtraTurn,
       checkoutVisit,
       soundEffects,
@@ -392,6 +450,8 @@ export function SalonProvider({ children }: { children: ReactNode }) {
       closeWeek,
       announceAchievements,
       startVisit,
+      requestVisit,
+      requestRetry,
       buyExtraTurn,
       checkoutVisit,
       soundEffects,

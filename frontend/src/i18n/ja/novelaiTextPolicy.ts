@@ -1,6 +1,5 @@
 export const novelaiTextPolicy = {
   modes: {
-    salon: "サロン経営",
     hakoniwa: "箱庭",
   },
   title: "{{mode}}は、いまの設定では使えません",

@@ -29,7 +29,9 @@ import {
   type TransformOptions,
   useTransformRequest,
 } from "../../hooks/useTransformRequest";
+import { useTurnText } from "../../hooks/useTurnText";
 import { getSalonRunPath } from "../../routes";
+import type { SessionRequestView } from "../../types";
 import { splitHintMarkers, stripHintMarkers } from "../../utils/hintMarkers";
 import { imageGenerationNeedsClick } from "../../utils/imageGenerationPolicy";
 import {
@@ -88,6 +90,10 @@ interface RevealFrame {
  * カウンセリング → 施術 → お披露目 → 会計 の4幕を進める。手番は通常のプレイと
  * 同じ送信処理(usePlayTurn)で送る。施術ごとの満足度と増減は HUD に、伏せた好みの
  * 分類(カルテ)と叶えたかどうかはメッセージ窓に出し、何を満たせばよいかを見せる。
+ *
+ * 本文が NovelAI の文章の制限に当たる構成では、文章を作る操作を1つずつに分ける。
+ * 依頼は「依頼を聞く」で作り、施術した姿は「お客様に見せる」で採点と反応を受け取る
+ * (見せるまで次の施術・お披露目へ進めない)。夢の場面も、絵と本文を別々に押す。
  */
 export default function SalonServing({
   runId,
@@ -105,6 +111,8 @@ export default function SalonServing({
     error: salonError,
     openRun,
     startVisit,
+    requestVisit,
+    requestRetry,
     buyExtraTurn,
     checkoutVisit,
     sendHomeVisit,
@@ -113,10 +121,14 @@ export default function SalonServing({
   const { state: game, askRequestQuestion, setError: setGameError } = useGame();
   const { state: chat, setInputText } = useChat();
   const playTurn = usePlayTurn();
+  const turnText = useTurnText();
   const adultTurn = isAdultSalonTurn(game.request, settingsState.nsfwMode);
   const isNovelAI = settingsState.imageProvider === "novelai";
+  // 本文が NovelAI の文章の制限に当たる構成。文章を作る操作を1つずつボタンで始める
+  const textOnClick = settingsState.novelaiMainTextLimited;
   // NovelAI は生成ごとに人の操作が要るため、夢の場面はお披露目で自動に描かず、ボタンで描く
-  const drawExperienceOnClick = imageGenerationNeedsClick(settingsState);
+  const drawExperienceOnClick =
+    imageGenerationNeedsClick(settingsState) || textOnClick;
   const [rangeState, setRangeState] = useState<StylingRange | null>(null);
   const [rangeEditorOpen, setRangeEditorOpen] = useState(false);
   // 別のお客様へ移ったら、前のお客様のために選んだ範囲は使わない
@@ -145,6 +157,8 @@ export default function SalonServing({
     resolveTurnOverrides: resolveSalonTurnOverrides,
   });
   const [act, setAct] = useState<SalonAct | null>(null);
+  // 接客は始めたが、依頼をまだ聞いていない(「依頼を聞く」を待っている)
+  const [awaitingRequest, setAwaitingRequest] = useState(false);
   const [blocked, setBlocked] = useState<"notFound" | "closed" | null>(null);
   const [question, setQuestion] = useState("");
   // カルテの分類を押して書いた質問の対象(その好みの手掛かりを答えに出させる)
@@ -211,6 +225,25 @@ export default function SalonServing({
     { fallbackToDefault: false, prefsScope: "salon" },
   );
 
+  /** 依頼を受け取った来店を、進み具合に合った幕から始める */
+  const enterVisit = useCallback((request: SessionRequestView) => {
+    setFallbackNotice(
+      request.sensitive_fallback
+        ? (request.sensitive_fallback_reason ?? "generation_failed")
+        : null,
+    );
+    setAwaitingRequest(false);
+    setAct(initialSalonAct(request));
+  }, []);
+
+  // 接客を開いた流れで依頼まで伺ってよいか。設定の読み込みが済み、文章の制限が無いと
+  // 分かっているときだけ。読み込み前に開始の処理が走っても、制限のある構成で依頼を
+  // 自動で作らないよう、開始の処理は判断の時点の値をここから読む
+  const autoRequestRef = useRef(false);
+  useEffect(() => {
+    autoRequestRef.current = settingsState.userSettingsLoaded && !textOnClick;
+  }, [settingsState.userSettingsLoaded, textOnClick]);
+
   // 開いた来店の接客を1度だけ始める(接客中なら同じセッションに戻る)
   useEffect(() => {
     const key = `${runId}:${visitId}`;
@@ -239,14 +272,29 @@ export default function SalonServing({
       }
       const started = await startVisit(runId, visitId);
       if (!started) return;
-      setFallbackNotice(
-        started.request?.sensitive_fallback
-          ? (started.request.sensitive_fallback_reason ?? "generation_failed")
-          : null,
-      );
-      setAct(initialSalonAct(started.request));
+      if (started.request) {
+        enterVisit(started.request);
+        return;
+      }
+      if (!autoRequestRef.current) {
+        setAwaitingRequest(true);
+        return;
+      }
+      // 文章の制限が無い構成は、これまでどおり接客を開いた流れで依頼まで伺う。
+      // 伺えなかったら「依頼を聞く」で聞き直せるようにする
+      const request = await requestVisit(runId, visitId);
+      if (request) enterVisit(request);
+      else setAwaitingRequest(true);
     })();
-  }, [activeRun, openRun, runId, startVisit, visitId]);
+  }, [
+    activeRun,
+    enterVisit,
+    openRun,
+    requestVisit,
+    runId,
+    startVisit,
+    visitId,
+  ]);
 
   // 体験の手番の終わりを見届ける。送信直後はまだ生成中になっていないことがあるので、
   // 一度生成中になったのを見てから、画像が届いたか(成功)どうかで決める
@@ -362,11 +410,19 @@ export default function SalonServing({
     visit !== null &&
     visit.extra_cost < extraPrice * activeRun.extra_turns_max;
   const extraAffordable = activeRun !== null && activeRun.cash >= extraPrice;
+  // 施術した姿をまだお客様に見せていない(採点と反応を待っている)。
+  // 見せるまで、次の施術・お披露目へは進めない
+  const unshown =
+    act === "styling" &&
+    !game.isTransforming &&
+    latest?.textPending === "request";
   const feeling = game.isTransforming
     ? game.feelingText
-    : turnsUsed > 0
-      ? latest?.feelingText || game.feelingText
-      : "";
+    : unshown
+      ? turnText.text
+      : turnsUsed > 0
+        ? latest?.feelingText || game.feelingText
+        : "";
   const instruction = chat.inputText;
   const canStyle =
     !game.isTransforming &&
@@ -410,6 +466,19 @@ export default function SalonServing({
     const done = await sendHomeVisit(visitId);
     setSendHomeOpen(false);
     if (done) backToOffice();
+  };
+
+  /** お客様の依頼を聞く(1回押すと、依頼の生成を1回だけ試す) */
+  const handleAskRequest = async () => {
+    const asked = await requestVisit(runId, visitId);
+    if (asked) enterVisit(asked);
+  };
+
+  /** 本文を待っている最新の手番の本文を書く(施術の反応と採点、または夢の様子) */
+  const handleWriteLatestText = () => {
+    if (!latest || !game.sessionId) return;
+    setGameError(null);
+    turnText.writeHistoryText(latest.id, game.sessionId);
   };
 
   const handleStyle = () => {
@@ -474,10 +543,20 @@ export default function SalonServing({
   const actIndex = act ? ACTS.indexOf(act) : -1;
   const experienceBusy =
     experience?.status === "confirming" || experience?.status === "generating";
+  const experienceItem = isExperienceTurn(latest) ? latest : undefined;
+  // 夢の場面は描いたが、その様子(本文)をまだ聞いていない
+  const experienceUnheard =
+    act === "reveal" &&
+    experience?.status === "done" &&
+    !game.isTransforming &&
+    experienceItem?.textPending === "feeling";
   const experienceFeeling =
     experience?.status === "generating"
       ? game.feelingText
-      : (experience?.feeling ?? "");
+      : experienceUnheard
+        ? turnText.text
+        : experience?.feeling || experienceItem?.feelingText || "";
+  const experienceWriting = experienceUnheard && turnText.isWriting;
 
   return (
     <MainLayout variant="salon">
@@ -604,7 +683,8 @@ export default function SalonServing({
                 </figure>
               )}
             </div>
-          ) : game.currentImage && act && act !== "checkout" ? (
+          ) : game.currentImage &&
+            (awaitingRequest || (act && act !== "checkout")) ? (
             <SalonPortrait
               className={`salon-stage__image${game.isTransforming ? " is-generating" : ""}`}
               src={game.currentImage}
@@ -666,11 +746,23 @@ export default function SalonServing({
           </div>
 
           <div className="salon-window__text">
-            {act === null && (
+            {act === null && !awaitingRequest && (
               <p className="salon-progress" role="status">
                 <span className="salon-spinner" aria-hidden />
                 {t("salon.serving.preparing")}
               </p>
+            )}
+            {act === null && awaitingRequest && (
+              <>
+                <p className="salon-window__speaker">{customerName}</p>
+                {busy === "request" ? (
+                  <SalonTyping name={customerName} />
+                ) : (
+                  <p className="salon-window__note">
+                    {t("salon.serving.requestWaiting")}
+                  </p>
+                )}
+              </>
             )}
             {act === "counsel" && request && (
               <>
@@ -718,19 +810,24 @@ export default function SalonServing({
                     className="salon-window__line"
                     text={feeling}
                     emphasizeHints={emphasizeHints}
-                    streaming={game.isTransforming}
+                    streaming={game.isTransforming || turnText.isWriting}
                   />
-                ) : game.isTransforming ? (
+                ) : game.isTransforming || turnText.isWriting ? (
                   <SalonTyping name={customerName} />
                 ) : (
                   <p className="salon-window__note">
-                    {t("salon.serving.waiting")}
+                    {t(
+                      unshown
+                        ? "salon.serving.unshown"
+                        : "salon.serving.waiting",
+                    )}
                   </p>
                 )}
                 {chartChips.length > 0 && (
                   <div className="salon-window__hint salon-window__hint--stack">
                     <SalonPreferenceChart chips={chartChips} />
                     {!game.isTransforming &&
+                      !unshown &&
                       turnsUsed > 0 &&
                       request?.hint &&
                       !extraTurnShown && (
@@ -760,7 +857,7 @@ export default function SalonServing({
                     {t("salon.serving.experienceBlocked")}
                   </p>
                 )}
-                {(experienceFeeling || experienceBusy) && (
+                {(experienceFeeling || experienceBusy || experienceWriting) && (
                   <>
                     <p className="salon-window__label">
                       {t("salon.serving.experience")}
@@ -768,10 +865,11 @@ export default function SalonServing({
                     {experienceFeeling ? (
                       <p className="salon-window__line">
                         {experienceFeeling}
-                        {experience?.status === "generating" &&
-                          game.isTransforming && (
-                            <span className="salon-caret" aria-hidden />
-                          )}
+                        {((experience?.status === "generating" &&
+                          game.isTransforming) ||
+                          experienceWriting) && (
+                          <span className="salon-caret" aria-hidden />
+                        )}
                       </p>
                     ) : (
                       <SalonTyping name={customerName} />
@@ -797,10 +895,48 @@ export default function SalonServing({
           </div>
 
           <div className="salon-window__panel">
-            {(salonError || game.error || questionError) && (
+            {(salonError || game.error || questionError || turnText.error) && (
               <p className="salon-error" role="alert">
-                {questionError || game.error || salonError}
+                {questionError || turnText.error || game.error || salonError}
               </p>
+            )}
+
+            {act === null && awaitingRequest && (
+              <>
+                {busy === "request" ? (
+                  <p className="salon-progress" role="status">
+                    <span className="salon-spinner" aria-hidden />
+                    {t("salon.serving.askingRequest")}
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    className="salon-button salon-button--primary"
+                    data-testid="salon-ask-request"
+                    disabled={busy !== null}
+                    onClick={() => void handleAskRequest()}
+                  >
+                    {t("salon.serving.askRequest")}
+                  </button>
+                )}
+                {requestRetry?.visitId === visitId && busy !== "request" && (
+                  <p className="salon-window__note">
+                    {t(
+                      `salon.serving.requestRetry.${requestRetry.stage ?? "same"}`,
+                    )}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="salon-button salon-window__send-home"
+                  disabled={busy !== null}
+                  onClick={() => setSendHomeOpen(true)}
+                >
+                  {t("salon.serving.sendHome", {
+                    penalty: SALON_DECLINE_PENALTY,
+                  })}
+                </button>
+              </>
             )}
 
             {act === "counsel" && request && (
@@ -875,7 +1011,31 @@ export default function SalonServing({
               </>
             )}
 
-            {act === "styling" && request && (
+            {act === "styling" && request && unshown && (
+              <>
+                {turnText.isWriting ? (
+                  <p className="salon-progress" role="status">
+                    <span className="salon-spinner" aria-hidden />
+                    {t("salon.serving.showing")}
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    className="salon-button salon-button--primary"
+                    data-testid="salon-show"
+                    disabled={busy !== null}
+                    onClick={handleWriteLatestText}
+                  >
+                    {t("salon.serving.show")}
+                  </button>
+                )}
+                <p className="salon-window__note">
+                  {t("salon.serving.showHint")}
+                </p>
+              </>
+            )}
+
+            {act === "styling" && request && !unshown && (
               <>
                 {turnsRemaining === 0 ? (
                   <>
@@ -1039,6 +1199,28 @@ export default function SalonServing({
                 {t("salon.serving.experienceGenerating")}
               </p>
             )}
+            {experienceUnheard &&
+              (turnText.isWriting ? (
+                <p className="salon-progress" role="status">
+                  <span className="salon-spinner" aria-hidden />
+                  {t("salon.serving.experienceAsking")}
+                </p>
+              ) : (
+                <>
+                  <p className="salon-window__note">
+                    {t("salon.serving.experienceAskHint")}
+                  </p>
+                  <button
+                    type="button"
+                    className="salon-button"
+                    data-testid="salon-ask-experience"
+                    disabled={busy !== null}
+                    onClick={handleWriteLatestText}
+                  >
+                    {t("salon.serving.experienceAsk")}
+                  </button>
+                </>
+              ))}
             {act === "reveal" &&
               experience?.status === "failed" &&
               request?.experience && (
@@ -1068,7 +1250,7 @@ export default function SalonServing({
                 <button
                   type="button"
                   className="salon-button salon-button--primary"
-                  disabled={experienceBusy}
+                  disabled={experienceBusy || turnText.isWriting}
                   onClick={() => void handleCheckout()}
                 >
                   {t("salon.serving.checkout")}

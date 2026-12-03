@@ -67,6 +67,16 @@ class SalonLanguageRequest(BaseModel):
     )
 
 
+class SalonVisitRequestRequest(SalonLanguageRequest):
+    stage: Literal["adult", "self", "all_ages"] | None = Field(
+        None,
+        description=(
+            "前の操作が失敗したときに返った next_stage。成人向けの依頼づくりで、"
+            "次に試す段階(成人向け → 動機を変えた成人向け → 全年齢)"
+        ),
+    )
+
+
 class SalonCustomer(BaseModel):
     source: str = Field(
         ...,
@@ -180,6 +190,12 @@ class SalonRunListResponse(BaseModel):
 class SalonVisitStartResponse(BaseModel):
     session_id: str
     request: SessionRequestResponse | None
+    run: SalonRunResponse
+    cost_usd: float | None = None
+
+
+class SalonVisitRequestResponse(BaseModel):
+    request: SessionRequestResponse
     run: SalonRunResponse
     cost_usd: float | None = None
 

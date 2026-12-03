@@ -6,6 +6,7 @@ import { useTurnText } from "./useTurnText";
 
 const mocks = vi.hoisted(() => ({
   chat: {
+    state: { messages: [] as ChatMessage[] },
     updateMessage: vi.fn(),
     setStreaming: vi.fn(),
     setFeelingPending: vi.fn(),
@@ -59,6 +60,7 @@ function sse(): UseSSEOptions {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.sseOptions = null;
+  mocks.chat.state.messages = [];
 });
 
 afterEach(() => {
@@ -80,7 +82,7 @@ describe("useTurnText", () => {
     expect(result.current.isWriting).toBe(true);
   });
 
-  it("届いた本文を心境メッセージへ流し、終わったら待ちの印を外す", () => {
+  it("届いた本文を心境メッセージへ流し、終わったら待ちの印を外す", async () => {
     const { result } = renderHook(() => useTurnText());
     act(() => result.current.writeText(pending));
     act(() => {
@@ -93,6 +95,16 @@ describe("useTurnText", () => {
       { isStreaming: true },
     );
 
+    expect(result.current.text).toBe("どきどきする");
+
+    // 履歴の読み直しが済むまでは「書いている」のまま(待ちの印が残った履歴で押し直させない)
+    let finishRestore: () => void = () => {};
+    mocks.game.restoreActiveSession.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishRestore = resolve;
+        }),
+    );
     act(() => sse().onComplete?.("h1", 3));
     expect(mocks.chat.updateMessage).toHaveBeenLastCalledWith(
       "feeling-h1",
@@ -101,7 +113,11 @@ describe("useTurnText", () => {
     );
     expect(mocks.chat.setStreaming).toHaveBeenLastCalledWith(false);
     expect(mocks.game.restoreActiveSession).toHaveBeenCalledTimes(1);
+    expect(result.current.isWriting).toBe(true);
+
+    await act(async () => finishRestore());
     expect(result.current.isWriting).toBe(false);
+    expect(result.current.text).toBe("");
   });
 
   it("押す前からあった文(臨界点のセリフ)は本文の後ろに残す", () => {
@@ -156,5 +172,44 @@ describe("useTurnText", () => {
       "この手番の本文はもう書かれています",
     );
     expect(result.current.error).toBeNull();
+    // 履歴に残った待ちの印も読み直す
+    expect(mocks.game.restoreActiveSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("手番の ID だけでも書ける(チャットに心境メッセージが無い画面)", () => {
+    const { result } = renderHook(() => useTurnText());
+    act(() => result.current.writeHistoryText("h9", "s1"));
+
+    expect(mocks.startPostStream).toHaveBeenCalledTimes(1);
+    expect(mocks.startPostStream.mock.calls[0][0]).toMatch(
+      /\/game\/history\/h9\/feeling\/stream$/,
+    );
+    act(() => sse().onText?.("鏡の前で"));
+    expect(result.current.text).toBe("鏡の前で");
+    expect(mocks.chat.updateMessage).toHaveBeenLastCalledWith(
+      "feeling-h9",
+      "💭 鏡の前で",
+      { isStreaming: true },
+    );
+  });
+
+  it("チャットに心境メッセージがあれば、もとの文を残して書く", () => {
+    mocks.chat.state.messages = [
+      {
+        ...pending,
+        id: "feeling-h9",
+        relatedHistoryId: "h9",
+        content: "💭 \n\n【臨界点】\nセリフ",
+      },
+    ];
+    const { result } = renderHook(() => useTurnText());
+    act(() => result.current.writeHistoryText("h9", "s1"));
+    act(() => sse().onText?.("うれしい"));
+
+    expect(mocks.chat.updateMessage).toHaveBeenLastCalledWith(
+      "feeling-h9",
+      "💭 うれしい\n\n【臨界点】\nセリフ",
+      { isStreaming: true },
+    );
   });
 });

@@ -6,10 +6,15 @@ import {
 
 describe("isNovelaiTextModeBlocked", () => {
   it("バックエンドが止めると判定したモードだけ止める", () => {
-    const settings = { novelaiTextBlockedModes: ["salon", "memory"] };
-    expect(isNovelaiTextModeBlocked(settings, "salon")).toBe(true);
-    expect(isNovelaiTextModeBlocked(settings, "memory")).toBe(true);
-    expect(isNovelaiTextModeBlocked(settings, "hakoniwa")).toBe(false);
+    expect(
+      isNovelaiTextModeBlocked(
+        { novelaiTextBlockedModes: ["hakoniwa"] },
+        "hakoniwa",
+      ),
+    ).toBe(true);
+    const memoryOnly = { novelaiTextBlockedModes: ["memory"] };
+    expect(isNovelaiTextModeBlocked(memoryOnly, "memory")).toBe(true);
+    expect(isNovelaiTextModeBlocked(memoryOnly, "hakoniwa")).toBe(false);
   });
 });
 

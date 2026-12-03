@@ -6,10 +6,10 @@
  */
 
 /**
- * 画面ごと止めるモード。どちらも本文を 1 回の操作で何回も作るため、補助の文章生成の
+ * 画面ごと止めるモード。本文を 1 回の操作で何回も作るため、補助の文章生成の
  * 送り先を選ぶだけでは使えない。
  */
-export type NovelaiTextScreenMode = "salon" | "hakoniwa";
+export type NovelaiTextScreenMode = "hakoniwa";
 
 export function isNovelaiTextModeBlocked(
   settings: { novelaiTextBlockedModes: readonly string[] },

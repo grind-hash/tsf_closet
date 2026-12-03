@@ -141,9 +141,6 @@ function AppRoutes() {
     if (!settingsState.experimentalSalonEnabled) {
       return <Navigate to="/play/new" replace />;
     }
-    if (isNovelaiTextModeBlocked(settingsState, "salon")) {
-      return <NovelaiTextBlockedScreen mode="salon" />;
-    }
     return (
       <SalonProvider>
         <SalonScreen />

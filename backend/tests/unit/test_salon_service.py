@@ -31,6 +31,7 @@ from gateway.schemas.salon import (
     SalonCheckoutResponse,
     SalonExtraTurnResponse,
     SalonRunResponse,
+    SalonVisitRequestResponse,
     SalonVisitStartResponse,
 )
 from gateway.services import salon_service as salon_module
@@ -39,7 +40,11 @@ from gateway.services.salon_prompts import returning_visit_summary
 from gateway.services.salon_rules import Customer
 from gateway.services.salon_service import SalonError, salon_service
 from gateway.services.session import DEFAULT_USER_ID, session_store
-from gateway.services.session_branch_service import SessionBranchError
+from gateway.services.session_branch_service import (
+    BRANCH_INSTRUCTION_TYPE,
+    SessionBranchError,
+)
+from gateway.services.session_request_service import SessionRequestError
 
 NORMAL_CASH = SALON_DIFFICULTY_INITIAL_CASH["normal"]
 
@@ -48,6 +53,8 @@ class _Stubs:
     def __init__(self) -> None:
         self.started: list[tuple[str, str]] = []
         self.request_calls: list[dict[str, Any]] = []
+        self.request_stages: list[str | None] = []
+        self.request_error: Exception | None = None
         self.views: dict[str, dict[str, Any]] = {}
         self.review: str | Exception = "すてきな髪飾りでした。また来ます。"
         self.review_prompts: list[str] = []
@@ -92,7 +99,11 @@ async def stubs(isolated_db, monkeypatch) -> _Stubs:
         previous_visit,
         sensitive,
         target_body=None,
+        stage=None,
     ):
+        state.request_stages.append(stage)
+        if state.request_error is not None:
+            raise state.request_error
         state.request_calls.append(
             {
                 "session_id": session_id,
@@ -126,6 +137,18 @@ async def stubs(isolated_db, monkeypatch) -> _Stubs:
             raise state.branch_error
         state.branched.append({"history_id": history_id, **kwargs})
         session = await session_store.create_session(image_path="")
+        async with isolated_db.async_factory() as db:
+            db.add(
+                History(
+                    id=f"branch-{session.id}",
+                    session_id=session.id,
+                    instruction="",
+                    image_path="img/branch.png",
+                    instruction_type=BRANCH_INSTRUCTION_TYPE,
+                    created_at=datetime(2026, 10, 1, 12, 0),
+                )
+            )
+            await db.commit()
         return SimpleNamespace(session_id=session.id)
 
     async def fake_customer_text(system, _user, *, novelai_model):
@@ -155,6 +178,13 @@ async def stubs(isolated_db, monkeypatch) -> _Stubs:
     monkeypatch.setattr(salon_module, "session_profile", fake_profile)
     monkeypatch.setattr(salon_module, "generate_customer_text", fake_customer_text)
     return state
+
+
+async def _start(run_id: str, visit_id: str) -> dict[str, Any]:
+    """接客を始めて、依頼まで聞く(画面の「接客する」→「依頼を聞く」)。"""
+    started = await salon_service.start_visit(run_id, visit_id, language="ja")
+    asked = await salon_service.request_visit(run_id, visit_id, language="ja")
+    return {**started, **asked}
 
 
 async def _set_run(isolated_db, run_id: str, **values: Any) -> None:
@@ -205,7 +235,7 @@ async def test_difficulty_decides_hint_emphasis(stubs, difficulty, emphasized) -
     run = await salon_service.create_run("店", difficulty)
     visit = _booked(run)[0]
 
-    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    await _start(run["id"], visit["id"])
 
     assert stubs.request_calls[-1]["emphasize_hints"] is emphasized
 
@@ -246,7 +276,7 @@ async def test_create_run_rejects_blank_name(stubs) -> None:
     assert error.value.code == "empty_name"
 
 
-async def test_start_visit_links_session_with_salon_request_limits(stubs) -> None:
+async def test_start_visit_only_opens_the_session(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
 
@@ -254,9 +284,27 @@ async def test_start_visit_links_session_with_salon_request_limits(stubs) -> Non
 
     SalonVisitStartResponse(**result)
     assert stubs.started == [(visit["customer"]["source"], visit["customer"]["id"])]
+    assert stubs.nsfw_modes == [False]
+    # 依頼は作らない(文章の生成を呼ばない)
+    assert stubs.request_calls == []
+    assert result["request"] is None
+    assert result["cost_usd"] is None
+    started = result["run"]["visits"][0]
+    assert started["status"] == "serving"
+    assert started["session_id"] == result["session_id"]
+
+
+async def test_request_visit_asks_with_salon_request_limits(stubs) -> None:
+    run = await salon_service.create_run("店")
+    visit = _booked(run)[0]
+    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+
+    result = await salon_service.request_visit(run["id"], visit["id"], language="ja")
+
+    SalonVisitRequestResponse(**result)
     assert stubs.request_calls == [
         {
-            "session_id": result["session_id"],
+            "session_id": started["session_id"],
             "language": "ja",
             "turn_limit": SALON_TURN_LIMIT,
             "question_limit": SALON_QUESTION_LIMIT,
@@ -267,21 +315,88 @@ async def test_start_visit_links_session_with_salon_request_limits(stubs) -> Non
             "target_body": None,
         }
     ]
-    assert stubs.nsfw_modes == [False]
-    started = result["run"]["visits"][0]
-    assert started["status"] == "serving"
-    assert started["session_id"] == result["session_id"]
+    assert result["request"]["wish"] == "ふんわりした姿に"
     assert result["cost_usd"] == pytest.approx(0.001)
+    assert result["run"]["visits"][0]["status"] == "serving"
+
+    # 依頼を聞いたあとの接客に戻ると、開始の応答に依頼が入る。聞き直しても作り直さない
+    again = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    assert again["request"]["wish"] == "ふんわりした姿に"
+    asked_again = await salon_service.request_visit(
+        run["id"], visit["id"], language="ja"
+    )
+    assert asked_again["request"]["wish"] == "ふんわりした姿に"
+    assert asked_again["cost_usd"] is None
+    assert len(stubs.request_calls) == 1
+
+
+async def test_request_visit_needs_a_serving_customer(stubs) -> None:
+    run = await salon_service.create_run("店")
+    visit = _booked(run)[0]
+
+    with pytest.raises(SalonError) as error:
+        await salon_service.request_visit(run["id"], visit["id"], language="ja")
+    assert error.value.code == "not_serving"
+    assert stubs.request_calls == []
+
+
+async def test_failed_request_keeps_the_visit_and_reports_the_next_stage(stubs) -> None:
+    run = await salon_service.create_run("店")
+    visit = _booked(run)[0]
+    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    stubs.request_error = SessionRequestError(
+        "generation_failed", "依頼を受け取れませんでした", next_stage="self"
+    )
+
+    with pytest.raises(SalonError) as error:
+        await salon_service.request_visit(run["id"], visit["id"], language="ja")
+
+    assert error.value.code == "request_failed"
+    assert error.value.next_stage == "self"
+    # 来店は接客中のまま残り、セッションを作り直さずに聞き直せる
+    reopened = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    assert reopened["session_id"] == started["session_id"]
+    assert reopened["request"] is None
+    assert len(stubs.started) == 1
+
+    stubs.request_error = None
+    result = await salon_service.request_visit(
+        run["id"], visit["id"], language="ja", stage="self"
+    )
+    assert stubs.request_stages == [None, "self"]
+    assert stubs.request_calls[-1]["session_id"] == started["session_id"]
+    assert result["request"]["wish"] == "ふんわりした姿に"
+
+
+async def test_customer_who_was_not_asked_yet_can_be_sent_home(stubs) -> None:
+    run = await salon_service.create_run("店")
+    visit = _booked(run)[0]
+    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+
+    declined = await salon_service.decline_visit(run["id"], visit["id"])
+
+    assert declined["visits"][0]["status"] == "declined"
+
+
+async def test_close_week_sends_home_a_customer_who_was_not_asked_yet(stubs) -> None:
+    run = await salon_service.create_run("店")
+    visit = _booked(run)[0]
+    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+
+    closed = (await salon_service.close_week(run["id"]))["run"]
+
+    assert closed["visits"][0]["status"] == "declined"
+    assert stubs.review_prompts == []
 
 
 async def test_start_visit_resumes_serving_session_and_reactivates_it(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    first = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    first = await _start(run["id"], visit["id"])
     # 通常画面で別のセッションを始めた状態
     await session_store.reset_session()
 
-    again = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    again = await _start(run["id"], visit["id"])
 
     assert again["session_id"] == first["session_id"]
     assert len(stubs.started) == 1
@@ -294,17 +409,17 @@ async def test_only_one_customer_is_served_at_a_time(stubs) -> None:
     # 短い期は初週から 2 名の予約が入る
     run = await salon_service.create_run("店", season_length="short")
     first, second = _booked(run)[:2]
-    await salon_service.start_visit(run["id"], first["id"], language="ja")
+    await _start(run["id"], first["id"])
 
     with pytest.raises(SalonError) as error:
-        await salon_service.start_visit(run["id"], second["id"], language="ja")
+        await _start(run["id"], second["id"])
     assert error.value.code == "serving_other"
 
 
 async def test_checkout_requires_at_least_one_turn(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    await _start(run["id"], visit["id"])
 
     with pytest.raises(SalonError) as error:
         await salon_service.checkout_visit(run["id"], visit["id"], language="ja")
@@ -314,7 +429,7 @@ async def test_checkout_requires_at_least_one_turn(stubs) -> None:
 async def test_checkout_fulfilled_pays_premium_and_raises_reputation(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     stubs.views[started["session_id"]].update(
         status="fulfilled", satisfaction=82, turns_used=3
     )
@@ -347,7 +462,7 @@ async def test_checkout_low_satisfaction_uses_fallback_review_on_failure(
     stubs.review = RuntimeError("provider down")
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     stubs.views[started["session_id"]].update(
         status="active", satisfaction=30, turns_used=3
     )
@@ -360,6 +475,61 @@ async def test_checkout_low_satisfaction_uses_fallback_review_on_failure(
     assert done["reputation_delta"] == -5
     assert done["review"] == "今回は、思い描いていた姿とは遠かったかな……。"
     assert result["run"]["reputation"] == SALON_INITIAL_REPUTATION - 5
+
+
+async def _add_unshown_turn(isolated_db, session_id: str, history_id: str) -> None:
+    """施術したがまだ見せていない手番(採点と反応を待っている)を1件足す。"""
+    async with isolated_db.async_factory() as db:
+        db.add(
+            History(
+                id=history_id,
+                session_id=session_id,
+                instruction="淡い水色のワンピース",
+                image_path=f"img/{history_id}.png",
+                after_description="1girl, pale blue dress",
+                instruction_type="dress_up",
+                request_evaluation_json='{"failed": true, "pending": true}',
+                pending_text_json=(
+                    '{"kind": "request", "system_prompt": "s", "user_prompt": "u"}'
+                ),
+                created_at=datetime(2026, 11, 1, 12, 0),
+            )
+        )
+        await db.commit()
+
+
+async def test_checkout_waits_until_the_styling_is_shown(stubs, isolated_db) -> None:
+    run = await salon_service.create_run("店")
+    visit = _booked(run)[0]
+    started = await _start(run["id"], visit["id"])
+    await _add_unshown_turn(isolated_db, started["session_id"], "turn-1")
+    stubs.views[started["session_id"]].update(turns_used=1, satisfaction=0)
+
+    with pytest.raises(SalonError) as error:
+        await salon_service.checkout_visit(run["id"], visit["id"], language="ja")
+
+    assert error.value.code == "not_shown"
+    assert stubs.review_prompts == []
+    reopened = await salon_service.get_run(run["id"])
+    assert reopened["visits"][0]["status"] == "serving"
+
+
+async def test_close_week_settles_a_customer_whose_styling_was_not_shown(
+    stubs, isolated_db
+) -> None:
+    run = await salon_service.create_run("店")
+    visit = _booked(run)[0]
+    started = await _start(run["id"], visit["id"])
+    await _add_unshown_turn(isolated_db, started["session_id"], "turn-1")
+    stubs.views[started["session_id"]].update(turns_used=1, satisfaction=0)
+
+    closed = (await salon_service.close_week(run["id"]))["run"]
+
+    # 週の締めは止めない。見せていない施術は採点に入らず、いまの満足度で会計する
+    done = closed["visits"][0]
+    assert done["status"] == "done"
+    assert done["satisfaction"] == 0
+    assert len(stubs.review_prompts) == 1
 
 
 async def test_decline_lowers_reputation_once(stubs) -> None:
@@ -378,7 +548,7 @@ async def test_decline_lowers_reputation_once(stubs) -> None:
 async def test_unstyled_serving_customer_can_be_sent_home(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
 
     sent_home = await salon_service.decline_visit(run["id"], visit["id"])
 
@@ -391,7 +561,7 @@ async def test_unstyled_serving_customer_can_be_sent_home(stubs) -> None:
 async def test_styled_serving_customer_cannot_be_sent_home(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     stubs.views[started["session_id"]].update(satisfaction=50, turns_used=1)
 
     with pytest.raises(SalonError) as error:
@@ -402,7 +572,7 @@ async def test_styled_serving_customer_cannot_be_sent_home(stubs) -> None:
 async def test_close_week_sends_home_an_unstyled_serving_customer(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    await _start(run["id"], visit["id"])
 
     closed = (await salon_service.close_week(run["id"]))["run"]
 
@@ -415,7 +585,7 @@ async def test_close_week_sends_home_an_unstyled_serving_customer(stubs) -> None
 async def test_close_week_checks_out_a_styled_serving_customer(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     stubs.views[started["session_id"]].update(
         status="active", satisfaction=60, turns_used=2
     )
@@ -468,7 +638,7 @@ async def test_regular_customer_shows_visit_number_and_previous_review(
     stubs.pool = [Customer("preset", "c1", "サクラ")]
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     stubs.views[started["session_id"]].update(satisfaction=60, turns_used=2)
     await salon_service.checkout_visit(run["id"], visit["id"], language="ja")
 
@@ -520,7 +690,7 @@ async def _add_experience(isolated_db, session_id: str, history_id: str) -> None
 
 async def _serve_fulfilled(stubs, isolated_db, run: dict[str, Any]) -> dict[str, Any]:
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     session_id = started["session_id"]
     await session_store.save_session_request(
         session_id, wish="ふんわりした姿に", preferences=[], language="ja"
@@ -550,7 +720,7 @@ async def test_fulfilled_customer_keeps_look_and_comes_back_next_week(
     assert fresh["customer"] != first["customer"]
     assert fresh["returning_look"] is False
 
-    started = await salon_service.start_visit(run["id"], returning["id"], language="ja")
+    started = await _start(run["id"], returning["id"])
 
     assert stubs.branched == [
         {
@@ -595,7 +765,7 @@ async def test_kept_look_falls_back_to_original_look_when_branch_fails(
     returning = _booked(closed)[0]
     stubs.branch_error = SessionBranchError("image_not_found", "画像がありません")
 
-    await salon_service.start_visit(run["id"], returning["id"], language="ja")
+    await _start(run["id"], returning["id"])
 
     assert len(stubs.started) == 2
     assert stubs.request_calls[-1]["previous_visit"] is None
@@ -739,7 +909,7 @@ async def test_review_prompt_uses_the_customers_own_profile(stubs, monkeypatch) 
     stubs.pool = [Customer("template", "char1", "水瀬ユウヤ")]
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     stubs.views[started["session_id"]].update(satisfaction=60, turns_used=1)
 
     result = await salon_service.checkout_visit(run["id"], visit["id"], language="ja")
@@ -814,7 +984,7 @@ async def test_bankruptcy_and_mid_season_close_unlock_nothing(
 async def test_checkout_releases_the_customers_session(stubs) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     stubs.views[started["session_id"]].update(satisfaction=60, turns_used=1)
     active = await session_store.get_active_session()
     assert active is not None and active.id == started["session_id"]
@@ -869,7 +1039,7 @@ async def test_sensitive_requests_need_nsfw_mode(
     await salon_service.update_settings(run["id"], sensitive=sensitive)
     visit = _booked(run)[0]
 
-    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    await _start(run["id"], visit["id"])
 
     # 依頼も、接客のセッション(画像・心境)も同じ値にそろう
     assert stubs.request_calls[-1]["sensitive"] is adult
@@ -883,7 +1053,7 @@ async def test_experience_scene_is_not_kept_and_feeds_the_review(
     await _set_nsfw_mode(isolated_db, True)
     await salon_service.update_settings(run["id"], sensitive=True)
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     session_id = started["session_id"]
     await session_store.save_session_request(
         session_id, wish="ふんわりした姿に", preferences=[], language="ja"
@@ -909,7 +1079,7 @@ async def test_all_ages_review_ignores_a_later_non_styling_turn(
 ) -> None:
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     session_id = started["session_id"]
     await _add_turn(isolated_db, session_id, "styled")
     await _add_experience(isolated_db, session_id, "experience")
@@ -928,7 +1098,7 @@ async def test_character_maker_customer_starts_from_the_character(stubs) -> None
     visit = _booked(run)[0]
     assert visit["customer"] == {"source": "preset", "id": "preset-1", "name": "ミナト"}
 
-    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    await _start(run["id"], visit["id"])
 
     assert stubs.started == [("preset", "preset-1")]
 
@@ -946,7 +1116,7 @@ async def test_legacy_custom_customer_is_served_as_the_imported_character(
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
 
-    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    await _start(run["id"], visit["id"])
 
     # 取り込み先のキャラクターで迎え、予約の表示はそのまま
     assert stubs.started == [("preset", "preset-1")]
@@ -962,7 +1132,7 @@ async def test_legacy_custom_customer_without_import_cannot_be_served(
     visit = _booked(run)[0]
 
     with pytest.raises(SalonError) as error:
-        await salon_service.start_visit(run["id"], visit["id"], language="ja")
+        await _start(run["id"], visit["id"])
 
     assert error.value.code == "customer_unavailable"
     assert stubs.started == []
@@ -999,7 +1169,7 @@ async def _serve_sensitive(
     await _set_nsfw_mode(isolated_db, True)
     await salon_service.update_settings(run["id"], sensitive=sensitive)
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     session_id = started["session_id"]
     await session_store.save_session_request(
         session_id, wish="ふんわりした姿に", preferences=[], language="ja"
@@ -1076,7 +1246,7 @@ async def _serve_until_turns_run_out(stubs, isolated_db) -> tuple[dict, str, str
     """施術の手数を使い切った接客中の来店を用意する。"""
     run = await salon_service.create_run("店")
     visit = _booked(run)[0]
-    started = await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    started = await _start(run["id"], visit["id"])
     session_id = started["session_id"]
     await session_store.save_session_request(
         session_id,
@@ -1163,7 +1333,7 @@ async def test_desired_body_reaches_the_request(stubs) -> None:
     run = await salon_service.create_run("店", desired_body="female")
     visit = _booked(run)[0]
 
-    await salon_service.start_visit(run["id"], visit["id"], language="ja")
+    await _start(run["id"], visit["id"])
 
     assert stubs.request_calls[0]["target_body"] == "female"
 

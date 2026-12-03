@@ -185,19 +185,12 @@ def test_blocked_modes_follow_provider_setting_and_previous_behavior(
     monkeypatch.setattr(providers.settings, "image_provider", "novelai")
     try:
         # NovelAI だけ: 補助も本文も NovelAI なので、複数回呼ぶモードを全部止める
-        # (キャラチャット・通常プレイ・TSFシナリオは 1 回の操作で 1 回に作り直したので
-        # 止めない)
-        assert providers.novelai_text_blocked_modes() == [
-            "memory",
-            "salon",
-            "hakoniwa",
-        ]
+        # (キャラチャット・通常プレイ・TSFシナリオ・サロン経営は 1 回の操作で 1 回に
+        # 作り直したので止めない)
+        assert providers.novelai_text_blocked_modes() == ["memory", "hakoniwa"]
         # 補助を OpenRouter へ移すと、本文が 1 回のモードは使える
         routing.set_aux_text_provider("openrouter")
-        assert providers.novelai_text_blocked_modes() == [
-            "salon",
-            "hakoniwa",
-        ]
+        assert providers.novelai_text_blocked_modes() == ["hakoniwa"]
         # 本文も NovelAI 以外なら、何も止めない
         monkeypatch.setattr(providers.settings, "feeling_provider", "openrouter")
         assert providers.novelai_text_blocked_modes() == []

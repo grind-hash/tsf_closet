@@ -258,7 +258,7 @@ def text_attempts(default: int, *, aux: bool = False) -> int:
 NOVELAI_TEXT_MODES_AUX_FIXABLE: tuple[str, ...] = ("memory",)
 # 1 回の操作で本文を何回も作る、または操作なしで本文を作るモード。補助を移しても
 # NovelAI へ何回も送るため、「以前の動き」を ON にしたときだけ使える
-NOVELAI_TEXT_MODES_MULTI_MAIN: tuple[str, ...] = ("salon", "hakoniwa")
+NOVELAI_TEXT_MODES_MULTI_MAIN: tuple[str, ...] = ("hakoniwa",)
 
 
 def novelai_text_blocked_modes() -> list[str]:
