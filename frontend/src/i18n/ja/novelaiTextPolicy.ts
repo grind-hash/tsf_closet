@@ -1,6 +1,5 @@
 export const novelaiTextPolicy = {
   modes: {
-    game: "通常プレイ",
     adventure: "TSFシナリオ",
     salon: "サロン経営",
     hakoniwa: "箱庭",

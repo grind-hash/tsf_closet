@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from gateway.models import SessionStats
+from gateway.services import aux_text_routing
 from gateway.services import game_service as gs_module
 from gateway.services import novelai_generation_guard as novelai_guard
 from gateway.services.achievements import AchievementStats
@@ -192,17 +193,34 @@ def _build(
     image_result: tuple[bytes, float | None, int | None] = (b"after-image", 0.5, 4242),
     image_error: Exception | None = None,
     novelai_prompt_json: dict[str, Any] | None = None,
+    real_llm: bool = False,
+    providers: dict[str, str] | None = None,
 ) -> Harness:
+    """手番の実行に要る依存を偽物に差し替える。
+
+    real_llm なら文章生成(本文・補助・タグづくり)は差し替えず、プロバイダーの設定も
+    呼び出し側のフィクスチャ(novelai_only など)か providers のまま使う。NovelAI への
+    送信の回数を novelai_text_attempts で数えるテスト用。
+    """
     service = GameService()
     store = store or FakeSessionStore()
     harness = Harness(service, store)
     session = session or _session()
     character = character if character is not None else _character()
 
-    monkeypatch.setattr(settings, "image_provider", provider)
-    monkeypatch.setattr(settings, "image_description_provider", provider)
-    monkeypatch.setattr(settings, "feeling_provider", provider)
+    if not real_llm:
+        monkeypatch.setattr(settings, "image_provider", provider)
+        monkeypatch.setattr(settings, "image_description_provider", provider)
+        monkeypatch.setattr(settings, "feeling_provider", provider)
+    for key, value in (providers or {}).items():
+        monkeypatch.setattr(settings, key, value)
     monkeypatch.setattr(settings, "enable_prompt_preview", False)
+    if provider == "novelai" and not real_llm:
+        # このファイルは、絵と本文を 1 回の操作で作る流れを固定する。NovelAI では
+        # 補助の生成を別のプロバイダーへ移した構成がそれに当たる(NovelAI だけの構成の
+        # 流れは test_play_turn_single_call.py で確かめる)
+        monkeypatch.setattr(settings, "openrouter_api_key", "sk-test")
+        monkeypatch.setattr(aux_text_routing, "_aux_text_provider", "openrouter")
     monkeypatch.setattr(gs_module, "session_store", store)
     monkeypatch.setattr(gs_module.random, "randint", lambda low, high: low)
 
@@ -266,11 +284,13 @@ def _build(
         )
 
     llm = gs_module.llm_service
-    monkeypatch.setattr(llm, "generate_feeling_stream", fake_feeling_stream)
-    monkeypatch.setattr(llm, "generate_text", fake_generate_text)
+    # 画像の説明と編集指示は NovelAI の文章 API を使わない経路なので、常に差し替える
     monkeypatch.setattr(llm, "describe_image", fake_describe_image)
     monkeypatch.setattr(llm, "generate_image_edit_prompt", fake_edit_prompt)
-    monkeypatch.setattr(llm, "generate_novelai_image_prompt", fake_novelai_prompt)
+    if not real_llm:
+        monkeypatch.setattr(llm, "generate_feeling_stream", fake_feeling_stream)
+        monkeypatch.setattr(llm, "generate_text", fake_generate_text)
+        monkeypatch.setattr(llm, "generate_novelai_image_prompt", fake_novelai_prompt)
     return harness
 
 

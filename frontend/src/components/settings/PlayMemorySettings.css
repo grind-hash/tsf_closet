@@ -27,3 +27,8 @@
   margin: 0;
   color: #c62828;
 }
+
+.play-memory__note {
+  color: var(--text-muted, #888);
+  line-height: 1.5;
+}

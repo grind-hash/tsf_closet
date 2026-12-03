@@ -46,6 +46,11 @@ class HistoryItem(BaseModel):
     surroundings_image_url: str | None = Field(
         None, description="周囲状況画像URL (action時のみ)"
     )
+    # 絵と本文を別の操作で作る構成で、まだ本文を書いていない手番
+    text_pending: str | None = Field(
+        None,
+        description="待っている本文の種類 (feeling: 心境 / request: 依頼の採点と反応)",
+    )
 
 
 class SessionAttributeResponse(BaseModel):
@@ -86,6 +91,10 @@ class PlayMemoryResponse(BaseModel):
     system_text: str | None = None
     user_text: str | None = None
     system_updated_at: str | None = None
+    # 作り直しを 1 回の操作で 1 回ぶんずつ進める構成で、まだ取り込んでいない続きの位置と
+    # 残りのやり取りの件数。最後まで取り込んだ・1 回で全部作る構成では None と 0
+    regenerate_next_offset: int | None = None
+    regenerate_remaining: int = 0
 
 
 class PlayMemoryUpdateRequest(BaseModel):

@@ -6,7 +6,7 @@
  */
 
 /** 画面ごと止めるモード */
-export type NovelaiTextScreenMode = "game" | "adventure" | "salon" | "hakoniwa";
+export type NovelaiTextScreenMode = "adventure" | "salon" | "hakoniwa";
 
 /** 補助の文章生成の送り先を選んでも使えないモード(本文を何回も作る) */
 const AUX_NOT_ENOUGH: ReadonlySet<NovelaiTextScreenMode> = new Set([

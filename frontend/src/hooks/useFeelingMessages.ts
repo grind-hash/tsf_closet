@@ -99,13 +99,19 @@ export function useFeelingMessages() {
     const surroundings = gameState.lastSurroundingsImage;
     if (!surroundings || !sessionId) return;
 
-    const { imageBase64 } = surroundings;
-    const feelingMsg = [...chatState.messages]
+    const { imageBase64, historyId } = surroundings;
+    const candidates = [...chatState.messages]
       .reverse()
-      .find(
+      .filter(
         (m) =>
           m.role === "system" && m.isFeelingText && !m.surroundingsImageUrl,
       );
+    // その手番の心境メッセージを選ぶ。本文を別の操作で書く手番は、手番が終わるまで
+    // 心境メッセージが無いので、進行中は前の手番のものへ付けずに待つ
+    const feelingMsg =
+      candidates.find((m) => m.relatedHistoryId === historyId) ??
+      candidates.find((m) => m.pendingToken) ??
+      (isTransforming ? undefined : candidates[0]);
     if (feelingMsg) {
       const dataUrl = `data:image/png;base64,${imageBase64}`;
       updateMessage(feelingMsg.id, feelingMsg.content, {
@@ -116,6 +122,7 @@ export function useFeelingMessages() {
   }, [
     gameState.lastSurroundingsImage,
     sessionId,
+    isTransforming,
     chatState.messages,
     updateMessage,
     setLastSurroundingsImage,

@@ -142,6 +142,7 @@ class DatabaseSessionStore:
             surroundings_image_path=orm_history.surroundings_image_path,
             character_states_json=orm_history.character_states_json,
             request_evaluation_json=orm_history.request_evaluation_json,
+            pending_text_json=orm_history.pending_text_json,
         )
 
     async def get_active_session(
@@ -486,12 +487,20 @@ class DatabaseSessionStore:
         surroundings_image_path: str | None = None,
         character_states: list[dict] | None = None,
         request_evaluation: dict | None = None,
+        pending_text: dict | None = None,
     ) -> PersistedHistory:
         """履歴を追加
 
         character_states は複数人表示で描いた各人物の姿（人物 ID ごとのタグ）。
         request_evaluation は依頼モードでこの手番を評価した結果。
+        pending_text は本文を別の操作で書く手番の、本文のプロンプト。本文を待てるのは
+        最新の手番だけなので、前の手番に残っていた待ちはここで消す。
         """
+        pending_text_json = (
+            json.dumps(pending_text, ensure_ascii=False)
+            if pending_text is not None
+            else None
+        )
         character_states_json = (
             json.dumps(character_states, ensure_ascii=False)
             if character_states is not None
@@ -511,6 +520,14 @@ class DatabaseSessionStore:
         relative_path = str(image_path.relative_to(settings.history_images_dir.parent))
 
         async with async_session_factory() as db_session:
+            await db_session.execute(
+                update(HistoryORM)
+                .where(
+                    HistoryORM.session_id == session_id,
+                    HistoryORM.pending_text_json.is_not(None),
+                )
+                .values(pending_text_json=None)
+            )
             orm_history = HistoryORM(
                 id=history_id,
                 session_id=session_id,
@@ -525,6 +542,7 @@ class DatabaseSessionStore:
                 surroundings_image_path=surroundings_image_path,
                 character_states_json=character_states_json,
                 request_evaluation_json=request_evaluation_json,
+                pending_text_json=pending_text_json,
             )
             db_session.add(orm_history)
             await db_session.commit()
@@ -546,7 +564,32 @@ class DatabaseSessionStore:
             surroundings_image_path=surroundings_image_path,
             character_states_json=character_states_json,
             request_evaluation_json=request_evaluation_json,
+            pending_text_json=pending_text_json,
         )
+
+    async def complete_history_text(
+        self,
+        history_id: str,
+        *,
+        feeling_text: str,
+        request_evaluation: dict | None = None,
+    ) -> PersistedHistory | None:
+        """本文を待っていた手番に本文を書き、待ちを消す。無ければ None。
+
+        request_evaluation を渡すと、依頼の評価(採点待ちの印)も置き換える。
+        """
+        async with async_session_factory() as db_session:
+            row = await db_session.get(HistoryORM, history_id)
+            if row is None:
+                return None
+            row.feeling_text = feeling_text
+            row.pending_text_json = None
+            if request_evaluation is not None:
+                row.request_evaluation_json = json.dumps(
+                    request_evaluation, ensure_ascii=False
+                )
+            await db_session.commit()
+            return self._to_persisted_history(row)
 
     # ------------------------------------------------------------------
     # 依頼モード

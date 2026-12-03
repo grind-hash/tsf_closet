@@ -185,10 +185,6 @@ function AppRoutes() {
   }
 
   // デフォルト: 新UIゲーム画面（/、/play、/play/new）
-  // NovelAI の文章生成の方針に合わせて止めているときは、理由と使えるようにする方法を出す
-  if (isNovelaiTextModeBlocked(settingsState, "game")) {
-    return <NovelaiTextBlockedScreen mode="game" />;
-  }
   return <AppMain />;
 }
 

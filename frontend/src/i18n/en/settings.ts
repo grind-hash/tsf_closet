@@ -222,7 +222,7 @@ export const settings = {
     "When Play Memory is enabled, automatic memory is generated after each chat, so completion may take 5 seconds or more longer than before.",
   auxTextProvider: "Auxiliary text generation",
   auxTextProviderDesc:
-    'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text and "Use the previous behavior with NovelAI" is off, normal play, TSF Scenario and Preference Memory generation stay off until you choose a provider here, to follow NovelAI’s API usage policy.',
+    'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text and "Use the previous behavior with NovelAI" is off, TSF Scenario and Preference Memory generation stay off until you choose a provider here, to follow NovelAI’s API usage policy. Normal play and Character Chat stay available and switch to a flow with one text generation per action (feelings and conversation summaries are written with a button).',
   auxTextProviderDefault: "Keep NovelAI",
   auxTextProviderDefaultDesc:
     "As before, auxiliary generation also runs on NovelAI.",
@@ -425,6 +425,11 @@ export const settings = {
     error: "Failed to update play memory",
     updateWarning:
       "The result was saved, but the automatic memory could not be updated.",
+    manualOnlyNote:
+      "When NovelAI writes all text, the automatic memory is not updated after each turn. Press “Regenerate Automatic Memory” to take in the first 30 interactions.",
+    continue: "Take in the rest ({{count}} left)",
+    continueNote:
+      "Each press adds the next 30 interactions to the current automatic memory. “Regenerate Automatic Memory” starts over from the beginning.",
   },
   live2d: {
     sectionTitle: "Live2D model",

@@ -136,3 +136,68 @@ async def test_text_generation_is_serialized_across_sessions(monkeypatch) -> Non
 def test_user_memory_rejects_more_than_4000_characters() -> None:
     with pytest.raises(ValidationError):
         PlayMemoryUpdateRequest(user_text="x" * 4001)
+
+
+class _TimelineStore(StubSessionStore):
+    def __init__(self, memory: object, count: int) -> None:
+        super().__init__(memory)
+        self.timeline = [("dress_up", f"指示{index}") for index in range(count)]
+
+    async def get_session_timeline(self, _session_id: str, limit: int = 30) -> list:
+        return self.timeline[:limit]
+
+    async def save_play_memory_system_text(self, _session_id: str, text: str) -> object:
+        self.saved = text
+        self.memory.system_text = text
+        return self.memory
+
+
+def _record_generation(monkeypatch) -> list[dict]:
+    calls: list[dict] = []
+
+    async def generate(self, *, previous: str, interactions: list, language: str):
+        calls.append({"previous": previous, "count": len(interactions)})
+        return f"メモ{len(calls)}"
+
+    monkeypatch.setattr(module.PlayMemoryService, "_generate", generate)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_regenerate_runs_every_chunk_in_one_call_by_default(monkeypatch) -> None:
+    store = _TimelineStore(SimpleNamespace(system_enabled=True, system_text="古い"), 70)
+    monkeypatch.setattr(module, "session_store", store)
+    calls = _record_generation(monkeypatch)
+
+    _saved, next_offset, remaining = await module.PlayMemoryService().regenerate("s1")
+
+    # いまの流れ: 30 件ずつ最後まで続けて作る
+    assert [call["count"] for call in calls] == [30, 30, 10]
+    assert calls[0]["previous"] == ""
+    assert (next_offset, remaining) == (None, 0)
+    assert store.saved == "メモ3"
+
+
+@pytest.mark.asyncio
+async def test_regenerate_takes_one_chunk_per_action_under_the_limit(
+    monkeypatch, novelai_only
+) -> None:
+    store = _TimelineStore(SimpleNamespace(system_enabled=True, system_text="古い"), 70)
+    monkeypatch.setattr(module, "session_store", store)
+    calls = _record_generation(monkeypatch)
+    service = module.PlayMemoryService()
+
+    # 1 回目: 最初から作り直す(前のメモは使わない)。生成は 1 回だけ
+    _saved, next_offset, remaining = await service.regenerate("s1")
+    assert calls == [{"previous": "", "count": 30}]
+    assert (next_offset, remaining) == (30, 40)
+
+    # 続き: いまのメモに足していく
+    _saved, next_offset, remaining = await service.regenerate("s1", offset=30)
+    assert calls[-1] == {"previous": "メモ1", "count": 30}
+    assert (next_offset, remaining) == (60, 10)
+
+    _saved, next_offset, remaining = await service.regenerate("s1", offset=60)
+    assert calls[-1] == {"previous": "メモ2", "count": 10}
+    assert (next_offset, remaining) == (None, 0)
+    assert len(calls) == 3

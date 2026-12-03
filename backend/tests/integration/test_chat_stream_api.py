@@ -95,3 +95,36 @@ def test_chat_stream_language_mismatch_falls_back_to_retry(monkeypatch):
     assert events[-1]["fallback"] == "Hello there, it is a lovely day today"
     assert events[-1]["language"] == "en"
     assert store.calls.count("save:character") == 1
+
+
+def test_chat_stream_keeps_the_reply_without_a_retry_under_the_limit(
+    monkeypatch, novelai_only
+):
+    # 本文が制限つきで NovelAI へ向かう構成: 言語が合わなくても作り直さない
+    # (作り直しは同じ操作の中の 2 回目の生成になる)。届いた返事をそのまま使う
+    store = StubSessionStore(language="en")
+    retried: list[str] = []
+    with _client(
+        monkeypatch,
+        store=store,
+        chunks=["こんにちは、今日はとても良い天気ですね"],
+        retry="Hello there",
+    ) as client:
+        original = conversation_module.llm_service.generate_feeling
+
+        async def counting(**kwargs):
+            retried.append("retry")
+            return await original(**kwargs)
+
+        conversation_module.llm_service.generate_feeling = counting
+        response = client.get(
+            "/api/game/chat/stream",
+            params={"session_id": "s1", "message": "hi", "use_play_memory": True},
+        )
+
+    events = _events(response.text)
+    assert [e["type"] for e in events] == ["text", "done"]
+    assert events[-1]["full_response"] == "こんにちは、今日はとても良い天気ですね"
+    # プレイメモの更新(補助の生成)も、この操作では送らない
+    assert events[-1]["play_memory_update"] == "skipped"
+    assert retried == []

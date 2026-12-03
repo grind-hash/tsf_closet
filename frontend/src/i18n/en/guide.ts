@@ -26,6 +26,19 @@ export const guide = {
           "With V5, precise references are not sent on turns that use inpainting (a mask).",
         ],
       },
+      {
+        heading: "When NovelAI makes every text",
+        items: [
+          'When both the image prompt and the feelings are written by NovelAI text generation ("Auxiliary text generation" is "Keep NovelAI" and "Use the previous behavior with NovelAI" is off), each action runs text generation only once, to follow NovelAI’s API usage policy.',
+          'Sending an instruction makes the image prompt and draws the image, then an "Ask how they feel" button appears in the chat. Pressing it writes the feelings once. Bloom, shame and adaptation, achievements and endings are decided when the image is drawn.',
+          'You can move on to the next instruction without pressing "Ask how they feel". Only the latest turn can wait: once you send the next instruction, the feelings for the earlier turn can no longer be written. The button stays after reloading the page.',
+          'In request mode the button reads "Show it and ask for a reaction", and pressing it returns the score and the reaction in one text generation. If you move on without pressing it, that turn is not scored (it still uses a turn).',
+          "The cross-dressing, gender change and reality alteration achievements, and the check on whether clothes match the gender, are decided by fixed rules without text generation. Depending on the wording, an achievement may not be awarded.",
+          "Action instructions go ahead without making a summary of the previous situation.",
+          'The automatic memory of Play Memory is not updated after each turn. Pressing "Regenerate Automatic Memory" in the right panel takes in the first 30 interactions, and "Take in the rest" adds 30 more each time.',
+          'Choosing OpenRouter or your own server under "Auxiliary text generation" brings back making the image and the feelings together from one instruction, and updating the automatic memory after each turn.',
+        ],
+      },
     ],
   },
   gallery: {
@@ -74,8 +87,8 @@ export const guide = {
         heading: "Generating text with NovelAI",
         items: [
           "To follow NovelAI’s API usage policy, modes that run NovelAI text generation several times per action are turned off. Opening one shows the reason and how to make it available.",
-          'Normal play, TSF Scenario and Preference Memory generation become available when you choose OpenRouter or your own server under "Auxiliary text generation", or turn on "Use the previous behavior with NovelAI".',
-          'Character Chat works with NovelAI alone. Each message runs text generation only once, for the reply; appearance tags for a change of clothes are made when you press "Draw new look", and the conversation summary when you press "Remember the talk so far" (see the Character Chat entry for details).',
+          'TSF Scenario and Preference Memory generation become available when you choose OpenRouter or your own server under "Auxiliary text generation", or turn on "Use the previous behavior with NovelAI".',
+          'Normal play and Character Chat work with NovelAI alone. Each action runs text generation only once: the feelings in normal play are written when you press "Ask how they feel", appearance tags for a change of clothes in Character Chat when you press "Draw new look", and the conversation summary when you press "Remember the talk so far" (see the Normal Play and Character Chat entries for details).',
           'Salon Management and Dollhouse also write the main text several times per action, so they are available only when the main text is also generated outside NovelAI, or when "Use the previous behavior with NovelAI" is on. They will be reworked to generate once per action.',
           'Choosing OpenRouter or your own server under "Auxiliary text generation" in the settings screen sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
           "Only providers set up in the config file with OPENROUTER_API_KEY or LITELLM_BASE_URL can be chosen. OpenRouter charges API fees, which are added to the cost display.",
@@ -384,7 +397,7 @@ export const guide = {
   playMemory: {
     title: "Play Memory",
     desc: "Automatically summarizes the course of each play and feeds it into later generation. Settings you want to keep can be written as a user memo.",
-    note: "When enabled, an auto memo is generated per response, so completion may take longer.",
+    note: 'When enabled, an auto memo is generated per response, so completion may take longer. When NovelAI makes every text, it is not updated after each turn; press "Regenerate Automatic Memory" and "Take in the rest" to take in 30 interactions at a time.',
     enabledHint:
       'A "Play Memory" panel appears on the right side of normal play',
   },

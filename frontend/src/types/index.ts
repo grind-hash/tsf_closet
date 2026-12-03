@@ -30,7 +30,12 @@ export interface HistoryItem {
   relatedMessageId?: string; // 007: 関連するチャットメッセージID
   seed?: number;
   surroundingsImageUrl?: string;
+  /** 絵と本文を別の操作で作る構成で、本文をまだ書いていない手番の種類 */
+  textPending?: FeelingPendingKind;
 }
+
+/** 本文を待っている手番の種類。request は依頼モード(採点と反応をまとめて作る) */
+export type FeelingPendingKind = "feeling" | "request";
 
 // Character
 export interface Character {
@@ -434,6 +439,8 @@ export interface ChatMessage {
   isStreaming?: boolean;
   /** 心境テキストメッセージかどうか */
   isFeelingText?: boolean;
+  /** 本文をまだ書いていない手番の心境メッセージ。ボタンを押すと本文を書く */
+  feelingPending?: FeelingPendingKind;
   surroundingsImageUrl?: string;
   seed?: number;
 }

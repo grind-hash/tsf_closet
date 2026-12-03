@@ -1,6 +1,5 @@
 export const novelaiTextPolicy = {
   modes: {
-    game: "Normal play",
     adventure: "TSF Scenario",
     salon: "Salon Management",
     hakoniwa: "Dollhouse",

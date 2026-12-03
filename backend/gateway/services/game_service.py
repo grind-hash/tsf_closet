@@ -31,7 +31,10 @@ from ..consts.novelai_models import (
 )
 from ..consts.play_limits import REALITY_ATTRIBUTE_PREFIX
 from ..consts.prompt_expander import MAX_CHARACTER_PROMPTS_V45, max_character_prompts
-from ..consts.session_request import REQUEST_EVALUATION_FAILED
+from ..consts.session_request import (
+    REQUEST_EVALUATION_FAILED,
+    REQUEST_EVALUATION_PENDING,
+)
 from ..databases.base import async_session_factory
 from ..databases.character_repo import (
     fetch_latest_character_states,
@@ -41,13 +44,18 @@ from ..databases.character_repo import (
 from ..models import (
     CRITICAL_POINTS,
     DIFFICULTY_PRESETS,
+    PENDING_TEXT_FEELING,
+    PENDING_TEXT_REQUEST,
     Character,
     CriticalPointEvent,
     PersistedSession,
     SessionStats,
 )
 from ..settings.config import BASE_DIR, settings
-from .achievement_classifier import classify_for_achievement
+from .achievement_classifier import (
+    classify_for_achievement,
+    classify_for_achievement_by_rule,
+)
 from .achievements import (
     ACHIEVEMENTS,
     check_achievement,
@@ -158,7 +166,14 @@ from .prompts import (
     enhance_prompt_for_novelai,
     get_critical_speech,
 )
-from .providers import image_generation_needs_click, resolve_image_provider
+from .providers import (
+    image_generation_needs_click,
+    novelai_aux_text_limited,
+    novelai_judge_text_limited,
+    novelai_main_text_limited,
+    novelai_tag_text_limited,
+    resolve_image_provider,
+)
 from .reality_prompts import (
     build_reality_edit_prompt,
     build_reality_feeling_prompt,
@@ -167,11 +182,13 @@ from .reality_prompts import (
 from .self_mode_prompts import build_self_mode_feeling_prompt
 from .session import session_store
 from .session_request_service import (
+    RequestReaction,
     experience_feeling_context,
     experience_image_context,
     feeling_context,
     is_fulfilled,
     previous_satisfaction,
+    scored_evaluations,
     session_request_service,
     turns_remaining,
 )
@@ -748,6 +765,8 @@ class _TransformationOutcome:
     # 依頼モード: 手番開始時点の依頼と、この手番の評価(評価しなかった・失敗は None)
     session_request: dict | None = None
     request_evaluation: dict | None = None
+    # 本文を次の操作で書く手番なら、待っている本文の種類(feeling / request)
+    text_pending: str | None = None
 
 
 @dataclass
@@ -763,6 +782,30 @@ class _RequestFeeling:
 
     block: str
     tsf_attitude: str = ""
+
+
+@dataclass
+class _FeelingPrompt:
+    """心境の生成に渡すプロンプトの受け皿。
+
+    心境のストリームにこれを渡すと、生成せずに組み立てたプロンプトだけを入れて終わる。
+    本文を別の操作で書く手番と、採点と反応を 1 回で作る生成で使う。
+    """
+
+    system_prompt: str = ""
+    user_prompt: str = ""
+    novelai_text_model: str | None = None
+    ready: bool = False
+
+
+# 心境の本文の長さの上限(本文を別の操作で書くときも同じ値にする)
+_FEELING_MAX_TOKENS = 1024
+
+
+async def _no_text() -> AsyncGenerator[str, None]:
+    """本文を別の操作で書く手番の、何も流さない本文のストリーム。"""
+    return
+    yield  # pragma: no cover
 
 
 class GameService:
@@ -1513,6 +1556,7 @@ class GameService:
         gender_congruence: GenderCongruenceResult | None = None,
         history_context: str = "",
         session_characters_section: str | None = None,
+        capture: _FeelingPrompt | None = None,
     ) -> AsyncGenerator[str, None]:
         """LLM経由で心境テキストをストリーミング生成する。
 
@@ -1570,6 +1614,7 @@ class GameService:
             language=language,
             error_context="心境ストリーミングエラー",
             novelai_model_override=novelai_model_override,
+            capture=capture,
         ):
             yield chunk
 
@@ -1590,6 +1635,7 @@ class GameService:
         use_memory: bool,
         history_context: str,
         session_characters_section: str | None,
+        capture: _FeelingPrompt | None = None,
     ) -> AsyncGenerator[str, None]:
         """主人公以外の人物だけが対象の手番の心境（主人公が見た反応）をストリーミング生成する。"""
         system_prompt, user_prompt = build_observer_feeling_prompt(
@@ -1616,6 +1662,7 @@ class GameService:
             language=language,
             error_context="観察者心境ストリーミングエラー",
             novelai_model_override=novelai_model_override,
+            capture=capture,
         ):
             yield chunk
 
@@ -1626,6 +1673,7 @@ class GameService:
         language: str,
         error_context: str = "Feeling stream error",
         novelai_model_override: str | None = None,
+        capture: _FeelingPrompt | None = None,
     ) -> AsyncGenerator[str, None]:
         """Common helper: stream feeling text from LLM with error handling.
 
@@ -1634,16 +1682,23 @@ class GameService:
             user_prompt: user prompt
             language: output language for fallback message
             error_context: log message prefix on error
+            capture: 渡されたら生成せず、組み立てたプロンプトだけを入れて終わる
 
         Yields:
             text chunks
         """
+        if capture is not None:
+            capture.system_prompt = system_prompt
+            capture.user_prompt = user_prompt
+            capture.novelai_text_model = novelai_model_override
+            capture.ready = True
+            return
         try:
             async for chunk in llm_service.generate_feeling_stream(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt,
                 novelai_model_override=novelai_model_override,
-                max_tokens=1024,
+                max_tokens=_FEELING_MAX_TOKENS,
                 usage_callback=record_cost,
             ):
                 yield chunk
@@ -1668,6 +1723,7 @@ class GameService:
         respect_clothing_layers: bool = False,
         history_context: str = "",
         session_characters_section: str | None = None,
+        capture: _FeelingPrompt | None = None,
     ) -> AsyncGenerator[str, None]:
         """自分自身モードの心境テキストをユーザーの性格プロフィールでストリーミング生成する。
 
@@ -1710,6 +1766,7 @@ class GameService:
             language=language,
             error_context="自分自身モード心境ストリーミングエラー",
             novelai_model_override=novelai_model_override,
+            capture=capture,
         ):
             yield chunk
 
@@ -1779,6 +1836,7 @@ class GameService:
         respect_clothing_layers: bool = False,
         history_context: str = "",
         session_characters_section: str | None = None,
+        capture: _FeelingPrompt | None = None,
     ) -> AsyncGenerator[str, None]:
         """現実改変用心境をストリーミング生成 (LLM)
 
@@ -1824,6 +1882,7 @@ class GameService:
             language=language,
             error_context="現実改変心境ストリーミングエラー",
             novelai_model_override=novelai_model_override,
+            capture=capture,
         ):
             yield chunk
 
@@ -1940,7 +1999,12 @@ class GameService:
                 stream = self._stream_transformation_turn(ctx, cost)
             async for event in stream:
                 if event.type == "complete" and request.use_play_memory:
-                    await self._update_play_memory_after_turn(request, event)
+                    if novelai_aux_text_limited():
+                        # メモの更新は補助の生成。同じ操作で NovelAI へ 2 回目を
+                        # 送らないよう、自動では更新しない(設定画面から作り直せる)
+                        event.data["play_memory_update"] = "skipped"
+                    else:
+                        await self._update_play_memory_after_turn(request, event)
                 yield event
         except Exception as e:
             logger.exception("Stream play error: %s", e)
@@ -2404,9 +2468,14 @@ class GameService:
                 instruction_type,
             )
             return None
-        use_llm = should_use_congruence_llm(
-            feeling_mode,
-            bool(ctx.user_settings.get("gender_congruence_llm_enabled", False)),
+        # 判定が制限つきで NovelAI の文章 API へ向かう構成では、LLM を呼ばず規則で決める
+        # (絵のタグづくり・本文と同じ操作の中の 2 回目の生成になるため)
+        use_llm = (
+            should_use_congruence_llm(
+                feeling_mode,
+                bool(ctx.user_settings.get("gender_congruence_llm_enabled", False)),
+            )
+            and not novelai_judge_text_limited()
         )
         congruence = await evaluate_gender_congruence(
             instruction=ctx.original_instruction,
@@ -2437,8 +2506,11 @@ class GameService:
         """前ターンの行動とモノローグから状況サマリーを作る（行動モード）。
 
         初期状態レコード（instruction="初期状態"）はプレイ前の仮データなので対象外。
-        失敗しても None を返して手番を止めない。
+        失敗しても None を返して手番を止めない。補助の生成も制限つきで NovelAI へ
+        向かう構成では、要約を作らない(同じ操作の中の 2 回目の生成になるため)。
         """
+        if novelai_aux_text_limited():
+            return None
         if not (
             last_hist and last_hist.feeling_text and last_hist.instruction != "初期状態"
         ):
@@ -2907,10 +2979,26 @@ class GameService:
                 novelai_image_model_override=ctx.novelai_image_model,
             )
 
+        # 絵のプロンプトづくりと本文がどちらも NovelAI の文章生成になる構成では、
+        # ここでは本文を作らず、プロンプトだけを履歴に残す(本文は次の操作で書く)
+        pending_text: dict[str, Any] | None = None
+        if self._splits_text_from_image(ctx, dress_up=False):
+            pending_text = self._pending_text(
+                ctx,
+                _FeelingPrompt(
+                    system_prompt=act_system,
+                    user_prompt=act_user,
+                    novelai_text_model=ctx.novelai_text_model,
+                    ready=True,
+                ),
+            )
+
         # テキストと画像を並列生成
         result = _ParallelTurnResult()
         async for event in self._stream_parallel_turn(
-            llm_service.generate_feeling_stream(
+            _no_text()
+            if pending_text is not None
+            else llm_service.generate_feeling_stream(
                 system_prompt=act_system,
                 user_prompt=act_user,
                 novelai_model_override=ctx.novelai_text_model,
@@ -2949,6 +3037,7 @@ class GameService:
                     ctx, sections, payload.api_characters
                 )
             ),
+            pending_text=pending_text,
         )
         if history.image_path:
             await session_store.update_session(
@@ -3007,6 +3096,7 @@ class GameService:
                 "after_desc": prompt_desc,
                 "feeling_text": result.text,
                 "history_id": history.id,
+                **({"text_pending": pending_text["kind"]} if pending_text else {}),
             },
         )
 
@@ -3324,17 +3414,34 @@ class GameService:
         if not targets.protagonist:
             session_request = None
         request_turn = _RequestTurnState()
-        text_stream = (
-            self._request_feeling_stream(
+        # 絵のプロンプトづくりと本文がどちらも NovelAI の文章生成になる構成では、
+        # ここでは本文を作らず、プロンプトだけを履歴に残す(本文は次の操作で書く)
+        pending_text: dict[str, Any] | None = None
+        if self._splits_text_from_image(ctx, dress_up=not is_reality):
+            prompt = await self._capture_feeling_prompt(
+                ctx, feeling_kwargs, for_request=session_request is not None
+            )
+            pending_text = self._pending_text(
+                ctx, prompt, max_tokens=_FEELING_MAX_TOKENS
+            )
+            if session_request is not None:
+                pending_text["kind"] = PENDING_TEXT_REQUEST
+                pending_text["request"] = {
+                    "current_look": after_desc,
+                    "instruction": ctx.original_instruction,
+                    **self._request_look_args(ctx, feeling_kwargs),
+                }
+            text_stream = _no_text()
+        elif session_request is not None:
+            text_stream = self._request_feeling_stream(
                 ctx,
                 session_request,
                 request_turn,
                 current_look=after_desc,
                 feeling_kwargs=feeling_kwargs,
             )
-            if session_request is not None
-            else self._transformation_feeling_stream(ctx, **feeling_kwargs)
-        )
+        else:
+            text_stream = self._transformation_feeling_stream(ctx, **feeling_kwargs)
 
         # 4. 真の並列処理: テキストは到着順に送り、画像は完了を待つ
         result = _ParallelTurnResult()
@@ -3357,10 +3464,15 @@ class GameService:
         tags = await resolve_tags(ctx.original_instruction)
         stats_updates = self._advance_character_stats(ctx, targets, sections, tags)
 
-        # 依頼モード: 評価に失敗した手番も手数に数えるため、失敗の印を残す
+        # 依頼モード: 評価に失敗した手番も手数に数えるため、失敗の印を残す。
+        # 本文を次の操作で書く手番は、採点待ちの印を残す
         stored_evaluation = request_turn.evaluation
         if session_request is not None and stored_evaluation is None:
-            stored_evaluation = dict(REQUEST_EVALUATION_FAILED)
+            stored_evaluation = dict(
+                REQUEST_EVALUATION_PENDING
+                if pending_text is not None
+                else REQUEST_EVALUATION_FAILED
+            )
 
         # 5. 履歴に追加
         history = await session_store.add_history(
@@ -3376,6 +3488,7 @@ class GameService:
                 ctx, sections, payload.api_characters, stats_updates=stats_updates
             ),
             request_evaluation=stored_evaluation,
+            pending_text=pending_text,
         )
 
         # FR-010: 主人公の行が無ければ作り、名前を合わせる（姿は履歴に残した）
@@ -3402,9 +3515,24 @@ class GameService:
             targets=targets,
             session_request=session_request,
             request_evaluation=stored_evaluation,
+            text_pending=pending_text.get("kind") if pending_text else None,
         )
         async for event in self._stream_post_turn_events(ctx, cost, outcome):
             yield event
+
+    @staticmethod
+    def _pending_text(
+        ctx: TurnContext, prompt: _FeelingPrompt, *, max_tokens: int | None = None
+    ) -> dict[str, Any]:
+        """履歴に残す、まだ書いていない本文のプロンプト(pending_text_json の中身)。"""
+        return {
+            "kind": PENDING_TEXT_FEELING,
+            "system_prompt": prompt.system_prompt,
+            "user_prompt": prompt.user_prompt,
+            "language": ctx.language,
+            "novelai_text_model": prompt.novelai_text_model,
+            "max_tokens": max_tokens,
+        }
 
     async def _generate_transformation_prompt(
         self,
@@ -3714,12 +3842,14 @@ class GameService:
         session_characters_section: str | None = None,
         observed_changes: tuple[tuple[str, str, str], ...] | None = None,
         request_feeling: _RequestFeeling | None = None,
+        capture: _FeelingPrompt | None = None,
     ) -> AsyncGenerator[str, None]:
         """自分自身モード / 依頼モード / 現実改変 / 衣装変更のどれかの心境ストリームを返す。
 
         ``observed_changes`` がある手番（主人公以外だけが対象）は、どのモードでも
         主人公が他の人物の変化を見た反応として書く。``request_feeling`` があれば、
-        現実改変と衣装変更のどちらも依頼モードの心境で書く。
+        現実改変と衣装変更のどちらも依頼モードの心境で書く。``capture`` を渡すと
+        生成せず、組み立てたプロンプトだけをそこへ入れる。
         """
         request = ctx.request
         if observed_changes is not None:
@@ -3738,6 +3868,7 @@ class GameService:
                 use_memory=request.use_memory,
                 history_context=history_context,
                 session_characters_section=session_characters_section,
+                capture=capture,
             )
         common = {
             "before_desc": before_desc,
@@ -3751,6 +3882,7 @@ class GameService:
             "respect_clothing_layers": request.respect_clothing_layers,
             "history_context": history_context,
             "session_characters_section": session_characters_section,
+            "capture": capture,
         }
         if ctx.session.self_mode and ctx.self_profile:
             # 自分自身モード: プロフィールベースのテキスト、心理段階なし (US5)
@@ -3813,6 +3945,7 @@ class GameService:
         respect_clothing_layers: bool,
         history_context: str,
         session_characters_section: str | None,
+        capture: _FeelingPrompt | None = None,
     ) -> AsyncGenerator[str, None]:
         """依頼モードの心境をストリーミング生成する(着せ替え・現実改変の共通)。"""
         system_prompt, user_prompt = build_request_feeling_prompt(
@@ -3848,6 +3981,7 @@ class GameService:
             language=language,
             error_context="依頼モード心境ストリーミングエラー",
             novelai_model_override=novelai_model_override,
+            capture=capture,
         ):
             yield chunk
 
@@ -3863,7 +3997,19 @@ class GameService:
         """依頼モード: この手番の姿を評価してから、評価を織り込んだ心境を流す。
 
         評価は画像生成と並列のテキスト側で行う。失敗しても依頼の願いだけを添えて続ける。
+        補助の生成も制限つきで NovelAI へ向かう構成では、評価と心境を別々に呼ぶと
+        1 回の操作で NovelAI の文章生成が 2 回になるので、1 回の生成にまとめる。
         """
+        if novelai_aux_text_limited():
+            async for chunk in self._request_reaction_stream(
+                ctx,
+                session_request,
+                state,
+                current_look=current_look,
+                feeling_kwargs=feeling_kwargs,
+            ):
+                yield chunk
+            return
         # 前の手番の満足度(この手番の評価はまだ履歴に無い)。反応の明暗を上下に合わせる
         try:
             previous = previous_satisfaction(
@@ -3882,26 +4028,8 @@ class GameService:
             instruction=ctx.original_instruction,
             language=ctx.language,
             novelai_model=ctx.novelai_text_model,
-            # Opus 以外では変身後の説明がこの手番の指示しか書いていないため、
-            # 画像から読んだ手番前の姿を一緒に渡し、前の手番までの装いも判定に含める
-            previous_look=None
-            if ctx.is_novelai_opus
-            else str(feeling_kwargs.get("before_desc") or ""),
-            # Opus の姿はタグ列。根拠をタグ単位で照合する
-            look_is_tags=ctx.is_novelai_opus,
+            **self._request_look_args(ctx, feeling_kwargs),
         )
-        # 頼んでいない体の変化への反応は「TSFへの態度」に従わせる。人物パネルの主人公の
-        # 設定を優先し、無ければテンプレート / カスタム画像のキャラクターの設定、
-        # それも無ければ性格から想像させる
-        try:
-            profile = await session_store.get_protagonist_profile(ctx.session.id)
-        except Exception as error:
-            logger.warning(
-                "Protagonist profile lookup failed: %s: %s",
-                type(error).__name__,
-                error,
-            )
-            profile = None
         async for chunk in self._transformation_feeling_stream(
             ctx,
             **feeling_kwargs,
@@ -3912,12 +4040,144 @@ class GameService:
                     ctx.language,
                     previous=previous,
                 ),
-                tsf_attitude=str((profile or {}).get("tsf_attitude") or "").strip()
-                or str(getattr(ctx.character, "tsf_attitude", "") or "")
-                or str(ctx.custom_metadata.get("tsf_attitude") or ""),
+                tsf_attitude=await self._request_tsf_attitude(ctx),
             ),
         ):
             yield chunk
+
+    @staticmethod
+    def _request_look_args(
+        ctx: TurnContext, feeling_kwargs: dict[str, Any]
+    ) -> dict[str, Any]:
+        """依頼の評価に渡す、姿の読み方(手番前の姿・タグ列かどうか)。"""
+        return {
+            # Opus 以外では変身後の説明がこの手番の指示しか書いていないため、
+            # 画像から読んだ手番前の姿を一緒に渡し、前の手番までの装いも判定に含める
+            "previous_look": None
+            if ctx.is_novelai_opus
+            else str(feeling_kwargs.get("before_desc") or ""),
+            # Opus の姿はタグ列。根拠をタグ単位で照合する
+            "look_is_tags": ctx.is_novelai_opus,
+        }
+
+    @staticmethod
+    async def _request_tsf_attitude(ctx: TurnContext) -> str:
+        """頼んでいない体の変化への反応を決める「TSFへの態度」。
+
+        人物パネルの主人公の設定を優先し、無ければテンプレート / カスタム画像の
+        キャラクターの設定を使う。どちらも無ければ空(性格から想像させる)。
+        """
+        try:
+            profile = await session_store.get_protagonist_profile(ctx.session.id)
+        except Exception as error:
+            logger.warning(
+                "Protagonist profile lookup failed: %s: %s",
+                type(error).__name__,
+                error,
+            )
+            profile = None
+        return (
+            str((profile or {}).get("tsf_attitude") or "").strip()
+            or str(getattr(ctx.character, "tsf_attitude", "") or "")
+            or str(ctx.custom_metadata.get("tsf_attitude") or "")
+        )
+
+    async def _capture_feeling_prompt(
+        self,
+        ctx: TurnContext,
+        feeling_kwargs: dict[str, Any],
+        *,
+        for_request: bool,
+    ) -> _FeelingPrompt:
+        """心境を生成せずに、そのプロンプトだけを組み立てる。
+
+        for_request なら依頼モードの心境(依頼のブロックは足さない。採点と反応を
+        1 回で作る側が足す)。
+        """
+        capture = _FeelingPrompt()
+        request_feeling = (
+            _RequestFeeling(
+                block="", tsf_attitude=await self._request_tsf_attitude(ctx)
+            )
+            if for_request
+            else None
+        )
+        async for _ in self._transformation_feeling_stream(
+            ctx, **feeling_kwargs, request_feeling=request_feeling, capture=capture
+        ):
+            pass
+        if not capture.ready:
+            raise GameServiceError("心境のプロンプトを組み立てられませんでした")
+        return capture
+
+    @staticmethod
+    async def _previous_scored_evaluation(session_id: str) -> dict | None:
+        """直近の採点済みの手番の評価(採点待ち・失敗の印は除く)。無ければ None。"""
+        try:
+            scored = scored_evaluations(
+                await session_store.get_request_evaluations(session_id)
+            )
+        except Exception as error:
+            logger.warning(
+                "Previous request evaluation lookup failed: %s: %s",
+                type(error).__name__,
+                error,
+            )
+            return None
+        return scored[-1] if scored else None
+
+    async def _request_reaction_stream(
+        self,
+        ctx: TurnContext,
+        session_request: dict,
+        state: _RequestTurnState,
+        *,
+        current_look: str,
+        feeling_kwargs: dict[str, Any],
+    ) -> AsyncGenerator[str, None]:
+        """依頼モード: 採点と反応を 1 回の生成で作り、反応の本文だけを流す。"""
+        prompt = await self._capture_feeling_prompt(
+            ctx, feeling_kwargs, for_request=True
+        )
+        reaction = RequestReaction()
+        try:
+            async for chunk in session_request_service.stream_reaction_with_evaluation(
+                session_request,
+                reaction,
+                feeling_system=prompt.system_prompt,
+                feeling_user=prompt.user_prompt,
+                current_look=current_look,
+                instruction=ctx.original_instruction,
+                language=ctx.language,
+                novelai_model=ctx.novelai_text_model,
+                previous_evaluation=await self._previous_scored_evaluation(
+                    ctx.session.id
+                ),
+                **self._request_look_args(ctx, feeling_kwargs),
+            ):
+                yield chunk
+        except (LLMServiceError, LiteLLMClientError) as error:
+            logger.error("依頼モードの採点と反応の生成エラー: %s", error)
+            if ctx.language == "en":
+                yield "(Failed to generate inner monologue)"
+            else:
+                yield "(心境生成に失敗しました)"
+            return
+        state.evaluation = reaction.evaluation
+
+    def _splits_text_from_image(self, ctx: TurnContext, *, dress_up: bool) -> bool:
+        """絵のプロンプトづくりと本文の両方が、制限つきで NovelAI の文章生成へ向かう手番か。
+
+        そのときは 1 回目の操作で絵まで作り、本文は別の操作(心境を聞く)で書く。
+        dress_up は着せ替え(現実改変・行動ではない)の手番かどうか。
+        """
+        if not novelai_main_text_limited():
+            return False
+        if ctx.is_novelai_opus:
+            return novelai_tag_text_limited()
+        # Opus 以外: 着せ替えの編集指示は NovelAI の文章 API を使わない。
+        # 現実改変と行動の編集指示は補助の生成で、送り先しだいで NovelAI へ向かう
+        return not dress_up and novelai_aux_text_limited()
 
     async def _stream_post_turn_events(
         self,
@@ -4089,19 +4349,13 @@ class GameService:
             outcome.session_request is not None
             and outcome.request_evaluation is not None
         ):
-            newly_fulfilled = outcome.session_request.get(
-                "status"
-            ) != "fulfilled" and is_fulfilled(outcome.request_evaluation)
-            if newly_fulfilled:
-                await session_store.mark_session_request_fulfilled(
-                    session.id, history.id
-                )
-            request_view = await session_request_service.get_request_view(session.id)
-            if request_view is not None:
-                yield StreamEvent(
-                    type="request_evaluation",
-                    data={"request": request_view, "newly_fulfilled": newly_fulfilled},
-                )
+            async for event in self._request_evaluation_events(
+                session.id,
+                history.id,
+                outcome.session_request,
+                outcome.request_evaluation,
+            ):
+                yield event
 
         if not session.self_mode and new_stats is not None:
             # 6.1 エンディング判定 (T048)
@@ -4132,12 +4386,19 @@ class GameService:
                         },
                     )
 
-            # 6.1.5 実績分類 - 変身指示を分類して累積カウントを更新（失敗しても続行）
+            # 6.1.5 実績分類 - 変身指示を分類して累積カウントを更新（失敗しても続行）。
+            # 分類が制限つきで NovelAI の文章 API へ向かう構成では、LLM を呼ばず
+            # 規則で分ける(絵のタグづくり・本文と同じ操作の中の 2 回目の生成になるため)
             try:
-                classification_result = await classify_for_achievement(
-                    query=ctx.instruction, gender=ctx.gender
-                )
-                categories = list(classification_result.categories)
+                if novelai_judge_text_limited():
+                    categories = classify_for_achievement_by_rule(
+                        ctx.original_instruction, ctx.gender
+                    )
+                else:
+                    classification_result = await classify_for_achievement(
+                        query=ctx.instruction, gender=ctx.gender
+                    )
+                    categories = list(classification_result.categories)
                 if is_reality and "REALITY_ALTER" not in categories:
                     categories.append("REALITY_ALTER")
                 if categories:
@@ -4147,27 +4408,10 @@ class GameService:
                 logger.warning(f"Achievement classification failed: {e}")
 
             # 6.2 実績判定 (T066)
-            try:
-                already_unlocked = {
-                    ua.achievement_id for ua in get_user_achievements() if ua.unlocked
-                }
-                # 累積統計を今ターンの最新値で上書きして判定する
-                achievement_stats = get_global_stats()
-                achievement_stats.transform_count = transformation_count
-                achievement_stats.bloom = new_stats.bloom
-                achievement_stats.shame = new_stats.shame
-                achievement_stats.adaptation = new_stats.adaptation
-                newly_unlocked = check_achievements(
-                    session.id, achievement_stats, already_unlocked
-                )
-                for achievement in newly_unlocked:
-                    save_user_achievement(session.id, achievement.id)
-                    yield self._achievement_event(achievement)
-                    logger.info(
-                        f"Achievement unlocked: {achievement.name} for session {session.id}"
-                    )
-            except Exception as e:
-                logger.warning(f"Achievement check failed: {e}")
+            for event in self._unlock_achievement_events(
+                session.id, transformation_count, new_stats
+            ):
+                yield event
 
         # self_mode: self系実績のみ判定
         if session.self_mode:
@@ -4214,8 +4458,167 @@ class GameService:
                 "after_desc": outcome.after_desc,
                 "feeling_text": outcome.full_text,
                 "history_id": history.id,
+                # 本文を次の操作で書く手番だけ、待っている本文の種類を添える
+                **(
+                    {"text_pending": outcome.text_pending}
+                    if outcome.text_pending
+                    else {}
+                ),
             },
         )
+
+    @staticmethod
+    async def _request_evaluation_events(
+        session_id: str,
+        history_id: str,
+        session_request: dict,
+        evaluation: dict,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        """依頼モード: 満足度が初めて閾値に達した手番で依頼を達成にし、依頼の表示を送る。"""
+        newly_fulfilled = session_request.get("status") != "fulfilled" and is_fulfilled(
+            evaluation
+        )
+        if newly_fulfilled:
+            await session_store.mark_session_request_fulfilled(session_id, history_id)
+        request_view = await session_request_service.get_request_view(session_id)
+        if request_view is not None:
+            yield StreamEvent(
+                type="request_evaluation",
+                data={"request": request_view, "newly_fulfilled": newly_fulfilled},
+            )
+
+    def _unlock_achievement_events(
+        self, session_id: str, transformation_count: int, stats: SessionStats
+    ) -> list[StreamEvent]:
+        """いまの値で実績を判定し、新しく開放した分のイベントを返す(失敗しても続行)。"""
+        events: list[StreamEvent] = []
+        try:
+            already_unlocked = {
+                ua.achievement_id for ua in get_user_achievements() if ua.unlocked
+            }
+            # 累積統計を今ターンの最新値で上書きして判定する
+            achievement_stats = get_global_stats()
+            achievement_stats.transform_count = transformation_count
+            achievement_stats.bloom = stats.bloom
+            achievement_stats.shame = stats.shame
+            achievement_stats.adaptation = stats.adaptation
+            newly_unlocked = check_achievements(
+                session_id, achievement_stats, already_unlocked
+            )
+            for achievement in newly_unlocked:
+                save_user_achievement(session_id, achievement.id)
+                events.append(self._achievement_event(achievement))
+                logger.info(
+                    f"Achievement unlocked: {achievement.name} for session {session_id}"
+                )
+        except Exception as e:
+            logger.warning(f"Achievement check failed: {e}")
+        return events
+
+    async def stream_turn_text(
+        self, history_id: str
+    ) -> AsyncGenerator[StreamEvent, None]:
+        """本文を待っている手番の本文を書く(絵を作った操作とは別の操作)。
+
+        1 回目の操作で履歴に残したプロンプトで本文を流し、履歴に書いて待ちを消す。
+        依頼モードの手番は、採点と反応を 1 回の生成で作り、依頼の達成もここで決める。
+        生成に失敗した・本文が空だったときは履歴を変えず、待ちを残す(押し直せる)。
+        """
+        cost = _TurnCostState(begin_cost_tracking())
+        try:
+            history = await session_store.get_history_by_id(history_id)
+            if history is None:
+                raise GameServiceError("履歴が見つかりません", code="history_not_found")
+            pending = history.pending_text
+            if pending is None:
+                raise GameServiceError(
+                    "この手番の本文はもう書かれています", code="text_not_pending"
+                )
+            session = await session_store.get_session_by_id(history.session_id)
+            if session is None:
+                raise GameServiceError(
+                    "セッションが見つかりません", code="session_not_found"
+                )
+            language = normalize_language(pending.get("language"))
+            novelai_text_model = pending.get("novelai_text_model") or None
+            session_request = (
+                await session_store.get_session_request(session.id)
+                if pending.get("kind") == PENDING_TEXT_REQUEST
+                else None
+            )
+
+            evaluation: dict | None = None
+            if session_request is not None:
+                look = pending.get("request") or {}
+                reaction = RequestReaction()
+                async for (
+                    chunk
+                ) in session_request_service.stream_reaction_with_evaluation(
+                    session_request,
+                    reaction,
+                    feeling_system=str(pending["system_prompt"]),
+                    feeling_user=str(pending.get("user_prompt") or ""),
+                    current_look=str(look.get("current_look") or ""),
+                    instruction=str(look.get("instruction") or history.instruction),
+                    language=language,
+                    novelai_model=novelai_text_model,
+                    previous_look=look.get("previous_look") or None,
+                    look_is_tags=bool(look.get("look_is_tags")),
+                    previous_evaluation=await self._previous_scored_evaluation(
+                        session.id
+                    ),
+                ):
+                    yield StreamEvent(type="text", data={"chunk": chunk})
+                text = reaction.text
+                # 採点が読めなかった手番も手数に数えるため、失敗の印に置き換える
+                evaluation = reaction.evaluation or dict(REQUEST_EVALUATION_FAILED)
+            else:
+                chunks: list[str] = []
+                async for chunk in llm_service.generate_feeling_stream(
+                    system_prompt=str(pending["system_prompt"]),
+                    user_prompt=str(pending.get("user_prompt") or ""),
+                    novelai_model_override=novelai_text_model,
+                    max_tokens=pending.get("max_tokens") or None,
+                    usage_callback=record_cost,
+                ):
+                    chunks.append(chunk)
+                    yield StreamEvent(type="text", data={"chunk": chunk})
+                text = "".join(chunks)
+            if not text.strip():
+                raise GameServiceError("本文を受け取れませんでした", code="text_empty")
+
+            await session_store.complete_history_text(
+                history_id, feeling_text=text, request_evaluation=evaluation
+            )
+            if session_request is not None and evaluation is not None:
+                async for event in self._request_evaluation_events(
+                    session.id, history_id, session_request, evaluation
+                ):
+                    yield event
+                # 依頼の達成で開く実績を、同じ操作の中で開放する
+                if not session.self_mode:
+                    stats = await session_store.get_or_create_session_stats(session.id)
+                    for event in self._unlock_achievement_events(
+                        session.id, session.transformation_count, stats
+                    ):
+                        yield event
+            async for event in self._emit_cost_and_anlas(cost):
+                yield event
+            yield StreamEvent(
+                type="complete",
+                data={
+                    "session_id": session.id,
+                    "transformation_count": session.transformation_count,
+                    "feeling_text": text,
+                    "history_id": history_id,
+                },
+            )
+        except Exception as e:
+            logger.exception("Turn text stream error: %s", e)
+            yield StreamEvent(
+                type="error",
+                data={"message": str(e), "code": getattr(e, "code", None)},
+            )
 
     @staticmethod
     def _achievement_event(achievement: Any) -> StreamEvent:

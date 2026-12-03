@@ -28,6 +28,11 @@ from .history_context import (
     resolve_history_lookback_enabled,
 )
 from .llm_service import llm_service
+from .providers import (
+    novelai_aux_text_limited,
+    novelai_main_text_limited,
+    text_attempts,
+)
 from .session import session_store
 
 logger = logging.getLogger(__name__)
@@ -65,7 +70,9 @@ class ConversationService:
         novelai_model_override: str | None = None,
     ) -> str | None:
         current_user_prompt = user_prompt
-        for _ in range(2):
+        # 本文が制限つきで NovelAI へ向かう構成では、言語のやり直しをしない
+        # (やり直しは同じ操作の中の 2 回目の生成になるため)
+        for _ in range(text_attempts(2)):
             result = await llm_service.generate_feeling(
                 system_prompt=system_prompt,
                 user_prompt=current_user_prompt,
@@ -267,7 +274,9 @@ class ConversationService:
             ctx.session_id, "character", response_text
         )
         memory_status = "skipped"
-        if update_memory and ctx.use_play_memory:
+        # メモの更新は補助の生成。返事と同じ操作で NovelAI へ 2 回目を送らないよう、
+        # 補助も制限つきで NovelAI へ向かう構成では自動で更新しない
+        if update_memory and ctx.use_play_memory and not novelai_aux_text_limited():
             from .play_memory_service import play_memory_service
 
             updated = await play_memory_service.update_rolling(
@@ -341,7 +350,11 @@ class ConversationService:
                 full_response += chunk
                 yield {"type": "text", "chunk": chunk}
 
-            if not is_response_language_valid(full_response, ctx.language):
+            # 言語が合わなければ作り直す。本文が制限つきで NovelAI へ向かう構成では
+            # 作り直せない(2 回目の生成になる)ので、届いた返事をそのまま使う
+            if not novelai_main_text_limited() and not is_response_language_valid(
+                full_response, ctx.language
+            ):
                 retry_prompt = f"{ctx.user_prompt}\n\nIMPORTANT: Respond in {'English only' if ctx.language == 'en' else 'Japanese only'}."
                 try:
                     retry_text = await self.generate_with_language_retry(

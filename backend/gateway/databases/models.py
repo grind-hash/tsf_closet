@@ -190,6 +190,9 @@ class History(Base):
     # 依頼モード: この手番の評価 {satisfaction, fit, met_preference_ids, hint}。
     # 依頼の無いセッション・評価しない手番は NULL
     request_evaluation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 絵と本文を別の操作で作る手番: 本文をまだ書いていない間だけ、1 回目の操作で
+    # 組み立てた本文のプロンプトを持つ(PendingTurnText)。書き終えたら NULL に戻す
+    pending_text_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         default=func.current_timestamp(), nullable=False
     )

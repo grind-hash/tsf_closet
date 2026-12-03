@@ -61,6 +61,7 @@ from ..services.conversation_service import (
     conversation_service,
 )
 from ..services.endings import ENDINGS
+from ..services.llm_json import StructuredOutputError
 from ..services.mask_service import MaskError
 from ..services.session import session_store
 
@@ -183,6 +184,35 @@ async def play_game_stream(request: PlayStreamRequest) -> EventSourceResponse:
             use_history_lookback=request.use_history_lookback,
             image_only_text_to_image=request.image_only_text_to_image,
         ):
+            yield {
+                "event": event.type,
+                "data": json.dumps(event.data, ensure_ascii=False),
+            }
+
+    return EventSourceResponse(event_generator())
+
+
+@router.post(
+    "/history/{history_id}/feeling/stream",
+    summary="手番の本文をストリーミング生成",
+    description=(
+        "絵と本文を別の操作で作る構成で、本文を待っている手番の本文を書く。"
+        "依頼モードの手番は採点と反応をまとめて作る"
+    ),
+)
+async def stream_history_feeling(history_id: str) -> EventSourceResponse:
+    """本文を待っている手番の本文を書く。
+
+    SSEイベントは /play/stream と同じ形:
+    - text: {"chunk": "テキストチャンク"}
+    - request_evaluation / achievement / cost / anlas
+    - complete: {"session_id": "uuid", "history_id": "uuid", "feeling_text": "..."}
+    - error: {"message": "エラーメッセージ", "code": "text_not_pending など"}
+    """
+    from ..services.game_service import game_service
+
+    async def event_generator() -> AsyncGenerator[dict, None]:
+        async for event in game_service.stream_turn_text(history_id):
             yield {
                 "event": event.type,
                 "data": json.dumps(event.data, ensure_ascii=False),
@@ -603,9 +633,23 @@ async def create_session_request(
             question_limit=request.question_limit,
         )
     except SessionRequestError as error:
+        if error.code == "generation_failed":
+            raise HTTPException(
+                status_code=502,
+                detail={"error": error.code, "message": str(error)},
+            ) from error
         raise HTTPException(
             status_code=404 if error.code == "session_not_found" else 400,
             detail={"error": error.code, "message": str(error)},
+        ) from error
+    except StructuredOutputError as error:
+        # モデルの出力が依頼の形にならなかった(修復しても直らない・修復できない構成)
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "error": "generation_failed",
+                "message": "依頼を受け取れませんでした",
+            },
         ) from error
     return SessionRequestCreateResponse(
         request=SessionRequestResponse(**view), cost_usd=cost_usd or None
@@ -653,18 +697,34 @@ async def ask_session_request_question(
     response_model=PlayMemoryResponse,
 )
 async def regenerate_play_memory(
-    session_id: str, language: str | None = Query(None)
+    session_id: str,
+    language: str | None = Query(None),
+    offset: int = Query(
+        0, ge=0, description="続きを取り込む位置(前回の regenerate_next_offset)"
+    ),
 ) -> PlayMemoryResponse:
-    """現在の全履歴から自動メモを再生成する。"""
+    """現在の全履歴から自動メモを再生成する。
+
+    補助の生成も制限つきで NovelAI へ向かう構成では、1 回の呼び出しで生成を 1 回だけ
+    行い、続きがあれば regenerate_next_offset を返す(次の操作で offset に渡す)。
+    """
     from ..services.play_memory_service import play_memory_service
 
     user_settings = await session_store.get_user_settings()
     try:
-        return await play_memory_service.regenerate(
-            session_id, normalize_language(language or user_settings.get("language"))
+        saved, next_offset, remaining = await play_memory_service.regenerate(
+            session_id,
+            normalize_language(language or user_settings.get("language")),
+            offset=offset,
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return saved.model_copy(
+        update={
+            "regenerate_next_offset": next_offset,
+            "regenerate_remaining": remaining,
+        }
+    )
 
 
 @router.get(

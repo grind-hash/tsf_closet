@@ -26,6 +26,7 @@ import type {
   SurroundingsImageState,
 } from "../types";
 import { API_BASE } from "../utils/api";
+import { toFeelingPendingKind } from "../utils/feelingPending";
 import { readStorage, removeStorage, writeStorage } from "../utils/storage";
 import { useNotification } from "./NotificationContext";
 import { useSettings } from "./SettingsContext";
@@ -527,7 +528,20 @@ interface GameContextType {
     user_enabled?: boolean;
     user_text?: string | null;
   }) => Promise<void>;
-  regeneratePlayMemory: (language: string) => Promise<void>;
+  /**
+   * 自動メモを作り直す。offset を渡すと、いまのメモにその位置からの続きを足す。
+   * まだ取り込んでいない分があれば、続きの位置と残りの件数を返す。
+   */
+  regeneratePlayMemory: (
+    language: string,
+    offset?: number,
+  ) => Promise<PlayMemoryContinuation | null>;
+}
+
+/** 自動メモの作り直しで、まだ取り込んでいない分 */
+export interface PlayMemoryContinuation {
+  nextOffset: number;
+  remaining: number;
 }
 
 const GameContext = createContext<GameContextType | null>(null);
@@ -547,6 +561,7 @@ function mapHistoryItem(item: {
   age_impression?: string;
   seed?: number;
   surroundings_image_url?: string;
+  text_pending?: string | null;
 }): HistoryItem {
   return {
     id: item.id,
@@ -565,6 +580,7 @@ function mapHistoryItem(item: {
     surroundingsImageUrl: item.surroundings_image_url
       ? `${API_BASE}${item.surroundings_image_url}`
       : undefined,
+    textPending: toFeelingPendingKind(item.text_pending),
   };
 }
 
@@ -1357,13 +1373,23 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const regeneratePlayMemory = useCallback(
-    async (language: string) => {
-      if (!state.sessionId) return;
-      const data = await apiRegeneratePlayMemory(state.sessionId, language);
+    async (language: string, offset = 0) => {
+      if (!state.sessionId) return null;
+      const data = await apiRegeneratePlayMemory(
+        state.sessionId,
+        language,
+        offset,
+      );
       dispatch({
         type: "SET_PLAY_MEMORY",
         payload: mapPlayMemoryResponse(data),
       });
+      return typeof data.regenerate_next_offset === "number"
+        ? {
+            nextOffset: data.regenerate_next_offset,
+            remaining: data.regenerate_remaining ?? 0,
+          }
+        : null;
     },
     [state.sessionId],
   );

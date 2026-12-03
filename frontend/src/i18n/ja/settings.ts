@@ -220,7 +220,7 @@ export const settings = {
     "プレイメモを有効にすると、チャットごとに自動メモを生成するため、従来より完了まで5秒以上長くかかる場合があります。",
   auxTextProvider: "補助の文章生成",
   auxTextProviderDesc:
-    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。NovelAI で文章を生成していて「NovelAI でも以前の動きを使う」が OFF のときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで通常プレイ・TSFシナリオ・好みメモリの生成を止めています。",
+    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。NovelAI で文章を生成していて「NovelAI でも以前の動きを使う」が OFF のときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで TSFシナリオ・好みメモリの生成を止めています。通常プレイとキャラチャットは止めず、1回の操作で文章生成が1回になる流れ（心境や会話の要約をボタンで作る）に変わります。",
   auxTextProviderDefault: "NovelAI のまま",
   auxTextProviderDefaultDesc:
     "これまでどおり、補助の生成も NovelAI で行います。",
@@ -420,6 +420,11 @@ export const settings = {
     error: "プレイメモの操作に失敗しました",
     updateWarning:
       "今回の結果は保存されましたが、自動メモを更新できませんでした。",
+    manualOnlyNote:
+      "NovelAI がすべての文章を作る構成では、自動メモは手番ごとには更新されません。「自動メモを再生成」を押すと、最初のやり取りから30件ぶんを取り込みます。",
+    continue: "続きを取り込む（残り{{count}}件）",
+    continueNote:
+      "1回押すごとに、次の30件ぶんをいまの自動メモへ足します。「自動メモを再生成」は最初から作り直します。",
   },
   live2d: {
     sectionTitle: "Live2D モデル",

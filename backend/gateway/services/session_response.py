@@ -59,6 +59,7 @@ async def build_history_item(
         age_impression=tag.age_impression if tag else None,
         seed=history_item.seed,
         surroundings_image_url=surroundings_url,
+        text_pending=history_item.text_pending_kind,
     )
 
 

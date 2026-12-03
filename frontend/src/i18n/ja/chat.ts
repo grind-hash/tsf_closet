@@ -45,6 +45,16 @@ export const chat = {
     audioDownload: "音声を保存",
     audioError: "音声合成に失敗しました",
   },
+  feelingPending: {
+    ask: "心境を聞く",
+    askRequest: "見せて感想を聞く",
+    hint: "NovelAI の文章生成は1回の操作で1回までにしているため、心境はこのボタンで書きます。押さずに次の指示へ進めます。",
+    hintRequest:
+      "押すと、この姿を見せて採点と反応を受け取ります。押さずに次の指示へ進むと、この手番は採点されません（手数は使います）。",
+    writing: "心境を書いています…",
+    writingRequest: "姿を見てもらっています…",
+    failed: "受け取れませんでした（{{message}}）。もう一度押すとやり直せます。",
+  },
   audioBar: {
     resume: "再生",
     pause: "一時停止",

@@ -213,6 +213,26 @@ def novelai_tag_text_limited() -> bool:
     )
 
 
+def novelai_judge_text_limited() -> bool:
+    """実績の分類・性別適合の判定が、制限つきで NovelAI の文章 API へ向かうか。
+
+    この 2 つは画像が NovelAI なら NovelAI の文章 API を、それ以外は文章生成の
+    プロバイダーを使う補助の生成。絵のタグづくりや本文と同じ操作の中で呼ぶので、
+    制限つきで NovelAI へ向かう構成では LLM を呼ばず、規則で判定する。
+    """
+    overridden = _text_limit_overridden("aux")
+    if overridden is not None:
+        return overridden
+    if novelai_auto_generation_enabled():
+        return False
+    base = (
+        Provider.NOVELAI
+        if resolve_image_provider() is Provider.NOVELAI
+        else resolve_text_provider()
+    )
+    return route_text_provider(base, aux=True) is Provider.NOVELAI
+
+
 def drawing_needs_click(override: object = None) -> bool:
     """絵を描く操作を 1 クリック 1 枚にするか。
 
@@ -236,7 +256,6 @@ def text_attempts(default: int, *, aux: bool = False) -> int:
 # 補助の生成を別のプロバイダーへ移せば、1 回の操作で NovelAI へ送る文章が本文の
 # 1 回だけになるモード(画面の振り分けで使うキー)
 NOVELAI_TEXT_MODES_AUX_FIXABLE: tuple[str, ...] = (
-    "game",
     "adventure",
     "memory",
 )
