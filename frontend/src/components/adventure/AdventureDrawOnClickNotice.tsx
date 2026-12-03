@@ -12,7 +12,7 @@ export const DRAW_ON_CLICK_NOTICE_SEEN_KEY =
 /**
  * NovelAI で絵を 1 枚ずつ描くようになったことを、TSFシナリオで一度だけ知らせる。
  * 一覧とプレイ画面の両方に置き、先に開いた方で出す。
- * 「NovelAI でも以前の描き方を使う」が ON の人に出さないよう、ユーザー設定を
+ * 「NovelAI でも以前の動きを使う」が ON の人に出さないよう、ユーザー設定を
  * 読み終えてから判定する。
  */
 export default function AdventureDrawOnClickNotice() {

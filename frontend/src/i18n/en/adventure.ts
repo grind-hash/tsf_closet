@@ -330,7 +330,7 @@ export const adventure = {
     howTo:
       "Press Draw at the top right of the message window to draw one image per press, in the order background, protagonist sprite, partner sprite, scene. You can also go on to the next turn without drawing.",
     previous:
-      '"Use the previous drawing behavior with NovelAI" in the settings screen brings back the old behavior, but it includes generation that does not follow the policy, so your NovelAI account may be suspended or otherwise restricted.',
+      '"Use the previous behavior with NovelAI" in the settings screen brings back the old behavior, but it includes generation that does not follow the policy, so your NovelAI account may be suspended or otherwise restricted.',
     confirm: "Got it",
   },
   drawPending: {

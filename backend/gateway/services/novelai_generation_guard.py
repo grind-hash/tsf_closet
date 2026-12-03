@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 MANUAL_ACTION_REQUIRED_CODE = "novelai_manual_action_required"
+TEXT_MANUAL_ACTION_REQUIRED_CODE = "novelai_text_manual_action_required"
 
 
 @dataclass
@@ -28,8 +29,9 @@ class _Allowance:
     used: int = 0
 
 
-# 設定画面の「NovelAI でも以前の描き方を使う」。ON のときは数えず、以前と同じく
-# 自動の生成・まとめての生成も通す(利用者が NovelAI の方針を確かめたうえで選ぶ)。
+# 設定画面の「NovelAI でも以前の動きを使う」。ON のときは数えず、以前と同じく
+# 自動の生成・まとめての生成・1 回の操作での複数回の文章生成も通す
+# (利用者が NovelAI の方針を確かめたうえで選ぶ)。
 # 起動時と設定の保存時に settings_service が反映する
 _auto_generation = False
 
@@ -50,10 +52,22 @@ _allowance: ContextVar[_Allowance | None] = ContextVar(
 )
 
 
+# 文章生成の枠。画像とは別に数える(1 回の操作で文章 1 回と画像 1 枚までを許す)
+_text_allowance: ContextVar[_Allowance | None] = ContextVar(
+    "novelai_text_allowance", default=None
+)
+
+
 class NovelAIManualActionRequired(RuntimeError):
     """人の操作に対応しない NovelAI の画像生成を送ろうとした。"""
 
     code = MANUAL_ACTION_REQUIRED_CODE
+
+
+class NovelAITextManualActionRequired(NovelAIManualActionRequired):
+    """人の操作に対応しない NovelAI の文章生成を送ろうとした。"""
+
+    code = TEXT_MANUAL_ACTION_REQUIRED_CODE
 
 
 def consume_novelai_image_generation() -> None:
@@ -72,6 +86,37 @@ def consume_novelai_image_generation() -> None:
     allowance.used += 1
 
 
+def consume_novelai_text_generation() -> None:
+    """NovelAI へ文章生成を 1 回送る直前に呼ぶ。許されない生成なら例外にする。
+
+    1 回の操作の裏で文章 API を何度も呼ぶ作り(補助の判定・タグへの変換・要約・
+    再試行など)は、2 回目を送る前にここで止まる。補助の生成を別のプロバイダーへ
+    移していれば、NovelAI へ送るのは本文の 1 回だけになる。
+    """
+    if _auto_generation:
+        return
+    allowance = _text_allowance.get()
+    if allowance is None:
+        raise NovelAITextManualActionRequired(
+            "NovelAI の文章生成は、画面の操作(リクエスト)の中でしか送れません"
+        )
+    if allowance.limit is not None and allowance.used >= allowance.limit:
+        raise NovelAITextManualActionRequired(
+            "NovelAI の文章生成は、1 回の操作につき 1 回までです"
+        )
+    allowance.used += 1
+
+
+@contextmanager
+def novelai_text_scope(limit: int | None = 1) -> Iterator[None]:
+    """文章生成の 1 回の操作の範囲。HTTP リクエストはミドルウェアがこれで包む。"""
+    token = _text_allowance.set(_Allowance(limit=limit))
+    try:
+        yield
+    finally:
+        _text_allowance.reset(token)
+
+
 @contextmanager
 def novelai_image_scope(limit: int | None = 1) -> Iterator[None]:
     """1 回の操作の範囲。HTTP リクエストはミドルウェアがこれで包む。"""
@@ -83,7 +128,8 @@ def novelai_image_scope(limit: int | None = 1) -> Iterator[None]:
 
 
 class NovelAIImageAllowanceMiddleware:
-    """HTTP リクエストごとに NovelAI の画像生成の枠(1 枚)を用意する ASGI ミドルウェア。
+    """HTTP リクエストごとに NovelAI の画像生成の枠(1 枚)と文章生成の枠(1 回)を
+    用意する ASGI ミドルウェア。
 
     BaseHTTPMiddleware ではなく素の ASGI にして、ストリーミング応答(SSE)の送出が
     終わるまで同じ枠の中に置く。
@@ -96,5 +142,5 @@ class NovelAIImageAllowanceMiddleware:
         if scope.get("type") != "http":
             await self.app(scope, receive, send)
             return
-        with novelai_image_scope():
+        with novelai_image_scope(), novelai_text_scope():
             await self.app(scope, receive, send)

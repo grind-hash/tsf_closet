@@ -85,7 +85,7 @@ export interface UserSettingsResponse {
   tts_output_format?: "wav";
   /** プロンプト生成時の履歴遡及件数 (5..20, default 10) */
   history_lookback_count?: number;
-  /** NovelAI でも以前の描き方(自動の生成・まとめての生成)を使うか(default false) */
+  /** NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか(default false) */
   novelai_auto_generation?: boolean;
   /** 補助の文章生成(計画・判定・タグ変換・要約など)の送り先。"default" は変えない */
   aux_text_provider?: AuxTextProvider;
@@ -93,6 +93,8 @@ export interface UserSettingsResponse {
   aux_text_provider_options?: string[];
   /** いまの構成で NovelAI へ文章生成を送ることがあるか。読み取り専用 */
   novelai_text_in_use?: boolean;
+  /** いまの設定で止めるモード(1 回の操作で NovelAI の文章生成を何回も送るもの)。読み取り専用 */
+  novelai_text_blocked_modes?: string[];
   /** ENABLE_PROMPT_PREVIEW。読み取り専用(PUT では送らない) */
   enable_prompt_preview?: boolean;
   /** サーバーに TAVILY_API_KEY があるか(キャラチャットの Web 検索)。読み取り専用 */

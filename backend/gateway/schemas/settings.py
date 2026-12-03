@@ -54,6 +54,9 @@ class UserSettingsResponse(BaseModel):
     # いまの構成で NovelAI へ文章生成を送ることがあるか(読み取り専用)。
     # False なら「補助の文章生成」は効かない
     novelai_text_in_use: bool = False
+    # いまの設定で止めるモード(1 回の操作で NovelAI の文章生成を何回も送るもの)。
+    # 読み取り専用。providers.novelai_text_blocked_modes を参照
+    novelai_text_blocked_modes: list[str] = Field(default_factory=list)
     # ENABLE_PROMPT_PREVIEW。環境変数由来の読み取り専用で DB には持たない。
     # 開発者にしか意味がない案内(リポジトリ内のパス等)の出し分けに使う
     enable_prompt_preview: bool = False

@@ -655,7 +655,7 @@ async def test_action_surroundings_image_needs_its_own_action_on_novelai(
 async def test_action_surroundings_image_with_previous_drawing_setting(
     monkeypatch, tmp_path
 ) -> None:
-    # 設定の「NovelAI でも以前の描き方を使う」が ON なら、以前と同じく続けて描く
+    # 設定の「NovelAI でも以前の動きを使う」が ON なら、以前と同じく続けて描く
     monkeypatch.setattr(novelai_guard, "_auto_generation", True)
     store = FakeSessionStore(
         latest_history=SimpleNamespace(

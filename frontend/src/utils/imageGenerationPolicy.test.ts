@@ -23,7 +23,7 @@ describe("imageGenerationNeedsClick", () => {
     ).toBe(false);
   });
 
-  it("以前の描き方を選んでいれば NovelAI でも自動の生成を許す", () => {
+  it("以前の動きを選んでいれば NovelAI でも自動の生成を許す", () => {
     expect(
       imageGenerationNeedsClick({
         imageProvider: "novelai",

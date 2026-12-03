@@ -155,7 +155,7 @@ export default function SettingsScreen() {
       },
     );
   const [query, setQuery] = useState("");
-  // 「NovelAI でも以前の描き方を使う」を ON にする前の確認
+  // 「NovelAI でも以前の動きを使う」を ON にする前の確認
   const [autoGenerationConfirmOpen, setAutoGenerationConfirmOpen] =
     useState(false);
   const contentRef = useRef<HTMLDivElement>(null);

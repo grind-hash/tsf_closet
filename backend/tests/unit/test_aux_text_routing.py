@@ -157,3 +157,41 @@ async def test_setting_persists_and_applies(isolated_db) -> None:
     updated = await settings_service.update_user_settings(aux_text_provider="default")
     assert updated["aux_text_provider"] == "default"
     assert routing.aux_text_provider_setting() is None
+
+
+def test_blocked_modes_follow_provider_setting_and_previous_behavior(
+    monkeypatch,
+) -> None:
+    from gateway.services import novelai_generation_guard as guard
+
+    monkeypatch.setattr(providers.settings, "image_provider", "novelai")
+    try:
+        # NovelAI だけ: 補助も本文も NovelAI なので、複数回呼ぶモードを全部止める
+        assert providers.novelai_text_blocked_modes() == [
+            "game",
+            "adventure",
+            "characterChat",
+            "memory",
+            "salon",
+            "hakoniwa",
+        ]
+        # 補助を OpenRouter へ移すと、本文が 1 回のモードは使える
+        routing.set_aux_text_provider("openrouter")
+        assert providers.novelai_text_blocked_modes() == [
+            "salon",
+            "hakoniwa",
+        ]
+        # 本文も NovelAI 以外なら、何も止めない
+        monkeypatch.setattr(providers.settings, "feeling_provider", "openrouter")
+        assert providers.novelai_text_blocked_modes() == []
+        # 以前の動きを ON にすると何も止めない
+        guard.set_novelai_auto_generation(True)
+        assert providers.novelai_text_blocked_modes() == []
+    finally:
+        guard.set_novelai_auto_generation(False)
+
+
+def test_nothing_is_blocked_without_novelai_text(monkeypatch) -> None:
+    monkeypatch.setattr(providers.settings, "image_provider", "selfhost")
+    monkeypatch.setattr(providers.settings, "feeling_provider", "selfhost")
+    assert providers.novelai_text_blocked_modes() == []

@@ -91,6 +91,13 @@
   margin: 0;
 }
 
+.memory-settings__note {
+  color: var(--text-secondary, #aaa);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  margin: 0;
+}
+
 .memory-settings__success {
   color: #4ecdc4;
   font-size: 0.8rem;

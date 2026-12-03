@@ -49,7 +49,7 @@ describe("AdventureDrawOnClickNotice", () => {
     expect(screen.queryByTestId("adventure-draw-on-click-notice")).toBeNull();
   });
 
-  it("以前の描き方・NovelAI 以外・設定の読み込み前は出さない", () => {
+  it("以前の動き・NovelAI 以外・設定の読み込み前は出さない", () => {
     for (const overrides of [
       { novelaiAutoGeneration: true },
       { imageProvider: "selfhost" },

@@ -67,12 +67,15 @@ export const guide = {
         heading: "Drawing with NovelAI",
         items: [
           "With NovelAI, each press of Draw draws exactly one image, following NovelAI's API usage policy (Dollhouse, Character Chat, Salon Management and so on).",
-          'Turning on "Use the previous drawing behavior with NovelAI" in the settings screen brings back automatic and batch generation as in earlier versions. This behavior includes generation that does not follow NovelAI\'s policy, so your NovelAI account may be suspended or otherwise restricted (a confirmation appears when you turn it on).',
+          'Turning on "Use the previous behavior with NovelAI" in the settings screen brings back automatic and batch generation as in earlier versions, and the modes turned off by the text policy become available. This behavior includes generation that does not follow NovelAI’s policy, so your NovelAI account may be suspended or otherwise restricted (a confirmation appears when you turn it on).',
         ],
       },
       {
         heading: "Generating text with NovelAI",
         items: [
+          "To follow NovelAI’s API usage policy, modes that run NovelAI text generation several times per action are turned off. Opening one shows the reason and how to make it available.",
+          'Normal play, TSF Scenario, Character Chat and Preference Memory generation become available when you choose OpenRouter or your own server under "Auxiliary text generation", or turn on "Use the previous behavior with NovelAI".',
+          'Salon Management and Dollhouse also write the main text several times per action, so they are available only when the main text is also generated outside NovelAI, or when "Use the previous behavior with NovelAI" is on. They will be reworked to generate once per action.',
           'Choosing OpenRouter or your own server under "Auxiliary text generation" in the settings screen sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
           "Only providers set up in the config file with OPENROUTER_API_KEY or LITELLM_BASE_URL can be chosen. OpenRouter charges API fees, which are added to the cost display.",
         ],

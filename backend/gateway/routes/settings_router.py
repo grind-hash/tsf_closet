@@ -8,7 +8,11 @@ from ..schemas.settings import (
     UserSettingsResponse,
     UserSettingsUpdateRequest,
 )
-from ..services.providers import aux_text_provider_options, novelai_text_in_use
+from ..services.providers import (
+    aux_text_provider_options,
+    novelai_text_blocked_modes,
+    novelai_text_in_use,
+)
 from ..services.real_world_lookup import real_world_configuration
 from ..services.settings_service import settings_service
 from ..settings.config import settings as app_settings
@@ -24,6 +28,7 @@ async def get_user_settings() -> UserSettingsResponse:
         enable_prompt_preview=bool(app_settings.enable_prompt_preview),
         aux_text_provider_options=aux_text_provider_options(),
         novelai_text_in_use=novelai_text_in_use(),
+        novelai_text_blocked_modes=novelai_text_blocked_modes(),
         **real_world_configuration(),
     )
 
@@ -60,6 +65,7 @@ async def update_user_settings(
             enable_prompt_preview=bool(app_settings.enable_prompt_preview),
             aux_text_provider_options=aux_text_provider_options(),
             novelai_text_in_use=novelai_text_in_use(),
+            novelai_text_blocked_modes=novelai_text_blocked_modes(),
             **real_world_configuration(),
         )
     except Exception as exc:

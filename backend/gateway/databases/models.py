@@ -80,7 +80,7 @@ class User(Base):
     history_lookback_count: Mapped[int] = mapped_column(
         Integer, default=10, nullable=False, server_default="10"
     )
-    # NovelAI でも以前の描き方(自動の生成・まとめての生成)を使うか。既定の 0 は
+    # NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか。既定の 0 は
     # 1 回の操作で 1 枚(services/novelai_generation_guard を参照)
     novelai_auto_generation: Mapped[int] = mapped_column(
         Integer, default=0, nullable=False, server_default="0"

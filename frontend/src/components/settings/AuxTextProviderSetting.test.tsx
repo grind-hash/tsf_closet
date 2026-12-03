@@ -14,6 +14,7 @@ const api = vi.hoisted(() => ({
   fetchUserSettings: vi.fn(),
   updateUserSettings: vi.fn(),
   setShowCost: vi.fn(),
+  refreshNovelaiTextPolicy: vi.fn(),
 }));
 
 vi.mock("../../apis/settings", () => ({
@@ -22,7 +23,10 @@ vi.mock("../../apis/settings", () => ({
 }));
 
 vi.mock("../../contexts/SettingsContext", () => ({
-  useSettings: () => ({ setShowCost: api.setShowCost }),
+  useSettings: () => ({
+    setShowCost: api.setShowCost,
+    refreshNovelaiTextPolicy: api.refreshNovelaiTextPolicy,
+  }),
 }));
 
 vi.mock("./SettingsView", async () => {
@@ -35,6 +39,7 @@ beforeEach(async () => {
   api.fetchUserSettings.mockReset();
   api.updateUserSettings.mockReset();
   api.setShowCost.mockReset();
+  api.refreshNovelaiTextPolicy.mockReset();
 });
 
 afterEach(cleanup);
@@ -68,6 +73,8 @@ describe("AuxTextProviderSetting", () => {
       }),
     );
     expect(api.setShowCost).toHaveBeenCalledWith(true);
+    // 止めるモードが変わるので、方針を読み直す
+    expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();
   });
 
   it("選べる送り先が無いときと、効かない構成のときは理由を出す", async () => {
@@ -102,5 +109,6 @@ describe("AuxTextProviderSetting", () => {
       ).toBe(true),
     );
     expect(api.setShowCost).not.toHaveBeenCalled();
+    expect(api.refreshNovelaiTextPolicy).not.toHaveBeenCalled();
   });
 });

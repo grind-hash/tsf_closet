@@ -218,7 +218,7 @@ export const settings = {
     "プレイメモを有効にすると、チャットごとに自動メモを生成するため、従来より完了まで5秒以上長くかかる場合があります。",
   auxTextProvider: "補助の文章生成",
   auxTextProviderDesc:
-    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。",
+    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。NovelAI で文章を生成していて「NovelAI でも以前の動きを使う」が OFF のときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで通常プレイ・TSFシナリオ・キャラチャット・好みメモリの生成を止めています。",
   auxTextProviderDefault: "NovelAI のまま",
   auxTextProviderDefaultDesc:
     "これまでどおり、補助の生成も NovelAI で行います。",
@@ -234,12 +234,12 @@ export const settings = {
     "選んでいる送り先の設定が見つからないため、補助の生成も NovelAI で行っています。",
   auxTextProviderNotInUse:
     "いまの構成では NovelAI で文章を生成していないため、この設定は効きません。",
-  novelaiAutoGeneration: "NovelAI でも以前の描き方を使う",
+  novelaiAutoGeneration: "NovelAI でも以前の動きを使う",
   novelaiAutoGenerationDesc:
-    "NovelAI を使っているときは、NovelAI の API 利用方針に合わせて、絵は「描く」を1回押すごとに1枚だけ描きます。ON にすると、以前のバージョンと同じく、場面に応じた自動の生成やまとめての生成も行います。",
+    "NovelAI を使っているときは、NovelAI の API 利用方針に合わせて、絵は「描く」を1回押すごとに1枚だけ描き、1回の操作で NovelAI の文章生成を何回も行うモードは止めます。ON にすると、以前のバージョンと同じく、場面に応じた自動の生成やまとめての生成も行い、止めていたモードも使えます。",
   novelaiAutoGenerationWarning:
     "NovelAI の API 利用方針では、生成のたびに人が操作して始めることが求められています。ON にしたときの動きはこの方針に沿わないものを含むため、NovelAI のアカウントが利用停止などの対象になるおそれがあります。",
-  novelaiAutoGenerationConfirmTitle: "以前の描き方に戻しますか？",
+  novelaiAutoGenerationConfirmTitle: "以前の動きに戻しますか？",
   novelaiAutoGenerationConfirmBody:
     "内容を確かめたうえで、ご自身の判断で選んでください。設定はいつでも OFF に戻せます。",
   novelaiAutoGenerationConfirm: "ON にする",

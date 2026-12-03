@@ -23,6 +23,7 @@ from .cost_tracker import record_cost
 from .http_client import async_client
 from .llm_json import strip_code_fence
 from .model_execution_gate import model_execution_gate
+from .novelai_generation_guard import consume_novelai_text_generation
 from .providers import (
     Provider,
     resolve_image_description_provider,
@@ -359,6 +360,8 @@ class NovelAILLMClient:
         history は system と最後の user の間に挟む過去のやり取り。
         """
         effective_model = model_override or self.model
+        # 1 回の操作で NovelAI の文章生成は 1 回まで(送る前に数える)
+        consume_novelai_text_generation()
         sampling_params = _NOVELAI_MODEL_PARAMS.get(effective_model, {})
         payload = {
             "model": effective_model,

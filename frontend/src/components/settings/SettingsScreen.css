@@ -94,7 +94,9 @@
   color: var(--text-color, #eee);
 }
 
+/* 見出しの中の説明はラベルの次の行に置く(span のままだとラベルに続けて並ぶ) */
 .settings-screen__item-desc {
+  display: block;
   font-size: 0.8rem;
   color: var(--text-muted, #888);
   margin: 0.25rem 0 0 0;
@@ -172,6 +174,8 @@
 }
 
 .settings-screen__radio input {
+  /* 説明が長くても丸が縮まないようにする */
+  flex-shrink: 0;
   margin-top: 0.125rem;
   width: 18px;
   height: 18px;

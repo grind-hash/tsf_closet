@@ -134,7 +134,7 @@ async def test_novelai_client_refuses_before_sending(monkeypatch) -> None:
 
 def test_auto_generation_setting_lifts_the_limit() -> None:
     guard.set_novelai_auto_generation(True)
-    # 以前の描き方を選んだときは、リクエストの外でも何枚でも通す
+    # 以前の動きを選んだときは、リクエストの外でも何枚でも通す
     guard.consume_novelai_image_generation()
     with guard.novelai_image_scope():
         for _ in range(3):
@@ -168,3 +168,71 @@ async def test_auto_generation_setting_persists_and_applies(isolated_db) -> None
 
     await settings_service.update_user_settings(novelai_auto_generation=False)
     assert guard.novelai_auto_generation_enabled() is False
+
+
+def test_text_generation_is_counted_separately_from_images() -> None:
+    with pytest.raises(guard.NovelAITextManualActionRequired):
+        guard.consume_novelai_text_generation()
+    with guard.novelai_image_scope(), guard.novelai_text_scope():
+        # 1 回の操作で文章 1 回と画像 1 枚までは通す
+        guard.consume_novelai_text_generation()
+        guard.consume_novelai_image_generation()
+        with pytest.raises(guard.NovelAITextManualActionRequired) as error:
+            guard.consume_novelai_text_generation()
+    assert error.value.code == guard.TEXT_MANUAL_ACTION_REQUIRED_CODE
+
+    # 以前の動きを選んだときは数えない
+    guard.set_novelai_auto_generation(True)
+    guard.consume_novelai_text_generation()
+    with guard.novelai_text_scope():
+        for _ in range(3):
+            guard.consume_novelai_text_generation()
+
+
+@pytest.mark.asyncio
+async def test_novelai_text_client_refuses_second_call_before_sending(
+    monkeypatch,
+) -> None:
+    # conftest は枠の確認を外しているので、このテストだけ本物に戻す
+    from gateway.services import llm_service as llm_module
+
+    monkeypatch.setattr(
+        llm_module,
+        "consume_novelai_text_generation",
+        guard.consume_novelai_text_generation,
+    )
+    sent: list[str] = []
+
+    class _Response:
+        def raise_for_status(self) -> None:
+            return None
+
+        async def aiter_lines(self):
+            yield 'data: {"choices": [{"delta": {"content": "ok"}}]}'
+            yield "data: [DONE]"
+
+    class _Stream:
+        async def __aenter__(self):
+            sent.append("post")
+            return _Response()
+
+        async def __aexit__(self, *_args) -> None:
+            return None
+
+    class _Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args) -> None:
+            return None
+
+        def stream(self, *_args, **_kwargs):
+            return _Stream()
+
+    monkeypatch.setattr(llm_module, "async_client", lambda **_kwargs: _Client())
+    client = llm_module.NovelAILLMClient(api_key="test")
+    with guard.novelai_text_scope():
+        await client.generate_text("s", "u")
+        with pytest.raises(guard.NovelAITextManualActionRequired):
+            await client.generate_text("s", "u")
+    assert sent == ["post"]

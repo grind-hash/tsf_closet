@@ -86,7 +86,7 @@ def _novelai_providers(monkeypatch):
     """
     monkeypatch.setattr(app_settings, "image_provider", "novelai")
     monkeypatch.setattr(app_settings, "feeling_provider", "novelai")
-    # 既存テストは手番・開幕で絵を続けて描く動き(設定「NovelAI でも以前の描き方を
+    # 既存テストは手番・開幕で絵を続けて描く動き(設定「NovelAI でも以前の動きを
     # 使う」が ON のとき)を前提にしている。1 枚ずつ描く動きは個別テストで確かめる
     monkeypatch.setattr(
         adventure_module, "image_generation_needs_click", lambda *_args: False

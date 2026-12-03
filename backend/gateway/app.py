@@ -70,7 +70,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         if imported:
             logger.info("Imported %d legacy custom characters", len(imported))
 
-    # 「NovelAI でも以前の描き方を使う」と「補助の文章生成」の保存値を反映する
+    # 「NovelAI でも以前の動きを使う」と「補助の文章生成」の保存値を反映する
     try:
         await settings_service.load_generation_settings()
     except Exception:

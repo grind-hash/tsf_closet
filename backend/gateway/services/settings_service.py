@@ -268,7 +268,7 @@ class SettingsService:
     async def load_generation_settings(self) -> None:
         """保存されている生成の設定を反映する(起動時)。
 
-        「NovelAI でも以前の描き方を使う」と「補助の文章生成」の送り先。
+        「NovelAI でも以前の動きを使う」と「補助の文章生成」の送り先。
         """
         self._apply_generation_settings(await self.get_user_settings())
 

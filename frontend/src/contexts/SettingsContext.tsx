@@ -262,11 +262,14 @@ export interface SettingsState {
   historyLookbackCount: number;
   historyLookbackTargets: HistoryLookbackTargets;
 
-  // NovelAI でも以前の描き方(自動の生成・まとめての生成)を使うか。既定は 1 回の操作で 1 枚。
+  // NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか。既定は 1 回の操作で 1 枚。
   // バックエンドの users に保存し、localStorage には書かない
   novelaiAutoGeneration: boolean;
   // バックエンドのユーザー設定(novelaiAutoGeneration など)を読み終えたか。localStorage には書かない
   userSettingsLoaded: boolean;
+  // いまの設定で止めるモード(1 回の操作で NovelAI の文章生成を何回も送るもの)。
+  // バックエンドの判定(providers.novelai_text_blocked_modes)をそのまま持つ。localStorage には書かない
+  novelaiTextBlockedModes: string[];
 
   // メモリ機能: ユーザーの好み・性的嗜好を保持するテキスト
   memoryText: string | null;
@@ -349,6 +352,7 @@ type SettingsAction =
   | { type: "SET_TTS_OUTPUT_FORMAT"; payload: "wav" }
   | { type: "SET_HISTORY_LOOKBACK_COUNT"; payload: number }
   | { type: "SET_NOVELAI_AUTO_GENERATION"; payload: boolean }
+  | { type: "SET_NOVELAI_TEXT_BLOCKED_MODES"; payload: string[] }
   | {
       type: "SET_HISTORY_LOOKBACK_TARGET";
       payload: { target: HistoryLookbackTarget; enabled: boolean };
@@ -418,6 +422,7 @@ export const defaultState: SettingsState = {
   historyLookbackTargets: { ...DEFAULT_HISTORY_LOOKBACK_TARGETS },
   novelaiAutoGeneration: false,
   userSettingsLoaded: false,
+  novelaiTextBlockedModes: [],
   memoryText: null,
 };
 
@@ -601,6 +606,8 @@ function settingsReducer(
       return { ...state, ttsStyleId: action.payload };
     case "SET_TTS_OUTPUT_FORMAT":
       return { ...state, ttsOutputFormat: action.payload };
+    case "SET_NOVELAI_TEXT_BLOCKED_MODES":
+      return { ...state, novelaiTextBlockedModes: action.payload };
     case "SET_NOVELAI_AUTO_GENERATION":
       return { ...state, novelaiAutoGeneration: action.payload };
     case "SET_HISTORY_LOOKBACK_COUNT":
@@ -713,6 +720,8 @@ interface SettingsContextType {
   setTtsOutputFormat: (format: "wav") => void;
   setHistoryLookbackCount: (count: number) => void;
   setNovelaiAutoGeneration: (enabled: boolean) => void;
+  /** 止めるモードの判定を取り直す(以前の動き・補助の送り先を変えたあと) */
+  refreshNovelaiTextPolicy: () => Promise<void>;
   setHistoryLookbackTarget: (
     target: HistoryLookbackTarget,
     enabled: boolean,
@@ -882,6 +891,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             historyLookbackCount: data.history_lookback_count ?? 10,
             novelaiAutoGeneration: data.novelai_auto_generation ?? false,
             userSettingsLoaded: true,
+            novelaiTextBlockedModes: data.novelai_text_blocked_modes ?? [],
           },
         });
       } catch (error) {
@@ -937,6 +947,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         memoryText: _ignored8,
         novelaiAutoGeneration: _ignored11,
         userSettingsLoaded: _ignored12,
+        novelaiTextBlockedModes: _ignored13,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1396,19 +1407,36 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const setNovelaiAutoGeneration = useCallback(async (enabled: boolean) => {
-    dispatch({ type: "SET_NOVELAI_AUTO_GENERATION", payload: enabled });
+  const refreshNovelaiTextPolicy = useCallback(async () => {
     try {
-      await updateUserSettings({ novelai_auto_generation: enabled });
+      const data = await fetchUserSettings();
+      dispatch({
+        type: "SET_NOVELAI_TEXT_BLOCKED_MODES",
+        payload: data.novelai_text_blocked_modes ?? [],
+      });
     } catch (error) {
-      // 保存できなければ画面の表示をバックエンドの判定(元の値)に戻す
-      dispatch({ type: "SET_NOVELAI_AUTO_GENERATION", payload: !enabled });
-      console.error(
-        "Failed to save novelai_auto_generation to backend:",
-        error,
-      );
+      console.warn("Failed to refresh the NovelAI text policy:", error);
     }
   }, []);
+
+  const setNovelaiAutoGeneration = useCallback(
+    async (enabled: boolean) => {
+      dispatch({ type: "SET_NOVELAI_AUTO_GENERATION", payload: enabled });
+      try {
+        await updateUserSettings({ novelai_auto_generation: enabled });
+        // 以前の動きの ON/OFF で、止めるモードが変わる
+        await refreshNovelaiTextPolicy();
+      } catch (error) {
+        // 保存できなければ画面の表示をバックエンドの判定(元の値)に戻す
+        dispatch({ type: "SET_NOVELAI_AUTO_GENERATION", payload: !enabled });
+        console.error(
+          "Failed to save novelai_auto_generation to backend:",
+          error,
+        );
+      }
+    },
+    [refreshNovelaiTextPolicy],
+  );
 
   const setHistoryLookbackTarget = useCallback(
     (target: HistoryLookbackTarget, enabled: boolean) => {
@@ -1519,6 +1547,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setTtsOutputFormat,
       setHistoryLookbackCount,
       setNovelaiAutoGeneration,
+      refreshNovelaiTextPolicy,
       setHistoryLookbackTarget,
       memoryText: state.memoryText,
       setMemoryText,
@@ -1598,6 +1627,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setTtsOutputFormat,
       setHistoryLookbackCount,
       setNovelaiAutoGeneration,
+      refreshNovelaiTextPolicy,
       setHistoryLookbackTarget,
       setMemoryText,
       loadMemoryText,

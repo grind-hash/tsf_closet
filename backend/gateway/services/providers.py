@@ -56,7 +56,7 @@ def image_generation_needs_click(override: object = None) -> bool:
 
     NovelAI は生成ごとに人の操作を求めるため、自動生成・まとめて生成・LLM の判断による
     生成をせず、「描く」ボタンを押したときだけ 1 枚描く(novelai_generation_guard 参照)。
-    設定画面で「NovelAI でも以前の描き方を使う」を ON にしているときは False。
+    設定画面で「NovelAI でも以前の動きを使う」を ON にしているときは False。
     """
     return (
         resolve_image_provider(override) == Provider.NOVELAI
@@ -127,6 +127,38 @@ def route_text_provider(provider: Provider, *, aux: bool = False) -> Provider:
     if chosen and chosen in aux_text_provider_options():
         return Provider(chosen)
     return provider
+
+
+# 補助の生成を別のプロバイダーへ移せば、1 回の操作で NovelAI へ送る文章が本文の
+# 1 回だけになるモード(画面の振り分けで使うキー)
+NOVELAI_TEXT_MODES_AUX_FIXABLE: tuple[str, ...] = (
+    "game",
+    "adventure",
+    "characterChat",
+    "memory",
+)
+# 1 回の操作で本文を何回も作る、または操作なしで本文を作るモード。補助を移しても
+# NovelAI へ何回も送るため、「以前の動き」を ON にしたときだけ使える
+NOVELAI_TEXT_MODES_MULTI_MAIN: tuple[str, ...] = ("salon", "hakoniwa")
+
+
+def novelai_text_blocked_modes() -> list[str]:
+    """いまの設定では止めるモード。
+
+    NovelAI の API 方針(生成 1 回ごとに人の操作)に合わせ、1 回の操作で NovelAI の
+    文章生成を 2 回以上送るモードを止める。「NovelAI でも以前の動きを使う」が ON の
+    ときと、NovelAI で文章を生成していない構成では何も止めない。
+    """
+    if novelai_auto_generation_enabled() or not novelai_text_in_use():
+        return []
+    aux_moved = route_text_provider(Provider.NOVELAI, aux=True) is not Provider.NOVELAI
+    main_on_novelai = resolve_text_provider() is Provider.NOVELAI
+    blocked: list[str] = []
+    if not aux_moved:
+        blocked.extend(NOVELAI_TEXT_MODES_AUX_FIXABLE)
+    if not aux_moved or main_on_novelai:
+        blocked.extend(NOVELAI_TEXT_MODES_MULTI_MAIN)
+    return blocked
 
 
 def resolve_image_description_provider(override: object = None) -> Provider:

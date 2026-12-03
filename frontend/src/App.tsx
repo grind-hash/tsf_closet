@@ -18,6 +18,7 @@ import HakoniwaScreen from "./components/hakoniwa/HakoniwaScreen";
 import NovelaiAccountModals, {
   NovelaiAccountCheckOnOpen,
 } from "./components/NovelaiAccountModals";
+import NovelaiTextBlockedScreen from "./components/NovelaiTextBlockedScreen";
 import NotificationContainer from "./components/notifications/NotificationContainer";
 import PromptExpanderScreen from "./components/promptExpander/PromptExpanderScreen";
 import SessionListModal from "./components/SessionListModal";
@@ -34,6 +35,7 @@ import { usePlayTurn } from "./hooks/usePlayTurn";
 import { getGameSessionPath } from "./routes";
 // MainLayout は各画面コンポーネント内で使用
 import { API_BASE } from "./utils/api";
+import { isNovelaiTextModeBlocked } from "./utils/novelaiTextPolicy";
 import { readStorage, writeStorage } from "./utils/storage";
 import "./App.css";
 
@@ -96,6 +98,9 @@ function AppRoutes() {
     if (!settingsState.adventureEnabled) {
       return <Navigate to="/play/new" replace />;
     }
+    if (isNovelaiTextModeBlocked(settingsState, "adventure")) {
+      return <NovelaiTextBlockedScreen mode="adventure" />;
+    }
     return (
       <AdventureProvider>
         <AdventureScreen />
@@ -111,6 +116,9 @@ function AppRoutes() {
       !settingsState.adventureEnabled
     ) {
       return <Navigate to="/play/new" replace />;
+    }
+    if (isNovelaiTextModeBlocked(settingsState, "characterChat")) {
+      return <NovelaiTextBlockedScreen mode="characterChat" />;
     }
     return (
       <CharacterChatProvider>
@@ -139,6 +147,9 @@ function AppRoutes() {
     if (!settingsState.experimentalSalonEnabled) {
       return <Navigate to="/play/new" replace />;
     }
+    if (isNovelaiTextModeBlocked(settingsState, "salon")) {
+      return <NovelaiTextBlockedScreen mode="salon" />;
+    }
     return (
       <SalonProvider>
         <SalonScreen />
@@ -153,6 +164,9 @@ function AppRoutes() {
   ) {
     if (!settingsState.experimentalHakoniwaEnabled) {
       return <Navigate to="/play/new" replace />;
+    }
+    if (isNovelaiTextModeBlocked(settingsState, "hakoniwa")) {
+      return <NovelaiTextBlockedScreen mode="hakoniwa" />;
     }
     return (
       <HakoniwaProvider>
@@ -174,6 +188,10 @@ function AppRoutes() {
   }
 
   // デフォルト: 新UIゲーム画面（/、/play、/play/new）
+  // NovelAI の文章生成の方針に合わせて止めているときは、理由と使えるようにする方法を出す
+  if (isNovelaiTextModeBlocked(settingsState, "game")) {
+    return <NovelaiTextBlockedScreen mode="game" />;
+  }
   return <AppMain />;
 }
 
