@@ -200,6 +200,15 @@ async def message_stream(
     return EventSourceResponse(event_generator())
 
 
+@router.post("/threads/{thread_id}/summary")
+async def summarize_thread(thread_id: str) -> dict:
+    """ここまでの会話の要約を 1 回作る(要約を自動で作らない構成で、画面のボタンから呼ぶ)。"""
+    try:
+        return await character_chat_service.summarize_thread(thread_id)
+    except CharacterChatError as error:
+        raise _http_error(error) from error
+
+
 @router.put("/threads/{thread_id}/appearance")
 async def set_appearance(
     thread_id: str, request: CharacterChatAppearanceRequest

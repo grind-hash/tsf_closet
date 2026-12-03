@@ -3,7 +3,9 @@
  *
  * 値は localStorage に保存し、発言のたびにリクエストへ載せる。サーバー側に
  * TAVILY_API_KEY / WEATHER_LOCATION が無いと ON でも調べないため、その場合は
- * 項目の下に理由を添える。スイッチはどの状態でも操作できる。
+ * 項目の下に理由を添える。補助の文章生成も NovelAI へ向かう構成でも Web 検索は
+ * 行わない(検索語を決める生成を返事とは別に送れない)ので、同じく理由を添える。
+ * スイッチはどの状態でも操作できる。
  * Web 検索を ON にするときは利用条件(要約と、折りたたんだ詳細な注意事項)への同意を
  * 確認し、同意後も同じ利用条件を読み返せるようにする(WebSearchTermsDialog)。
  */
@@ -105,7 +107,9 @@ export default function CharacterChatRealWorldSettings() {
         note={
           configuration.webSearch === false
             ? t("settings.characterChatWebSearchUnavailable")
-            : null
+            : state.novelaiAuxTextLimited
+              ? t("settings.characterChatWebSearchNovelaiOnly")
+              : null
         }
         checked={state.characterChatWebSearchEnabled}
         onChange={(checked) => {

@@ -115,6 +115,8 @@ export const settings = {
     "キャラチャットで最近の出来事や現実の話題を聞かれたときだけ、セレナがWeb検索（Tavily）で調べて答えます。送るのは話題のキーワードだけで、会話の文章は送りません。性的に露骨な内容など、Tavilyの利用規約に反するおそれのある検索はしません（セレナがその旨を伝えます）。ONにするときに利用条件への同意を確認します。検索1回につきTavilyのクレジットを1消費します。",
   characterChatWebSearchUnavailable:
     "サーバーに TAVILY_API_KEY が設定されていないため、ONにしても検索は行われません。.env（配布版は config.env）に設定してサーバーを再起動してください。",
+  characterChatWebSearchNovelaiOnly:
+    "いまの設定では、ONにしても検索は行われません。検索するかどうかと検索語は返事とは別の文章生成で決めており、NovelAI では1回の操作につき文章生成を1回までにしているためです。「補助の文章生成」で OpenRouter か自分のサーバーを選ぶと検索できます。",
   characterChatWebSearchTerms: {
     title: "Web検索機能の利用について",
     summary: [
@@ -218,7 +220,7 @@ export const settings = {
     "プレイメモを有効にすると、チャットごとに自動メモを生成するため、従来より完了まで5秒以上長くかかる場合があります。",
   auxTextProvider: "補助の文章生成",
   auxTextProviderDesc:
-    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。NovelAI で文章を生成していて「NovelAI でも以前の動きを使う」が OFF のときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで通常プレイ・TSFシナリオ・キャラチャット・好みメモリの生成を止めています。",
+    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。NovelAI で文章を生成していて「NovelAI でも以前の動きを使う」が OFF のときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで通常プレイ・TSFシナリオ・好みメモリの生成を止めています。",
   auxTextProviderDefault: "NovelAI のまま",
   auxTextProviderDefaultDesc:
     "これまでどおり、補助の生成も NovelAI で行います。",

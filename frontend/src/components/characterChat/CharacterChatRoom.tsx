@@ -15,6 +15,7 @@ import { useCharacterChatPortraitPreference } from "../../hooks/useCharacterChat
 import { usePersistedState } from "../../hooks/usePersistedState";
 import { ROUTES } from "../../routes";
 import { imageGenerationNeedsClick } from "../../utils/imageGenerationPolicy";
+import { textGenerationNeedsClick } from "../../utils/novelaiTextPolicy";
 import { readStorageFlag, writeStorageFlag } from "../../utils/storage";
 import AdventureSessionPickerModal, {
   type AdventureSourceSelection,
@@ -34,6 +35,7 @@ import CharacterChatMessageBox from "./CharacterChatMessageBox";
 import CharacterChatProposalChip from "./CharacterChatProposalChip";
 import CharacterChatSoundControl from "./CharacterChatSoundControl";
 import CharacterChatStage from "./CharacterChatStage";
+import CharacterChatSummaryChip from "./CharacterChatSummaryChip";
 import { toPlayProposal } from "./playProposal";
 
 interface CharacterChatRoomProps {
@@ -78,6 +80,7 @@ export default function CharacterChatRoom({
     pendingInput,
     portraitBusy,
     portraitBusyKind,
+    summaryBusy,
     error,
     clearError,
     loadThread,
@@ -228,6 +231,12 @@ export default function CharacterChatRoom({
   };
 
   const thread = activeThread?.id === threadId ? activeThread : null;
+  // 補助の文章生成も NovelAI へ向かう構成では会話の要約を自動で作らないので、
+  // 要約していない発言がたまったら入力欄の上にボタンを出す(作っている間は進捗)
+  const summaryChipShown =
+    summaryBusy ||
+    (Boolean(thread?.summary_due) &&
+      textGenerationNeedsClick(settingsState, "aux"));
   const adventure =
     thread?.kind === "adventure" ? (thread.adventure ?? null) : null;
   const preciseAvailable = settingsState.imageProvider === "novelai";
@@ -437,6 +446,7 @@ export default function CharacterChatRoom({
               (sending && phase === "portrait") ||
               portraitBusyKind === "portrait"
             }
+            preparingTags={portraitBusyKind === "tags"}
             onGenerate={() => void regeneratePortrait()}
             avatar={stageAvatar}
           />
@@ -638,8 +648,13 @@ export default function CharacterChatRoom({
                   name={thread.name}
                   busy={sending}
                   toolbar={
-                    thread.kind === "base" ? (
-                      <CharacterChatProposalChip />
+                    thread.kind === "base" || summaryChipShown ? (
+                      <>
+                        {thread.kind === "base" && (
+                          <CharacterChatProposalChip />
+                        )}
+                        {summaryChipShown && <CharacterChatSummaryChip />}
+                      </>
                     ) : undefined
                   }
                   speech={{

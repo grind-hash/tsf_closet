@@ -74,7 +74,8 @@ export const guide = {
         heading: "Generating text with NovelAI",
         items: [
           "To follow NovelAI’s API usage policy, modes that run NovelAI text generation several times per action are turned off. Opening one shows the reason and how to make it available.",
-          'Normal play, TSF Scenario, Character Chat and Preference Memory generation become available when you choose OpenRouter or your own server under "Auxiliary text generation", or turn on "Use the previous behavior with NovelAI".',
+          'Normal play, TSF Scenario and Preference Memory generation become available when you choose OpenRouter or your own server under "Auxiliary text generation", or turn on "Use the previous behavior with NovelAI".',
+          'Character Chat works with NovelAI alone. Each message runs text generation only once, for the reply; appearance tags for a change of clothes are made when you press "Draw new look", and the conversation summary when you press "Remember the talk so far" (see the Character Chat entry for details).',
           'Salon Management and Dollhouse also write the main text several times per action, so they are available only when the main text is also generated outside NovelAI, or when "Use the previous behavior with NovelAI" is on. They will be reworked to generate once per action.',
           'Choosing OpenRouter or your own server under "Auxiliary text generation" in the settings screen sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
           "Only providers set up in the config file with OPENROUTER_API_KEY or LITELLM_BASE_URL can be chosen. OpenRouter charges API fees, which are added to the cost display.",
@@ -191,6 +192,17 @@ export const guide = {
           'Asking for a change of clothes changes the portrait. With NovelAI it is not drawn automatically: a "Draw new look" button appears under the portrait and draws one image when pressed (NovelAI\'s policy requires a human action for every generation).',
           'Even with "Generate a portrait" on, NovelAI does not draw automatically when you open the room or choose a different look; press "Draw new look" to draw it.',
           "With NovelAI, expression variants are drawn one expression at a time.",
+        ],
+      },
+      {
+        heading: "When NovelAI makes every text",
+        items: [
+          'When auxiliary text generation also goes to NovelAI ("Auxiliary text generation" is "Keep NovelAI" and "Use the previous behavior with NovelAI" is off), each message runs text generation only once, for the reply, to follow NovelAI’s API usage policy.',
+          "What to look up is chosen by fixed rules from the words of your message (recent play, tendencies, tastes, app updates, the weather and so on). Looking into one particular session in detail and web search are not done.",
+          'When you ask for a change of clothes, "Draw new look" appears under the portrait after the reply. Pressing it makes appearance tags from your request and draws one image (one text generation and one image). Until then the request stays under "Outfit request" in the right panel.',
+          'The conversation summary is not made automatically. When messages pile up, "Remember the talk so far" appears above the input box, and pressing it makes the summary once.',
+          '"Ask for a recommended play" makes the reply and the suggestion in one text generation. If the suggestion cannot be read, only the reply is shown.',
+          'Choosing OpenRouter or your own server under "Auxiliary text generation" brings back the lookup decision, web search and automatic summaries.',
         ],
       },
     ],

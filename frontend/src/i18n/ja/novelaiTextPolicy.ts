@@ -2,7 +2,6 @@ export const novelaiTextPolicy = {
   modes: {
     game: "通常プレイ",
     adventure: "TSFシナリオ",
-    characterChat: "キャラチャット",
     salon: "サロン経営",
     hakoniwa: "箱庭",
   },

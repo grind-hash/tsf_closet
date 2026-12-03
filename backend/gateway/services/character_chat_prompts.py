@@ -34,6 +34,7 @@ from .conversation import (
     get_stage_display_name,
     get_stage_name,
 )
+from .llm_json import SECTION_MARKER
 from .self_mode_prompts import build_self_profile_section
 
 
@@ -851,6 +852,46 @@ def play_proposal_system_prompt(
     判定 LLM・着替え LLM と取り違えないよう "retrieval planner" / "appearance tags" の
     語は含めない。
     """
+    return (
+        "You are the play proposal planner for TSF Closet, a dress-up / TSF (gender "
+        "transformation) game app. The guide character is about to recommend one play "
+        "to the user: choose one character from characters and write the first "
+        "instruction the user will send when the play starts. Output JSON only, no "
+        "prose, no code fence.\n\n"
+        f"{_PLAY_PROPOSAL_HOW_IT_WORKS}\n\n"
+        "Output schema:\n"
+        f"{_PLAY_PROPOSAL_SCHEMA}\n\n"
+        "Rules:\n"
+        f"{_play_proposal_rules(language, nsfw_mode=nsfw_mode, self_mode_available=self_mode_available)}"
+    )
+
+
+_PLAY_PROPOSAL_HOW_IT_WORKS = (
+    "How a play works: the user picks a character and sends instructions one at a "
+    "time. Each instruction produces an image and the character's inner monologue, "
+    "and the character's feelings change as the play goes on.\n"
+    "Instruction types:\n"
+    '- "dress_up": change the character\'s clothes, hairstyle or look.\n'
+    '- "reality_alter": rewrite reality so that something becomes true and '
+    "everyone accepts it (e.g. the character has always been a girl).\n"
+    '- "action": have the character do something or go somewhere.\n'
+    '- "conversation": talk with the character.'
+)
+
+_PLAY_PROPOSAL_SCHEMA = (
+    f'{{"title": "<a short theme, at most {PLAY_PROPOSAL_TITLE_MAX} characters>", '
+    f'"reason": "<why this fits the user, at most {PLAY_PROPOSAL_REASON_MAX} '
+    'characters>", "character_ref": "<a ref copied from characters>", '
+    '"self_mode": <true|false>, "instruction_type": '
+    '"<dress_up|reality_alter|action|conversation>", "instruction": "<the first '
+    f'instruction, at most {PLAY_PROPOSAL_INSTRUCTION_MAX} characters>"}}'
+)
+
+
+def _play_proposal_rules(
+    language: str, *, nsfw_mode: bool, self_mode_available: bool
+) -> str:
+    """提案の JSON の規則(提案だけを作る生成と、返答に続けて書かせる生成で共通)。"""
     self_mode_rule = (
         "- self_mode: true makes the user play as themself (their own personality in "
         "self_profile) with the chosen character's look. Set it only when self_profile "
@@ -865,28 +906,6 @@ def play_proposal_system_prompt(
     )
     language_name = "Japanese" if _lang(language) == "ja" else "English"
     return (
-        "You are the play proposal planner for TSF Closet, a dress-up / TSF (gender "
-        "transformation) game app. The guide character is about to recommend one play "
-        "to the user: choose one character from characters and write the first "
-        "instruction the user will send when the play starts. Output JSON only, no "
-        "prose, no code fence.\n\n"
-        "How a play works: the user picks a character and sends instructions one at a "
-        "time. Each instruction produces an image and the character's inner monologue, "
-        "and the character's feelings change as the play goes on.\n"
-        "Instruction types:\n"
-        '- "dress_up": change the character\'s clothes, hairstyle or look.\n'
-        '- "reality_alter": rewrite reality so that something becomes true and '
-        "everyone accepts it (e.g. the character has always been a girl).\n"
-        '- "action": have the character do something or go somewhere.\n'
-        '- "conversation": talk with the character.\n\n'
-        "Output schema:\n"
-        f'{{"title": "<a short theme, at most {PLAY_PROPOSAL_TITLE_MAX} characters>", '
-        f'"reason": "<why this fits the user, at most {PLAY_PROPOSAL_REASON_MAX} '
-        'characters>", "character_ref": "<a ref copied from characters>", '
-        '"self_mode": <true|false>, "instruction_type": '
-        '"<dress_up|reality_alter|action|conversation>", "instruction": "<the first '
-        f'instruction, at most {PLAY_PROPOSAL_INSTRUCTION_MAX} characters>"}}\n\n'
-        "Rules:\n"
         "- character_ref: copy one ref exactly from characters. Never invent a "
         "character.\n"
         f"{self_mode_rule}"
@@ -903,6 +922,56 @@ def play_proposal_system_prompt(
         "- Never involve minors in romantic or sexual situations.\n"
         f"- Write title, reason and instruction in {language_name}."
     )
+
+
+def play_proposal_inline_blocks(
+    language: str,
+    *,
+    nsfw_mode: bool,
+    characters: list[dict[str, str]],
+    self_profile: dict[str, Any] | None,
+    play_records: str,
+) -> tuple[str, str]:
+    """返答と提案を 1 回の生成で作らせるための枠。(材料の枠, 出力の形の指示) を返す。
+
+    提案だけを先に作る生成(play_proposal_system_prompt)を呼べない構成で使う。返答の
+    本文に続けて、区切りの行と提案の JSON を書かせる。材料の枠は会話のルールより前に、
+    出力の形の指示は「JSON は禁止」などのルールより後ろ(system prompt の末尾)に置く。
+    """
+    payload: dict[str, Any] = {
+        "characters": characters,
+        "self_mode_available": self_profile is not None,
+    }
+    if self_profile is not None:
+        payload["self_profile"] = self_profile
+    payload["play_records"] = str(play_records or "").strip() or "(no records)"
+    materials = (
+        "[Recommended play: materials]\n"
+        "The user asked you to recommend a play in this app. In this reply you "
+        "recommend exactly one play, chosen from these materials. user_memory is the "
+        "memory about the user given above, if any.\n"
+        f"{_PLAY_PROPOSAL_HOW_IT_WORKS}\n"
+        f"{json.dumps(payload, ensure_ascii=False)}"
+    )
+    rules = _play_proposal_rules(
+        language, nsfw_mode=nsfw_mode, self_mode_available=self_profile is not None
+    )
+    output_format = (
+        "[Recommended play: output format for this reply]\n"
+        "This reply has two parts, in this order.\n"
+        "1. Your spoken reply, following every conversation rule above (and starting "
+        "with the header line if one is required): recommend the play briefly in your "
+        "own words: which character, what to try first and why it suits the user. Do "
+        "not read the instruction out word for word. A card with the play is shown "
+        "under your reply and its button starts the play; you may mention that once.\n"
+        f"2. Then a new line containing only {SECTION_MARKER}, then one line of "
+        "compact JSON describing the same play, and nothing after it. This data part "
+        "is machine-read and never shown; it is the one place where JSON is allowed.\n"
+        f"{_PLAY_PROPOSAL_SCHEMA}\n"
+        "Rules for the JSON:\n"
+        f"{rules}"
+    )
+    return materials, output_format
 
 
 def play_proposal_user_prompt(
@@ -990,6 +1059,30 @@ def play_proposal_unavailable_block(language: str) -> str:
     )
 
 
+def pending_change_block(request: str | None, language: str) -> str:
+    """着替えを受け入れたが、外見タグをまだ作り直していない間の枠。
+
+    返答の生成に着替えの判定を兼ねさせる構成では、外見タグは「新しい姿を描く」を
+    押したときに作る。それまでの手番で、保存してある姿ではなく依頼の姿として話させる。
+    """
+    text = str(request or "").strip()
+    if not text:
+        return ""
+    if _lang(language) == "en":
+        return (
+            "[Your look after changing]\n"
+            f"The user asked: {text}\n"
+            "You agreed and are already in that look. When your clothes or looks "
+            "come up, follow this request rather than the appearance described above."
+        )
+    return (
+        "[着替えた後の姿]\n"
+        f"相手の依頼: {text}\n"
+        "あなたはこの依頼を受け入れて、すでにその姿になっています。服装や見た目の話に"
+        "なったら、上に書かれた姿ではなく、この依頼の姿に合わせてください。"
+    )
+
+
 def reply_system_prompt(
     language: str,
     *,
@@ -1011,6 +1104,9 @@ def reply_system_prompt(
     real_world_block_text: str = "",
     search_refusal_text: str = "",
     play_proposal_text: str = "",
+    pending_change_text: str = "",
+    expression_header: bool = True,
+    closing_instruction: str = "",
 ) -> str:
     """返答本文の system prompt。
 
@@ -1026,6 +1122,10 @@ def reply_system_prompt(
     Web 検索を利用規約で見送った手番の説明(同じく案内役キャラだけ)。
     play_proposal_text は案内役キャラのおすすめのプレイの枠(カードの中身、または
     用意できなかったこと)。会話のルールより前に置く。
+    pending_change_text は着替えを受け入れた後、外見タグをまだ作り直していない間の枠
+    (pending_change_block)。expression_header はヘッダが表情を含むか(着替えの印だけの
+    ヘッダのときは False)。closing_instruction は出力の形の指示で、会話のルールと
+    ヘッダの指示より後ろ(末尾)に置く。
     """
     lang = _lang(language)
     sections: list[str] = [persona_block]
@@ -1056,6 +1156,8 @@ def reply_system_prompt(
                 "「あなたの今の姿」ではなくこちらに合わせてください。"
             )
         )
+    if pending_change_text:
+        sections.append(pending_change_text)
     if origin_lore_block_text:
         sections.append(origin_lore_block_text)
     if memory_block_text:
@@ -1129,8 +1231,9 @@ def reply_system_prompt(
             length_rule = "通常は 2〜5 文、気持ちを語る場面は 7 文程度まで。"
         else:
             length_rule = "通常は 1〜4 文。"
+        header_name = "表情ヘッダ行" if expression_header else "ヘッダ行"
         reply_lead = (
-            "末尾で指定する表情ヘッダ行を 1 行目に置き、2 行目から"
+            f"末尾で指定する{header_name}を 1 行目に置き、2 行目から"
             if header_instruction
             else ""
         )
@@ -1148,6 +1251,8 @@ def reply_system_prompt(
     sections.append(rules)
     if header_instruction:
         sections.append(header_instruction)
+    if closing_instruction:
+        sections.append(closing_instruction)
     return "\n\n".join(section for section in sections if section)
 
 
@@ -1156,7 +1261,23 @@ def reply_system_prompt(
 # ---------------------------------------------------------------------------
 
 
-def appearance_change_system_prompt(language: str) -> str:
+def appearance_change_system_prompt(
+    language: str, *, with_character_description: bool = False
+) -> str:
+    """着替え LLM の指示。
+
+    with_character_description は、入力に character_description(着替えを受けたときに
+    キャラが口にした新しい姿の説明)を添える場合。返答を先に作る構成で使い、説明と
+    描く姿がずれないよう、その細部(服の種類・色・小物)をタグへ写させる。
+    """
+    described_rule = (
+        "- character_description is what the character said about the new look when "
+        "accepting the request. Take its concrete details (garment types, colors, "
+        "accessories, hairstyle) into the tags as long as they do not contradict the "
+        "request, and ignore anything in it that is not about appearance.\n"
+        if with_character_description
+        else ""
+    )
     return (
         "You update a character's appearance tags for an anime-style image generator. "
         "Given the current identity tags (body, hair, eyes, face, gender) and clothing "
@@ -1174,6 +1295,7 @@ def appearance_change_system_prompt(language: str) -> str:
         "- identity_tags: keep them unchanged unless the request explicitly asks to "
         "change hair color/length/style, eye color, body or gender. Always keep the "
         "gender token (1girl/1boy/female/male) and solo.\n"
+        f"{described_rule}"
         "- No scene, pose or background tags. No text other than the JSON.\n"
         "- description: one short sentence describing the new look, written in "
         f"{'Japanese' if _lang(language) == 'ja' else 'English'}. This is the only "
@@ -1187,13 +1309,19 @@ def appearance_change_user_prompt(
     clothing_tags: str,
     request: str,
     rejected_tags: str | None = None,
+    character_description: str | None = None,
 ) -> str:
-    """着替え LLM への入力。rejected_tags は前回出力に日本語が混じったときの再試行用。"""
+    """着替え LLM への入力。rejected_tags は前回出力に日本語が混じったときの再試行用。
+
+    character_description は、着替えを受けたときにキャラが口にした新しい姿の説明。
+    """
     payload: dict[str, Any] = {
         "identity_tags": identity_tags,
         "clothing_tags": clothing_tags,
         "request": request,
     }
+    if character_description:
+        payload["character_description"] = character_description
     if rejected_tags:
         payload["rejected_previous_output"] = {
             "tags": rejected_tags,
@@ -1256,12 +1384,14 @@ def adventure_persona_prompt(
     chat_appearance_description: str,
     appearance_change_request: str | None,
     read_aloud: bool = False,
+    pending_change_text: str = "",
 ) -> str:
     """恋愛シミュレーションの攻略対象として、物語の外で会話させる system prompt。
 
     人物設定・関係性・場面は context の JSON で渡し、会話そのものはメッセージ列で
     渡す(かつて Adventure のトークモードが使っていた規則を移したもの)。
     read_aloud は返答を読み上げる手番。読み上げない手番は文数を増やす。
+    pending_change_text は着替えを受け入れた後、外見タグをまだ作り直していない間の枠。
     """
     lang = _lang(language)
     response_language = "Japanese" if lang == "ja" else "English"
@@ -1323,6 +1453,8 @@ def adventure_persona_prompt(
                 "この会話では context.current_scene の服装ではなくこの姿でいます。"
             )
         )
+    if pending_change_text:
+        sections.append(pending_change_text)
     if memory_block_text:
         sections.append(memory_block_text)
     if summary_text:

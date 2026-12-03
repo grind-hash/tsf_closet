@@ -238,7 +238,6 @@ def text_attempts(default: int, *, aux: bool = False) -> int:
 NOVELAI_TEXT_MODES_AUX_FIXABLE: tuple[str, ...] = (
     "game",
     "adventure",
-    "characterChat",
     "memory",
 )
 # 1 回の操作で本文を何回も作る、または操作なしで本文を作るモード。補助を移しても

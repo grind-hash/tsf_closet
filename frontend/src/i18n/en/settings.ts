@@ -116,6 +116,8 @@ export const settings = {
     "In Character Chat, Serena searches the web (Tavily) only when you ask about recent events or real-world topics. Only the topic keywords are sent, never the conversation text. Searches that may go against Tavily's terms, such as sexually explicit topics, are skipped (Serena tells you when this happens). You are asked to agree to the terms when turning this on. Each search uses 1 Tavily credit.",
   characterChatWebSearchUnavailable:
     "TAVILY_API_KEY is not set on the server, so no search runs even when this is on. Set it in .env (config.env for the packaged build) and restart the server.",
+  characterChatWebSearchNovelaiOnly:
+    'With the current settings no search runs even when this is on. Whether to search and the search terms are decided by a text generation separate from the reply, and with NovelAI text generation is kept to one per action. Choose OpenRouter or your own server under "Auxiliary text generation" to enable searching.',
   characterChatWebSearchTerms: {
     title: "About the web search feature",
     summary: [
@@ -220,7 +222,7 @@ export const settings = {
     "When Play Memory is enabled, automatic memory is generated after each chat, so completion may take 5 seconds or more longer than before.",
   auxTextProvider: "Auxiliary text generation",
   auxTextProviderDesc:
-    'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text and "Use the previous behavior with NovelAI" is off, normal play, TSF Scenario, Character Chat and Preference Memory generation stay off until you choose a provider here, to follow NovelAI’s API usage policy.',
+    'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text and "Use the previous behavior with NovelAI" is off, normal play, TSF Scenario and Preference Memory generation stay off until you choose a provider here, to follow NovelAI’s API usage policy.',
   auxTextProviderDefault: "Keep NovelAI",
   auxTextProviderDefaultDesc:
     "As before, auxiliary generation also runs on NovelAI.",

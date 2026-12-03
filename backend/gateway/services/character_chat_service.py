@@ -3,6 +3,11 @@
 スレッド(案内役キャラ「セレナ」/ 過去セッション由来のキャラ)の永続化、
 1 発言ごとの 判定 LLM → 調べ物 → 返答ストリーム → 保存 → (着替え) → (要約) の
 編成、姿の差し替えと立ち絵の描き直しを担う。ルーターは SSE 化だけを行う。
+
+判定 LLM などの補助の生成も NovelAI へ向かう構成(providers.novelai_aux_text_limited)
+では、NovelAI の方針(生成 1 回ごとに人の操作)に合わせて 1 発言の文章の生成を返答の
+1 回だけにする。計画は規則で決め、着替えの依頼は返答の先頭ヘッダの印で受けて外見タグは
+「新しい姿を描く」を押したときに作り、要約は「ここまでの会話を覚えてもらう」で作る。
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from ..consts.character_chat import (
     ADVENTURE_RECENT_CHAT_MAX,
     ADVENTURE_SCENE_CONTEXT_MAX,
     APP_INFO_LOOKUP_KINDS,
+    APPEARANCE_REQUEST_MAX,
     AVATAR_MODES,
     BASE_APPEARANCE_DESCRIPTION,
     BASE_AVATAR_FILENAME,
@@ -58,6 +64,8 @@ from ..consts.character_chat import (
     REPLY_MAX,
     SUMMARY_EVERY,
     SUMMARY_MAX_CHARS,
+    TALK_HEADER_CHANGE_ADDENDUM,
+    TALK_HEADER_CHANGE_ONLY_INSTRUCTION,
     THREAD_MESSAGE_LIMIT,
     Live2dCostume,
     base_portrait_dir,
@@ -75,6 +83,7 @@ from ..consts.companion_avatar import (
     normalize_avatar_expression,
     normalize_avatar_gesture,
     parse_talk_header,
+    parse_talk_header_change,
     strip_talk_header_line,
     strip_talk_header_lines,
 )
@@ -108,6 +117,7 @@ from .character_chat_lookups import (
     LookupRun,
     available_real_world_kinds,
     is_policy_refused,
+    rule_plan,
     run_lookups,
     session_candidates,
 )
@@ -119,6 +129,7 @@ from .character_chat_models import (
     non_english_tag_parts,
 )
 from .character_chat_play_proposal import (
+    PlayCatalogEntry,
     PlayProposalOutcome,
     build_play_catalog,
     catalog_names,
@@ -139,9 +150,11 @@ from .character_chat_prompts import (
     lookup_block,
     memory_block,
     origin_lore_block,
+    pending_change_block,
     planner_system_prompt,
     planner_user_prompt,
     play_proposal_block,
+    play_proposal_inline_blocks,
     play_proposal_system_prompt,
     play_proposal_unavailable_block,
     play_proposal_user_prompt,
@@ -162,8 +175,14 @@ from .character_service import CharacterPresetService, record_profile, record_vo
 from .conversation import get_stage_display_name, get_stage_name
 from .cost_tracker import begin_cost_tracking, record_cost
 from .image_paths import resolve_stored_image_path
-from .llm_json import StructuredOutputError, generate_validated, strip_code_fence
-from .llm_service import llm_service
+from .llm_json import (
+    JsonSectionStream,
+    StructuredOutputError,
+    generate_validated,
+    strip_code_fence,
+    validate_optional_json,
+)
+from .llm_service import LLMServiceError, llm_service
 from .portrait_generation import (
     PortraitGenerationError,
     generate_expression_bytes,
@@ -172,8 +191,10 @@ from .portrait_generation import (
 from .providers import (
     Provider,
     image_generation_needs_click,
+    novelai_aux_text_limited,
     resolve_image_provider,
     resolve_text_provider,
+    text_attempts,
 )
 from .release_notes import current_release
 from .session import DEFAULT_USER_ID, session_store
@@ -200,6 +221,17 @@ _CHARACTER_FALLBACK_PRONOUN = {"ja": "私", "en": "I"}
 # キャラチャットのスレッド列の長さ(name は String(80)、pronoun は String(16))
 _THREAD_NAME_MAX_LEN = 80
 _THREAD_PRONOUN_MAX_LEN = 16
+# appearance_json のキー: 会話で受け入れたが、まだ外見タグへ写していない着替えの依頼。
+# 判定 LLM を呼べない構成で貯め、「新しい姿を描く」を押したときに外見タグへ写す
+_PENDING_CHANGE_KEY = "pending_change_request"
+# 貯めておく依頼の長さ(続けて頼まれた分は改行でつなぎ、古い方から切る)
+_PENDING_CHANGE_MAX = APPEARANCE_REQUEST_MAX * 2
+# 依頼を受けたときにキャラが口にした新しい姿の説明(返答の本文)。外見タグを作るときに
+# 添えて、説明した姿と描く姿をそろえる
+_PENDING_CHANGE_REPLY_KEY = "pending_change_reply"
+_PENDING_CHANGE_REPLY_MAX = 600
+# ボタンで要約を作るとき、1 回に取り込む発言の数(自動の要約 2 回ぶん)
+_MANUAL_SUMMARY_MESSAGES = SUMMARY_EVERY * 2
 
 
 class CharacterChatError(RuntimeError):
@@ -286,6 +318,12 @@ def normalize_chat_reply(text: str, name: str) -> str:
     return reply[:REPLY_MAX].strip()
 
 
+def _clear_pending_change(appearance: dict[str, Any]) -> None:
+    """会話で受け入れた着替えの依頼(とそのときの返答)を消す。"""
+    appearance.pop(_PENDING_CHANGE_KEY, None)
+    appearance.pop(_PENDING_CHANGE_REPLY_KEY, None)
+
+
 def _spoken_text(message: Any) -> str:
     """表示・要約・文脈に渡す発言の本文。
 
@@ -315,8 +353,12 @@ def _reply_history(
     *,
     expressions: tuple[str, ...] = (),
     gestures: tuple[str, ...] = (),
+    change_flag: bool = False,
 ) -> list[dict[str, str]]:
     """返答 LLM へ渡す会話履歴。
+
+    change_flag は着替えの印(change=yes|no)をヘッダに求める手番。表情ヘッダと同じ
+    理由で、過去の返答へも印を付け直す(着替えを受けた返答は yes、それ以外は no)。
 
     expressions を渡した手番(表情ヘッダを求める手番)では、保存時に剥がした
     ヘッダを過去の返答へ付け直す。履歴の返答がヘッダ無しのままだと、モデルが
@@ -332,8 +374,9 @@ def _reply_history(
             continue
         left_expression, left_gesture, content = strip_talk_header_lines(item.content)
         content = content.strip()
+        meta = _json_load(item.meta_json, {}) if expressions or change_flag else {}
+        fields: list[str] = []
         if expressions:
-            meta = _json_load(item.meta_json, {})
             expression = (
                 normalize_avatar_expression(meta.get("expression")) or left_expression
             )
@@ -342,7 +385,11 @@ def _reply_history(
                 expression = AVATAR_EXPRESSION_DEFAULT
             if gesture not in gestures:
                 gesture = AVATAR_GESTURE_DEFAULT
-            content = f"[expression={expression} gesture={gesture}]\n{content}"
+            fields += [f"expression={expression}", f"gesture={gesture}"]
+        if change_flag:
+            fields.append(f"change={'yes' if meta.get('appearance_request') else 'no'}")
+        if fields:
+            content = f"[{' '.join(fields)}]\n{content}"
         history.append({"role": "assistant", "content": content})
     return history
 
@@ -440,13 +487,14 @@ def _with_initial(
 class _HeaderBuffer:
     """返答のヘッダ行 ``[expression=.. gesture=..]`` を配信前に取り除くバッファ。
 
-    表情ヘッダを求める手番(3D モデル・Live2D 表示中)でだけ有効。先頭のヘッダに
-    加え、モデルが段落ごとに繰り返したヘッダの行も取り除く。行頭がヘッダの書き出し
-    (``[`` か expression= / gesture= のラベル)でありうる間だけ改行か一定長まで溜め、
-    そうでないと分かった行は即時に流す。本文より前の空行は流さない。
+    ヘッダを求める手番(3D モデル・Live2D 表示中の表情ヘッダ、着替えの印)でだけ有効。
+    先頭のヘッダに加え、モデルが段落ごとに繰り返したヘッダの行も取り除く。行頭が
+    ヘッダの書き出し(``[`` か expression= / gesture= / change= のラベル)でありうる間だけ
+    改行か一定長まで溜め、そうでないと分かった行は即時に流す。本文より前の空行は流さない。
     """
 
-    _LIMIT = 64
+    # 着替えの印まで付いたヘッダ([expression=.. gesture=.. change=yes])が収まる長さ
+    _LIMIT = 96
 
     def __init__(self, *, enabled: bool) -> None:
         self._enabled = enabled
@@ -506,6 +554,27 @@ class _HeaderBuffer:
             if not line.strip():
                 return None
         return strip_talk_header_line(line)
+
+
+@dataclass(frozen=True)
+class _ProposalMaterials:
+    """おすすめのプレイを作るための材料(LLM を使わずに集めたもの)。
+
+    catalog が空なら提案できない(キャラクターが 1 人も無い)。
+    """
+
+    catalog: dict[str, PlayCatalogEntry]
+    profile_hint: dict[str, Any] | None = None
+    grounding: LookupRun = LookupRun()
+
+
+def _drop_tag_parts(tags: str, rejected: list[str]) -> str:
+    """カンマ区切りタグから rejected の要素を落とす。"""
+    return ", ".join(
+        part.strip()
+        for part in str(tags or "").split(",")
+        if part.strip() and part.strip() not in rejected
+    )
 
 
 @dataclass
@@ -911,6 +980,8 @@ class CharacterChatService:
             for key in _APPEARANCE_KEYS:
                 appearance[key] = initial.get(key)
             appearance["initial"] = initial
+            # 姿を戻したら、前の姿に頼んでいた着替えは持ち越さない
+            _clear_pending_change(appearance)
             thread.appearance_json = json.dumps(appearance, ensure_ascii=False)
             thread.portrait_path = initial.get("portrait_path") or None
             thread.updated_at = datetime.now()
@@ -952,6 +1023,10 @@ class CharacterChatService:
                 "description": str(appearance.get("description") or ""),
                 "portrait_kind": str(appearance.get("portrait_kind") or "scene"),
                 "portrait_pending": bool(appearance.get("portrait_pending")),
+                # 会話で受け入れたが、まだ外見タグへ写していない着替えの依頼
+                "pending_change_request": str(
+                    appearance.get(_PENDING_CHANGE_KEY) or ""
+                ),
                 "source": appearance.get("source") or {},
             },
             "persona": self._public_persona(thread),
@@ -959,6 +1034,8 @@ class CharacterChatService:
             "expression_portraits": self._expression_portraits(thread, appearance),
             "can_reset_appearance": self._can_reset_appearance(thread, appearance),
             "summary_text": thread.summary_text,
+            # 要約していない発言がたまっているか(「ここまでの会話を覚えてもらう」を出す目安)
+            "summary_due": self._summary_due(thread, int(message_count)),
             "message_count": int(message_count),
             "last_message": (
                 {
@@ -977,6 +1054,11 @@ class CharacterChatService:
         if messages is not None:
             payload["messages"] = [self._message_to_dict(m) for m in messages]
         return payload
+
+    @staticmethod
+    def _summary_due(thread: CharacterChatThread, message_count: int) -> bool:
+        """要約していない発言が、要約を作る目安(SUMMARY_EVERY)までたまっているか。"""
+        return message_count - int(thread.summary_message_count or 0) >= SUMMARY_EVERY
 
     async def _thread_payload(
         self, db, thread: CharacterChatThread, *, with_messages: bool, limit: int
@@ -1462,6 +1544,8 @@ class CharacterChatService:
             self._remove_generated_portrait(thread)
             filename = self._copy_source_image(thread.id, Path(image_path))
             appearance = _json_load(thread.appearance_json, {})
+            # 姿を差し替えたら、前の姿に頼んでいた着替えは持ち越さない
+            _clear_pending_change(appearance)
             appearance.update(
                 {
                     "identity_tags": identity_tags_only(appearance_tags)
@@ -1609,6 +1693,8 @@ class CharacterChatService:
 
         reference が scene / partner のときは adventure 種の run が持つ画像を参照にする。
         use_precise_reference は NovelAI の精密参照(Anlas 消費)で、FE が確認済みの前提。
+        会話で受け入れたまま外見タグへ写していない着替えの依頼があれば、先に外見タグへ
+        写してから描く(この押下 1 回につき、文章の生成 1 回と画像 1 枚)。
         """
         tracker = begin_cost_tracking()
         async with self._thread_locks[thread_id]:
@@ -1651,6 +1737,32 @@ class CharacterChatService:
                             raise CharacterChatError(
                                 "reference_not_found", "参照にする画像がありません"
                             )
+            pending_request = str(appearance.get(_PENDING_CHANGE_KEY) or "").strip()
+            if pending_request:
+                yield {"event": "status", "data": {"phase": "tags"}}
+                try:
+                    appearance = await self._resolve_appearance_change(
+                        appearance,
+                        pending_request,
+                        text_model=user_settings.get("novelai_text_model"),
+                        language=_lang(user_settings.get("language")),
+                        described=str(
+                            appearance.get(_PENDING_CHANGE_REPLY_KEY) or ""
+                        ).strip(),
+                    )
+                except StructuredOutputError as exc:
+                    raise CharacterChatError(
+                        "appearance_change_failed",
+                        "着替えの内容を外見タグにできませんでした。もう一度お試しください",
+                    ) from exc
+                # 先に外見タグを保存して画面へ伝える。続く画像の生成が失敗しても、
+                # 次に押したときは文章を作り直さずに描ける
+                yield {
+                    "event": "appearance_updated",
+                    "data": await self._apply_appearance_tags(
+                        thread_id, appearance, reason="manual_draw"
+                    ),
+                }
             yield {"event": "status", "data": {"phase": "portrait"}}
             data = await self._apply_portrait(
                 thread_id,
@@ -2073,6 +2185,8 @@ class CharacterChatService:
             for key in ("identity_tags", "clothing_tags", "description"):
                 merged[key] = str(appearance.get(key) or "")
             merged["portrait_pending"] = True
+            # 外見タグへ写し終えた依頼は残さない
+            _clear_pending_change(merged)
             if thread.kind == CHARACTER_CHAT_KIND_ADVENTURE:
                 # チャット側で変えた姿は run に追従させない(シナリオの姿に合わせるで戻す)
                 source = dict(merged.get("source") or {})
@@ -2089,6 +2203,43 @@ class CharacterChatService:
             "appearance": payload["appearance"],
             "portrait_url": payload["portrait_url"],
             "reason": reason,
+        }
+
+    async def _queue_appearance_change(
+        self, thread_id: str, request: str, reply: str = ""
+    ) -> dict[str, Any]:
+        """会話で受け入れた着替えの依頼を貯め、appearance_updated の data を返す。
+
+        判定 LLM を呼べない構成で使う。外見タグは作らず(文章の生成になるため)、依頼の
+        文面だけを残して立ち絵を描き待ちにする。外見タグは「新しい姿を描く」を押した
+        ときに作る(stream_portrait_regeneration)。続けて頼まれた分は改行でつなぐ。
+        reply はそのときの返答の本文で、キャラが口にした新しい姿の説明として残し、
+        外見タグを作るときに添える(説明した姿と描く姿をそろえるため)。
+        """
+        text = normalize_chat_input(request)[:APPEARANCE_REQUEST_MAX]
+        described = " ".join(str(reply or "").split())
+        async with async_session_factory() as db:
+            thread = await self._get_thread_orm(db, thread_id)
+            appearance = _json_load(thread.appearance_json, {})
+            previous = str(appearance.get(_PENDING_CHANGE_KEY) or "").strip()
+            combined = f"{previous}\n{text}" if previous else text
+            appearance[_PENDING_CHANGE_KEY] = combined[-_PENDING_CHANGE_MAX:].strip()
+            if described:
+                earlier = str(appearance.get(_PENDING_CHANGE_REPLY_KEY) or "").strip()
+                joined = f"{earlier}\n{described}" if earlier else described
+                appearance[_PENDING_CHANGE_REPLY_KEY] = joined[
+                    -_PENDING_CHANGE_REPLY_MAX:
+                ].strip()
+            appearance["portrait_pending"] = True
+            thread.appearance_json = json.dumps(appearance, ensure_ascii=False)
+            thread.updated_at = datetime.now()
+            await db.commit()
+            await db.refresh(thread)
+            payload = self._thread_to_dict(thread, message_count=0, last_message=None)
+        return {
+            "appearance": payload["appearance"],
+            "portrait_url": payload["portrait_url"],
+            "reason": "change_requested",
         }
 
     # ------------------------------------------------------------------
@@ -2220,6 +2371,8 @@ class CharacterChatService:
             self._remove_generated_portrait(thread)
             filename = self._copy_source_image(thread.id, path)
             thread.portrait_path = self._stored_path(thread.id, filename)
+        # シナリオの姿に合わせ直したら、前の姿に頼んでいた着替えは持ち越さない
+        _clear_pending_change(appearance)
         appearance.update(
             {
                 "identity_tags": identity or str(appearance.get("identity_tags") or ""),
@@ -2741,6 +2894,49 @@ class CharacterChatService:
             gate_policy=jev_live("search_policy"),
         )
 
+    async def _proposal_materials(
+        self, *, language: str, lookups: LookupRun
+    ) -> _ProposalMaterials:
+        """おすすめのプレイの材料(キャラクターの一覧・自分のプロフィール・根拠の記録)を集める。
+
+        LLM は使わない。どれかが取れなくても提案は止めず、取れた分だけで続ける。
+        キャラクターが 1 人も無いときは catalog が空になる(提案できない)。
+        """
+        try:
+            catalog = await build_play_catalog()
+        except Exception as exc:
+            logger.warning(
+                "character chat play catalog failed: %s: %s", type(exc).__name__, exc
+            )
+            catalog = {}
+        if not catalog:
+            logger.warning("character chat play proposal skipped: no characters")
+            return _ProposalMaterials(catalog={})
+        try:
+            profile_hint = self_profile_hint(await settings_service.get_self_profile())
+        except Exception as exc:
+            logger.warning(
+                "character chat self profile for play proposal failed: %s: %s",
+                type(exc).__name__,
+                exc,
+            )
+            profile_hint = None
+        already_run = {str(item.get("kind")) for item in lookups.details}
+        try:
+            grounding = await run_lookups(
+                grounding_plan(already_run), language=language
+            )
+        except Exception as exc:
+            logger.warning(
+                "character chat play proposal lookups failed: %s: %s",
+                type(exc).__name__,
+                exc,
+            )
+            grounding = LookupRun()
+        return _ProposalMaterials(
+            catalog=catalog, profile_hint=profile_hint, grounding=grounding
+        )
+
     @aux_text_generation
     async def _propose_play(
         self,
@@ -2758,40 +2954,15 @@ class CharacterChatService:
         根拠には判定 LLM がすでに調べた本文に加えて、傾向と最近のセッションを読む。
         生成は返答と同じ設定プロバイダー(_generate_text)で行い、料金も同じ集計に載せる。
         """
-        try:
-            catalog = await build_play_catalog()
-        except Exception as exc:
-            logger.warning(
-                "character chat play catalog failed: %s: %s", type(exc).__name__, exc
-            )
-            catalog = {}
-        if not catalog:
-            logger.warning("character chat play proposal skipped: no characters")
+        materials = await self._proposal_materials(language=language, lookups=lookups)
+        if not materials.catalog:
             return PlayProposalOutcome(
                 meta=None, reply_block=play_proposal_unavailable_block(language)
             )
-        try:
-            profile_hint = self_profile_hint(await settings_service.get_self_profile())
-        except Exception as exc:
-            logger.warning(
-                "character chat self profile for play proposal failed: %s: %s",
-                type(exc).__name__,
-                exc,
-            )
-            profile_hint = None
+        catalog = materials.catalog
+        profile_hint = materials.profile_hint
         self_mode_available = profile_hint is not None
-        already_run = {str(item.get("kind")) for item in lookups.details}
-        try:
-            grounding = await run_lookups(
-                grounding_plan(already_run), language=language
-            )
-        except Exception as exc:
-            logger.warning(
-                "character chat play proposal lookups failed: %s: %s",
-                type(exc).__name__,
-                exc,
-            )
-            grounding = LookupRun()
+        grounding = materials.grounding
         try:
             proposal = await generate_validated(
                 CharacterChatPlayProposal,
@@ -2851,11 +3022,17 @@ class CharacterChatService:
         *,
         text_model: str | None,
         language: str,
+        described: str = "",
     ) -> dict[str, Any]:
         """着替え要求を外見タグへ写す。identity は明示されない限り据え置く。
 
+        described は、依頼を受けたときにキャラが口にした新しい姿の説明(返答を先に作る
+        構成で貯めたもの)。あれば添えて、その細部をタグへ写させる。
+
         タグに日本語が混じったら(依頼文の丸写し)、混じった要素を示して 1 回だけ
         再生成する。それでも直らなければ、通じないタグで立ち絵を描かないよう拒否する。
+        再生成を送れない構成(NovelAI は 1 回の操作で文章 1 回まで)では、混じった要素だけを
+        落として残りのタグを使い、服か外見のタグが空になるときだけ拒否する。
         """
         identity = str(appearance.get("identity_tags") or "")
         clothing = str(appearance.get("clothing_tags") or "")
@@ -2866,42 +3043,67 @@ class CharacterChatService:
                 generate=lambda system, user: _generate_text(
                     system, user, text_model=text_model
                 ),
-                system_prompt=appearance_change_system_prompt(language),
+                system_prompt=appearance_change_system_prompt(
+                    language, with_character_description=bool(described)
+                ),
                 user_prompt=appearance_change_user_prompt(
                     identity_tags=identity,
                     clothing_tags=clothing,
                     request=request,
                     rejected_tags=rejected_tags,
+                    character_description=described or None,
                 ),
             )
 
+        def _rejected(output: CharacterChatAppearanceOutput) -> list[str]:
+            return non_english_tag_parts(output.identity_tags) + non_english_tag_parts(
+                output.clothing_tags
+            )
+
+        def _refuse(rejected: list[str]) -> CharacterChatError:
+            return CharacterChatError(
+                "appearance_tags_not_english",
+                "着替えを英語の外見タグに変換できませんでした"
+                f"（{', '.join(rejected)}）。別の言い方でもう一度お試しください",
+            )
+
         output = await _generate(None)
-        rejected = non_english_tag_parts(output.identity_tags) + non_english_tag_parts(
-            output.clothing_tags
-        )
-        if rejected:
+        identity_tags, clothing_tags = output.identity_tags, output.clothing_tags
+        rejected = _rejected(output)
+        if rejected and text_attempts(2, aux=True) > 1:
             logger.info(
                 "character chat appearance tags contained non-English parts; "
                 "retrying once: %s",
                 rejected,
             )
             output = await _generate(", ".join(rejected))
-            rejected = non_english_tag_parts(
-                output.identity_tags
-            ) + non_english_tag_parts(output.clothing_tags)
+            identity_tags, clothing_tags = output.identity_tags, output.clothing_tags
+            rejected = _rejected(output)
             if rejected:
-                raise CharacterChatError(
-                    "appearance_tags_not_english",
-                    "着替えを英語の外見タグに変換できませんでした"
-                    f"（{', '.join(rejected)}）。別の言い方でもう一度お試しください",
-                )
-        return {
+                raise _refuse(rejected)
+        elif rejected:
+            logger.info(
+                "character chat appearance tags contained non-English parts; "
+                "dropping them without a retry: %s",
+                rejected,
+            )
+            kept_identity = _drop_tag_parts(identity_tags, rejected)
+            kept_clothing = _drop_tag_parts(clothing_tags, rejected)
+            if (identity_tags and not kept_identity) or (
+                clothing_tags and not kept_clothing
+            ):
+                raise _refuse(rejected)
+            identity_tags, clothing_tags = kept_identity, kept_clothing
+        resolved = {
             **appearance,
-            "identity_tags": output.identity_tags or identity,
-            "clothing_tags": output.clothing_tags or clothing,
+            "identity_tags": identity_tags or identity,
+            "clothing_tags": clothing_tags or clothing,
             "description": output.description
             or str(appearance.get("description") or ""),
         }
+        # 外見タグへ写し終えた依頼は残さない
+        _clear_pending_change(resolved)
+        return resolved
 
     def _build_system_prompt(
         self,
@@ -2923,6 +3125,8 @@ class CharacterChatService:
         character: dict[str, Any] | None = None,
         read_aloud: bool = False,
         app_guide: Sequence[Mapping[str, Any]] = (),
+        expression_header: bool = True,
+        closing_instruction: str = "",
     ) -> str:
         """返答本文の system prompt を組む。
 
@@ -2933,9 +3137,16 @@ class CharacterChatService:
         read_aloud は返答を読み上げる手番(読み上げない手番は文数を増やす)。
         app_guide は遊び方ガイドの文面(案内役キャラの機能知識)。app_info_text は
         更新履歴の調べ物の結果で、いまの版の 1 行と一緒に案内役キャラにだけ載せる。
+        expression_header はヘッダが表情を含むか(着替えの印だけなら False)。
+        closing_instruction は出力の形の指示で、案内役キャラの prompt の末尾に置く。
+        会話で受け入れたまま外見タグへ写していない着替えの依頼があれば、その姿として
+        話すよう添える(着替えを受けたその手番には、まだ保存されていない)。
         """
         persona = _json_load(thread.persona_json, {})
         appearance = _json_load(thread.appearance_json, {})
+        pending_change_text = pending_change_block(
+            appearance.get(_PENDING_CHANGE_KEY), language
+        )
         if thread.kind == CHARACTER_CHAT_KIND_ADVENTURE:
             context = adventure_context or {}
             chat_look = ""
@@ -2967,6 +3178,7 @@ class CharacterChatService:
                 chat_appearance_description=chat_look,
                 appearance_change_request=appearance_change_request,
                 read_aloud=read_aloud,
+                pending_change_text=pending_change_text,
             )
         is_base = thread.kind == CHARACTER_CHAT_KIND_BASE
         name, pronoun = thread.name, thread.pronoun
@@ -3052,6 +3264,9 @@ class CharacterChatService:
             ),
             # おすすめのプレイは案内役キャラだけ
             play_proposal_text=play_proposal_text if is_base else "",
+            pending_change_text=pending_change_text,
+            expression_header=expression_header,
+            closing_instruction=closing_instruction if is_base else "",
         )
 
     async def _persist_messages(
@@ -3092,8 +3307,17 @@ class CharacterChatService:
 
     @aux_text_generation
     async def _update_summary(
-        self, thread_id: str, *, language: str, text_model: str | None
-    ) -> None:
+        self,
+        thread_id: str,
+        *,
+        language: str,
+        text_model: str | None,
+        max_messages: int | None = None,
+    ) -> bool:
+        """要約していない発言を要約へ取り込む。要約を更新したら True。
+
+        max_messages を渡すと、古いほうからその件数までを取り込む(残りは次の回)。
+        """
         async with async_session_factory() as db:
             thread = await self._get_thread_orm(db, thread_id)
             messages = await self._load_messages(
@@ -3102,7 +3326,9 @@ class CharacterChatService:
             summarized = int(thread.summary_message_count or 0)
             fresh = messages[summarized:] if summarized < len(messages) else []
             if not fresh:
-                return
+                return False
+            if max_messages is not None:
+                fresh = fresh[:max_messages]
             text = await _generate_text(
                 summary_system_prompt(language),
                 summary_user_prompt(
@@ -3116,10 +3342,44 @@ class CharacterChatService:
             )
             text = text.strip()
             if not text:
-                return
+                return False
             thread.summary_text = text[:SUMMARY_MAX_CHARS]
-            thread.summary_message_count = len(messages)
+            thread.summary_message_count = min(len(messages), summarized + len(fresh))
             await db.commit()
+            return True
+
+    async def summarize_thread(self, thread_id: str) -> dict[str, Any]:
+        """ここまでの会話の要約を 1 回作る(「ここまでの会話を覚えてもらう」)。
+
+        判定 LLM などの補助の生成を返答に続けて自動では送れない構成で、要約を人の操作で
+        作るための入口。要約する発言が無い・要約が空だったときは updated が False になる。
+        長く押さなかったときに 1 回の生成へ入りきらないのを避けるため、1 回に取り込むのは
+        古いほうから _MANUAL_SUMMARY_MESSAGES 件まで。残りがあれば summary_due が True の
+        ままになり、もう一度押して続きを取り込む。
+        """
+        tracker = begin_cost_tracking()
+        async with self._thread_locks[thread_id]:
+            user_settings = await session_store.get_user_settings()
+            try:
+                updated = await self._update_summary(
+                    thread_id,
+                    language=_lang(user_settings.get("language")),
+                    text_model=user_settings.get("novelai_text_model"),
+                    max_messages=_MANUAL_SUMMARY_MESSAGES,
+                )
+            except LLMServiceError as exc:
+                raise CharacterChatError(
+                    "summary_failed", f"会話の要約を作れませんでした({exc})"
+                ) from exc
+            async with async_session_factory() as db:
+                thread = await self._get_thread_orm(db, thread_id)
+                count = await self._message_count(db, thread_id)
+                return {
+                    "updated": updated,
+                    "summary_text": thread.summary_text,
+                    "summary_due": self._summary_due(thread, count),
+                    "cost_usd": tracker.total_usd,
+                }
 
     async def stream_message(
         self,
@@ -3142,13 +3402,22 @@ class CharacterChatService:
         手番で、読み上げない手番は返答の文数を増やす。app_guide は遊び方ガイドの文面で、
         案内役キャラのスレッドでだけ system prompt に載る。
 
+        補助の生成も NovelAI へ向かう構成(providers.novelai_aux_text_limited)では、
+        この 1 発言で作る文章を返答の 1 回だけにする。
+
+        - 計画は規則で決める(rule_plan)。Web 検索は使わない
+        - 着替えの依頼は返答の先頭ヘッダの印(change=yes)で受け、依頼の文面だけを貯める
+          (外見タグは「新しい姿を描く」を押したときに作る)
+        - おすすめのプレイは、返答に続けて提案の JSON を書かせる
+        - 要約は作らない(summarize_thread で作る)
+
         Yields:
             status{phase: plan|search|propose|reply|portrait|memory} /
             chat_chunk{chunk} /
             chat_done{user_message, character_message, thread} /
             portrait_image{image_url, appearance} / appearance_updated{appearance,
-            portrait_url}(3D モデル表示中の着替え) / portrait_error{code, message} /
-            cost{cost_usd} / complete{}
+            portrait_url, reason}(立ち絵を描かない着替え) / portrait_error{code,
+            message} / cost{cost_usd} / complete{}
         """
         tracker = begin_cost_tracking()
         async with self._thread_locks[thread_id]:
@@ -3241,6 +3510,19 @@ class CharacterChatService:
                 header_expressions = avatar_expression_keys()
                 header_gestures = avatar_gesture_keys()
 
+            # 補助の生成(判定・着替えのタグ・要約)も NovelAI へ向かう構成では、この発言で
+            # 作る文章を返答の 1 回だけにする(NovelAI は 1 回の操作で文章 1 回まで)
+            single_call = novelai_aux_text_limited()
+            # ヘッダが表情・身振りを含むか(着替えの印だけのヘッダと区別する)
+            expression_header = bool(header_instruction)
+            if single_call:
+                # 着替えの依頼かどうかは、返答の先頭ヘッダの印で受ける
+                header_instruction = (
+                    f"{header_instruction} {TALK_HEADER_CHANGE_ADDENDUM}"
+                    if header_instruction
+                    else TALK_HEADER_CHANGE_ONLY_INSTRUCTION
+                )
+
             is_base = thread.kind == CHARACTER_CHAT_KIND_BASE
             # 現実世界の調べ物(Web 検索・天気)と更新履歴は案内役キャラだけが使う
             real_world_kinds = (
@@ -3250,6 +3532,10 @@ class CharacterChatService:
                 if is_base
                 else frozenset()
             )
+            if single_call:
+                # Web 検索は、検索語から個人的な情報を除く判断を判定 LLM に任せている。
+                # 判定 LLM を呼べない構成では使わない
+                real_world_kinds = real_world_kinds - {"web_search"}
             app_info_kinds = (
                 frozenset(APP_INFO_LOOKUP_KINDS) if is_base else frozenset()
             )
@@ -3263,6 +3549,13 @@ class CharacterChatService:
                 )
             if forced_proposal:
                 plan = empty_plan()
+            elif single_call:
+                plan = rule_plan(
+                    message,
+                    is_base=is_base,
+                    real_world_kinds=real_world_kinds,
+                    app_info_kinds=app_info_kinds,
+                )
             else:
                 yield {"event": "status", "data": {"phase": "plan"}}
                 plan = await self._plan_with_gate(
@@ -3296,17 +3589,36 @@ class CharacterChatService:
                 )
             # おすすめのプレイは返答がその内容に触れるため、返答ストリームの前に作る
             proposal: PlayProposalOutcome | None = None
+            # 返答に続けて提案の JSON を書かせる手番の材料(提案を先に作れない構成)
+            inline_proposal: _ProposalMaterials | None = None
             if is_base and (forced_proposal or plan.play_proposal):
                 yield {"event": "status", "data": {"phase": "propose"}}
-                proposal = await self._propose_play(
-                    language=language,
-                    text_model=text_model,
-                    nsfw_mode=nsfw_mode,
-                    memory_text=memory_text,
-                    recent=recent,
-                    message=message,
-                    lookups=lookups,
-                )
+                if single_call:
+                    materials = await self._proposal_materials(
+                        language=language, lookups=lookups
+                    )
+                    if materials.catalog:
+                        inline_proposal = materials
+                    proposal = PlayProposalOutcome(
+                        meta=None,
+                        reply_block=(
+                            ""
+                            if materials.catalog
+                            else play_proposal_unavailable_block(language)
+                        ),
+                        grounding_text=materials.grounding.text,
+                        grounding_details=materials.grounding.details,
+                    )
+                else:
+                    proposal = await self._propose_play(
+                        language=language,
+                        text_model=text_model,
+                        nsfw_mode=nsfw_mode,
+                        memory_text=memory_text,
+                        recent=recent,
+                        message=message,
+                        lookups=lookups,
+                    )
                 # 提案のために読んだ記録も、返答の根拠と引用表示に載せる
                 lookups = LookupRun(
                     text="\n\n".join(
@@ -3341,6 +3653,16 @@ class CharacterChatService:
                 )
 
             yield {"event": "status", "data": {"phase": "reply"}}
+            play_proposal_text = proposal.reply_block if proposal else ""
+            closing_instruction = ""
+            if inline_proposal is not None:
+                play_proposal_text, closing_instruction = play_proposal_inline_blocks(
+                    language,
+                    nsfw_mode=nsfw_mode,
+                    characters=catalog_prompt_items(inline_proposal.catalog),
+                    self_profile=inline_proposal.profile_hint,
+                    play_records=lookups.text,
+                )
             system_prompt = self._build_system_prompt(
                 thread,
                 language=language,
@@ -3354,7 +3676,9 @@ class CharacterChatService:
                 header_instruction=header_instruction,
                 origin_lore_text=origin_lore_text,
                 self_profile=self_profile,
-                play_proposal_text=proposal.reply_block if proposal else "",
+                play_proposal_text=play_proposal_text,
+                expression_header=expression_header,
+                closing_instruction=closing_instruction,
                 live2d_costume_id=(
                     str(avatar.get("live2d_costume") or "")
                     if avatar.get("mode") == "live2d" and avatar_shown
@@ -3365,11 +3689,18 @@ class CharacterChatService:
                 app_guide=app_guide,
             )
             history = _reply_history(
-                recent, expressions=header_expressions, gestures=header_gestures
+                recent,
+                expressions=header_expressions,
+                gestures=header_gestures,
+                change_flag=single_call,
             )
             reply = ""
-            # 3D モデル表示中は先頭ヘッダ行(表情・身振り)を配信前に剥がす
+            # 先頭ヘッダ行(表情・身振り・着替えの印)を配信前に剥がす
             header = _HeaderBuffer(enabled=bool(header_instruction))
+            # 返答に続けて書かせた提案の JSON は配信せず、本文だけを流す
+            sections = (
+                JsonSectionStream("tail") if inline_proposal is not None else None
+            )
             try:
                 async for chunk in llm_service.generate_feeling_stream(
                     system_prompt,
@@ -3381,22 +3712,67 @@ class CharacterChatService:
                 ):
                     if not chunk:
                         continue
+                    if sections is not None:
+                        chunk = sections.feed(chunk)
+                        if not chunk:
+                            continue
                     reply += chunk
                     for visible in header.feed(chunk):
                         yield {"event": "chat_chunk", "data": {"chunk": visible}}
+                if sections is not None:
+                    held = sections.flush()
+                    if held:
+                        reply += held
+                        for visible in header.feed(held):
+                            yield {"event": "chat_chunk", "data": {"chunk": visible}}
                 for visible in header.flush():
                     yield {"event": "chat_chunk", "data": {"chunk": visible}}
             except Exception:
                 if appearance_task is not None:
                     appearance_task.cancel()
                 raise
-            expression = gesture = None
-            if header_instruction:
-                raw_expression, raw_gesture, _ = strip_talk_header_lines(
-                    strip_code_fence(reply)
+            if sections is not None and inline_proposal is not None:
+                reply, proposal_json = sections.finish()
+                proposed = validate_optional_json(
+                    CharacterChatPlayProposal,
+                    proposal_json,
+                    context={
+                        "catalog": catalog_names(inline_proposal.catalog),
+                        "self_mode_available": inline_proposal.profile_hint is not None,
+                    },
                 )
+                if proposed is None:
+                    # 返答はそのまま使い、カードだけ出さない
+                    logger.warning(
+                        "character chat inline play proposal was not usable; "
+                        "replying without a card"
+                    )
+                elif proposal is not None:
+                    entry = inline_proposal.catalog[proposed.character_ref]
+                    proposal = PlayProposalOutcome(
+                        meta=play_proposal_meta(proposed, entry),
+                        reply_block="",
+                        grounding_text=proposal.grounding_text,
+                        grounding_details=proposal.grounding_details,
+                    )
+                    logger.info(
+                        "character chat inline play proposal: %s (%s, self_mode=%s)",
+                        entry.ref,
+                        proposed.instruction_type,
+                        proposed.self_mode,
+                    )
+            raw_reply = strip_code_fence(reply)
+            expression = gesture = None
+            if expression_header:
+                raw_expression, raw_gesture, _ = strip_talk_header_lines(raw_reply)
                 expression = normalize_avatar_expression(raw_expression)
                 gesture = normalize_avatar_gesture(raw_gesture)
+            # 着替えの依頼を受けたか(返答の先頭ヘッダの印)。依頼の文面は相手の発言を使う
+            change_request = (
+                message[:APPEARANCE_REQUEST_MAX]
+                if single_call and parse_talk_header_change(raw_reply) is True
+                else None
+            )
             reply = normalize_chat_reply(reply, thread.name)
             if not reply:
                 if appearance_task is not None:
@@ -3412,7 +3788,7 @@ class CharacterChatService:
                 meta={
                     # 引用表示用の明細(種類・検索語・本文・関係するセッション・出典)
                     "lookups": lookups.details,
-                    "appearance_request": plan.appearance_request,
+                    "appearance_request": plan.appearance_request or change_request,
                     # おすすめのプレイの提案カード(用意できた手番だけ)
                     **(
                         {"play_proposal": proposal.meta}
@@ -3427,7 +3803,7 @@ class CharacterChatService:
                     # 3D モデル表示中の返答だけ表情・身振りを残す(種類を問わない)
                     **(
                         {"expression": expression, "gesture": gesture}
-                        if header_instruction
+                        if expression_header
                         else {}
                     ),
                 },
@@ -3438,6 +3814,7 @@ class CharacterChatService:
                 ),
             )
             total_messages = message_count + 2
+            summary_due = self._summary_due(thread, total_messages)
             yield {
                 "event": "chat_done",
                 "data": {
@@ -3447,9 +3824,34 @@ class CharacterChatService:
                         "id": thread_id,
                         "message_count": total_messages,
                         "updated_at": _to_iso(character_message.created_at),
+                        # 要約を自動で作らない構成では、たまったら画面にボタンを出す
+                        "summary_due": summary_due and single_call,
                     },
                 },
             }
+
+            if change_request:
+                # 外見タグは作らず(文章の生成になるため)、依頼だけ貯めて描き待ちにする
+                try:
+                    data = await self._queue_appearance_change(
+                        thread_id,
+                        change_request,
+                        reply=_spoken_text(character_message),
+                    )
+                    yield {"event": "appearance_updated", "data": data}
+                except Exception as exc:
+                    logger.warning(
+                        "character chat appearance change could not be queued: %s: %s",
+                        type(exc).__name__,
+                        exc,
+                    )
+                    yield {
+                        "event": "portrait_error",
+                        "data": {
+                            "code": str(getattr(exc, "code", "portrait_failed")),
+                            "message": str(exc) or type(exc).__name__,
+                        },
+                    }
 
             if appearance_task is not None:
                 yield {"event": "status", "data": {"phase": "portrait"}}
@@ -3488,7 +3890,7 @@ class CharacterChatService:
                         },
                     }
 
-            if total_messages - int(thread.summary_message_count or 0) >= SUMMARY_EVERY:
+            if summary_due and not single_call:
                 yield {"event": "status", "data": {"phase": "memory"}}
                 try:
                     await self._update_summary(

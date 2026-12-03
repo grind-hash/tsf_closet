@@ -146,14 +146,19 @@ TALK_HEADER_RE = re.compile(r"^\s*\[([^\[\]\n]{1,120})\]\s*\n?")
 _TALK_HEADER_LABEL_RE = re.compile(
     r"(expression|gesture)\s*[=:]\s*([A-Za-z_\-]+)", re.IGNORECASE
 )
+# 着替えの印(change=yes / change=no)。キャラチャットで、返答の生成に着替えの判定を
+# 兼ねさせる手番だけヘッダに足す。語彙のキーではないので、値は parse_talk_header_change で読む
+_TALK_HEADER_CHANGE_RE = re.compile(r"change\s*[=:]\s*([A-Za-z]+)", re.IGNORECASE)
+_TALK_HEADER_CHANGE_VALUES = {"yes": True, "true": True, "no": False, "false": False}
 # 角括弧を落とした先頭行(expression=happy gesture=nod)。セリフと取り違えないよう
 # ラベル付きの値だけが並んで改行で終わる行に限る
 _TALK_HEADER_BARE_RE = re.compile(
-    r"^\s*((?:expression|gesture)\s*[=:]\s*[A-Za-z_\-]+"
-    r"(?:[ \t,]+(?:expression|gesture)\s*[=:]\s*[A-Za-z_\-]+)?)[ \t,]*(?:\n\s*|$)",
+    r"^\s*((?:expression|gesture|change)\s*[=:]\s*[A-Za-z_\-]+"
+    r"(?:[ \t,]+(?:expression|gesture|change)\s*[=:]\s*[A-Za-z_\-]+){0,2})"
+    r"[ \t,]*(?:\n\s*|$)",
     re.IGNORECASE,
 )
-_TALK_HEADER_LABELS = ("expression", "gesture")
+_TALK_HEADER_LABELS = ("expression", "gesture", "change")
 # ラベルが無いときに語彙のキーとして解釈するトークン
 _TALK_HEADER_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z_\-]*")
 
@@ -161,11 +166,12 @@ _TALK_HEADER_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z_\-]*")
 def parse_talk_header(text: str) -> tuple[str | None, str | None, str]:
     """先頭ヘッダを解析して (expression, gesture, 残り) を返す。無ければ (None, None, text)。
 
-    expression / gesture のラベルを含むか、語彙のキーとして解釈できるトークンを
-    含む先頭の角括弧ブロックだけをヘッダとして剥がす。それ以外の角括弧は
+    expression / gesture / change のラベルを含むか、語彙のキーとして解釈できる
+    トークンを含む先頭の角括弧ブロックだけをヘッダとして剥がす。それ以外の角括弧は
     セリフの一部として残す。LLM が角括弧を落とした先頭行
     (expression=happy gesture=nod)は、ラベル付きの値だけが並んで改行で終わり、
-    語彙のキーを 1 つ以上含むときだけ剥がす。
+    語彙のキーか着替えの印を 1 つ以上含むときだけ剥がす。
+    着替えの印(change=yes|no)の値は :func:`parse_talk_header_change` で読む。
     """
     source = str(text or "")
     match = TALK_HEADER_RE.match(source)
@@ -184,23 +190,44 @@ def parse_talk_header(text: str) -> tuple[str | None, str | None, str]:
             expression = expression or normalize_avatar_expression(value)
         else:
             gesture = gesture or normalize_avatar_gesture(value)
-    if not labeled:
+    has_change = _TALK_HEADER_CHANGE_RE.search(body) is not None
+    if not labeled and not has_change:
         for token in _TALK_HEADER_TOKEN_RE.findall(body):
             expression = expression or normalize_avatar_expression(token)
             gesture = gesture or normalize_avatar_gesture(token)
         if expression is None and gesture is None:
             return None, None, source
-    if bare and expression is None and gesture is None:
+    if bare and expression is None and gesture is None and not has_change:
         return None, None, source
     return expression, gesture, source[match.end() :]
+
+
+def parse_talk_header_change(text: str) -> bool | None:
+    """返答のヘッダにある着替えの印(change=yes|no)を読む。
+
+    先頭のヘッダを優先し、無ければ本文の途中に紛れたヘッダの行から読む。
+    印が無い、または yes / no として読めないときは None。
+    """
+    source = str(text or "")
+    match = TALK_HEADER_RE.match(source) or _TALK_HEADER_BARE_RE.match(source)
+    bodies = [match.group(1)] if match is not None else []
+    for line in source.split("\n"):
+        line_match = _talk_header_line_match(line)
+        if line_match is not None:
+            bodies.append(line_match.group(1))
+    for body in bodies:
+        found = _TALK_HEADER_CHANGE_RE.search(body)
+        if found is not None:
+            return _TALK_HEADER_CHANGE_VALUES.get(found.group(1).lower())
+    return None
 
 
 # 本文の途中に紛れたヘッダの行(モデルが段落ごとにヘッダを繰り返したもの)。ラベル付きの
 # 形だけを対象にし、セリフの角括弧には触れない。ヘッダだけの行は角括弧の有無を問わず、
 # 角括弧で囲んだヘッダは後ろにセリフが続いても剥がす
 _TALK_HEADER_PAIRS = (
-    r"(?:expression|gesture)[ \t]*[=:][ \t]*[A-Za-z_\-]+"
-    r"(?:[ \t,]+(?:expression|gesture)[ \t]*[=:][ \t]*[A-Za-z_\-]+)?"
+    r"(?:expression|gesture|change)[ \t]*[=:][ \t]*[A-Za-z_\-]+"
+    r"(?:[ \t,]+(?:expression|gesture|change)[ \t]*[=:][ \t]*[A-Za-z_\-]+){0,2}"
 )
 _TALK_HEADER_ONLY_LINE_RE = re.compile(
     rf"^[ \t]*\[?[ \t]*({_TALK_HEADER_PAIRS})[ \t,]*\]?[ \t]*$", re.IGNORECASE
@@ -260,7 +287,7 @@ def strip_talk_header_lines(text: str) -> tuple[str | None, str | None, str]:
 def may_start_talk_header(text: str) -> bool:
     """配信途中の先頭文字列が、まだヘッダの書き出しでありうるか。
 
-    角括弧で始まるか、expression / gesture のラベル(の途中まで)で始まれば True。
+    角括弧で始まるか、expression / gesture / change のラベル(の途中まで)で始まれば True。
     ストリームで先頭ヘッダを剥がすとき、どこまで溜めるかの判定に使う。
     """
     stripped = str(text or "").lstrip()
@@ -329,6 +356,7 @@ __all__ = [
     "normalize_avatar_gesture",
     "normalize_avatar_outfit_key",
     "parse_talk_header",
+    "parse_talk_header_change",
     "strip_talk_header_line",
     "strip_talk_header_lines",
 ]

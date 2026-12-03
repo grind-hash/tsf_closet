@@ -12,6 +12,7 @@ meta_json に保存し、UI の「参照した記録」(引用表示)に使う�
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -522,6 +523,189 @@ def available_real_world_kinds(
     if use_weather and real_world_lookup.weather_configured():
         kinds.add("weather")
     return frozenset(kinds)
+
+
+# --- 規則による計画(判定 LLM を呼べない構成) --------------------------------
+# 語は小文字で持ち、発言も小文字にして比べる。英語の語は語頭の一致だけを見る
+
+_RULE_PLAY_WORDS = (
+    "プレイ",
+    "セッション",
+    "遊ん",
+    "遊び",
+    "着せ替え",
+    "変身",
+    "play",
+    "session",
+    "dress",
+)
+_RULE_RECENT_WORDS = (
+    "最近",
+    "この前",
+    "この間",
+    "こないだ",
+    "前回",
+    "昨日",
+    "先週",
+    "さっき",
+    "last time",
+    "recent",
+    "the other day",
+    "yesterday",
+    "last week",
+    "earlier",
+)
+_RULE_RECALL_WORDS = (
+    "覚えて",
+    "おぼえて",
+    "あのとき",
+    "あの時",
+    "たとき",
+    "た時",
+    "remember",
+    "that time",
+)
+_RULE_OWN_WORDS = ("私の", "僕の", "俺の", "自分の", "わたしの", "my ")
+_RULE_TENDENCY_WORDS = ("傾向", "統計", "tendenc", "statistic")
+_RULE_TASTE_WORDS = (
+    "好み",
+    "お気に入り",
+    "よく",
+    "preference",
+    "favorite",
+    "favourite",
+    "often",
+)
+_RULE_SCENARIO_WORDS = ("シナリオ", "アドベンチャー", "scenario", "adventure")
+_RULE_ENDING_WORDS = ("結末", "エンディング", "クリア", "ending", "finished")
+_RULE_APP_UPDATE_WORDS = (
+    "アップデート",
+    "更新",
+    "バージョン",
+    "新機能",
+    "リリース",
+    "変更点",
+    "何が変わ",
+    "update",
+    "version",
+    "release",
+    "what's new",
+    "whats new",
+    "what is new",
+    "changelog",
+    "new feature",
+)
+_RULE_WEATHER_WORDS = (
+    "天気",
+    "気温",
+    "降水",
+    "傘",
+    "weather",
+    "forecast",
+    "temperature",
+    "umbrella",
+    "rain",
+)
+# 案内役キャラの来歴を名指しする語(紛らわしい人名は含めない)
+_RULE_ORIGIN_WORDS = (
+    "エデン・レイヤー",
+    "エデンレイヤー",
+    "eden layer",
+    "lýnx",
+    "lynx",
+    "リンクス社",
+    "sovereign",
+    "ソヴリン",
+    "vq-dna",
+    "オリジン・コア",
+    "オリジンコア",
+    "origin core",
+    "パーマネント・レジデンシー",
+    "永住モード",
+    "permanent residency",
+    "月見草",
+    "evening primrose",
+)
+_RULE_VERSION_RE = re.compile(r"v?\d+\.\d+(?:\.\d+)?", re.IGNORECASE)
+_RULE_QUOTED_RE = re.compile(r"[「『“\"]([^「」『』“”\"\n]{1,40})[」』”\"]")
+
+
+def _mentions(text: str, words: tuple[str, ...]) -> bool:
+    """小文字にした発言 text が words のどれかを含むか。"""
+    for word in words:
+        if word.isascii() and word[:1].isalpha():
+            if re.search(rf"(?<![a-z]){re.escape(word)}", text):
+                return True
+        elif word in text:
+            return True
+    return False
+
+
+def rule_plan(
+    message: str,
+    *,
+    is_base: bool,
+    real_world_kinds: Collection[str] = (),
+    app_info_kinds: Collection[str] = (),
+) -> CharacterChatPlan:
+    """判定 LLM を呼ばずに、発言の語から調べ物を決める。
+
+    NovelAI は 1 回の操作で文章を 1 回までしか作れないため、判定 LLM も NovelAI へ向かう
+    構成では計画を規則で決める。語が当たらなければ何も調べない(判定 LLM より控えめ)。
+    次のものは規則では決めない。
+
+    - Web 検索: 検索語から個人的な情報を除く判断を判定 LLM に任せているため使わない
+    - セッションの詳細(session_detail): どのセッションかを語だけでは選べない
+    - 着替えの依頼: 返答の先頭ヘッダの印(change=yes)で受ける
+    - おすすめのプレイ: 「おすすめのプレイを聞く」ボタンからの送信だけ
+    """
+    text = str(message or "").lower()
+    lookups: list[dict[str, Any]] = []
+    about_play = _mentions(text, _RULE_PLAY_WORDS)
+    recent = _mentions(text, _RULE_RECENT_WORDS)
+    recall = _mentions(text, _RULE_RECALL_WORDS)
+    quoted = _RULE_QUOTED_RE.search(str(message or ""))
+    if quoted and (about_play or recent or recall):
+        lookups.append({"kind": "search_sessions", "query": quoted.group(1)})
+    if _mentions(text, _RULE_SCENARIO_WORDS) and (
+        recent or recall or _mentions(text, _RULE_ENDING_WORDS)
+    ):
+        lookups.append({"kind": "recent_adventures"})
+    elif about_play and recent:
+        lookups.append({"kind": "recent_sessions"})
+    if _mentions(text, _RULE_TENDENCY_WORDS) or (
+        _mentions(text, _RULE_TASTE_WORDS)
+        and (about_play or _mentions(text, _RULE_OWN_WORDS))
+    ):
+        lookups.append({"kind": "tendencies"})
+    if (
+        is_base
+        and "app_updates" in app_info_kinds
+        and _mentions(text, _RULE_APP_UPDATE_WORDS)
+    ):
+        version = _RULE_VERSION_RE.search(text)
+        lookups.append(
+            {"kind": "app_updates", "query": version.group(0) if version else None}
+        )
+    if (
+        is_base
+        and "weather" in real_world_kinds
+        and _mentions(text, _RULE_WEATHER_WORDS)
+    ):
+        lookups.append({"kind": "weather"})
+    return CharacterChatPlan.model_validate(
+        {
+            "lookups": lookups,
+            "origin_lore": is_base and _mentions(text, _RULE_ORIGIN_WORDS),
+        },
+        context={
+            "allowed_kinds": (
+                *PAST_PLAY_LOOKUP_KINDS,
+                *(kind for kind in app_info_kinds if kind in APP_INFO_LOOKUP_KINDS),
+                *(kind for kind in real_world_kinds if kind == "weather"),
+            )
+        },
+    )
 
 
 @dataclass(frozen=True)

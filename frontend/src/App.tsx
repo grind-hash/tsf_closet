@@ -117,9 +117,6 @@ function AppRoutes() {
     ) {
       return <Navigate to="/play/new" replace />;
     }
-    if (isNovelaiTextModeBlocked(settingsState, "characterChat")) {
-      return <NovelaiTextBlockedScreen mode="characterChat" />;
-    }
     return (
       <CharacterChatProvider>
         <CharacterChatScreen />

@@ -6,6 +6,8 @@ import {
   createCharacterChatThread,
   fetchCharacterChatThreads,
   streamCharacterChatMessage,
+  streamCharacterChatPortrait,
+  summarizeCharacterChatThread,
 } from "./characterChat";
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -167,6 +169,69 @@ describe("streamCharacterChatMessage", () => {
     expect(events[0]).toEqual({ type: "status", data: { phase: "propose" } });
   });
 
+  it("keeps the reason of a queued outfit request and the summary flag", async () => {
+    const appearance = {
+      identity_tags: "1girl",
+      clothing_tags: "red dress",
+      description: "",
+      portrait_kind: "standing",
+      portrait_pending: true,
+      pending_change_request: "メイド服に着替えて",
+      source: {},
+    };
+    const done = {
+      user_message: { id: "u1", role: "user", content: "着替えて", meta: {} },
+      character_message: {
+        id: "c1",
+        role: "character",
+        content: "いいですよ",
+        meta: {},
+      },
+      thread: {
+        id: "t1",
+        message_count: 12,
+        updated_at: null,
+        summary_due: true,
+      },
+    };
+    const text = [
+      `event: chat_done\ndata: ${JSON.stringify(done)}\n\n`,
+      `event: appearance_updated\ndata: ${JSON.stringify({
+        appearance,
+        portrait_url: "/character-chat/images/t1/portrait-1.png",
+        reason: "change_requested",
+      })}\n\n`,
+      `event: appearance_updated\ndata: ${JSON.stringify({
+        appearance,
+        portrait_url: null,
+        reason: "something_new",
+      })}\n\n`,
+      "event: complete\ndata: {}\n\n",
+    ].join("");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => sseResponse(text)),
+    );
+    const events: CharacterChatStreamEvent[] = [];
+    await streamCharacterChatMessage("t1", { content: "着替えて" }, (event) =>
+      events.push(event),
+    );
+    const [chatDone, queued, unknown] = events;
+    if (chatDone.type !== "chat_done") throw new Error("unexpected");
+    expect(chatDone.data.thread.summary_due).toBe(true);
+    if (queued.type !== "appearance_updated") throw new Error("unexpected");
+    expect(queued.data.reason).toBe("change_requested");
+    expect(queued.data.appearance.pending_change_request).toBe(
+      "メイド服に着替えて",
+    );
+    expect(queued.data.portrait_url).toBe(
+      "/api/character-chat/images/t1/portrait-1.png",
+    );
+    // 知らない理由は、従来の「外見タグだけ更新」として扱う
+    if (unknown.type !== "appearance_updated") throw new Error("unexpected");
+    expect(unknown.data.reason).toBe("avatar");
+  });
+
   it("throws an ApiError on a non-2xx response", async () => {
     vi.stubGlobal(
       "fetch",
@@ -179,5 +244,56 @@ describe("streamCharacterChatMessage", () => {
     await expect(
       streamCharacterChatMessage("nope", { content: "やあ" }, () => {}),
     ).rejects.toMatchObject({ code: "thread_not_found" });
+  });
+});
+
+describe("streamCharacterChatPortrait", () => {
+  it("reports the tag-making phase before the portrait", async () => {
+    const text = [
+      'event: status\ndata: {"phase":"tags"}\n\n',
+      'event: appearance_updated\ndata: {"appearance":{"identity_tags":"1girl","clothing_tags":"maid dress","description":"","portrait_kind":"standing","portrait_pending":true,"pending_change_request":"","source":{}},"portrait_url":null,"reason":"manual_draw"}\n\n',
+      'event: status\ndata: {"phase":"portrait"}\n\n',
+      "event: complete\ndata: {}\n\n",
+    ].join("");
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        sseResponse(text),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const events: CharacterChatStreamEvent[] = [];
+    await streamCharacterChatPortrait("t1", (event) => events.push(event));
+    expect(events.map((event) => event.type)).toEqual([
+      "status",
+      "appearance_updated",
+      "status",
+      "complete",
+    ]);
+    expect(events[0]).toEqual({ type: "status", data: { phase: "tags" } });
+    const tagged = events[1];
+    if (tagged.type !== "appearance_updated") throw new Error("unexpected");
+    expect(tagged.data.reason).toBe("manual_draw");
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/character-chat/threads/t1/portrait/stream",
+    );
+  });
+});
+
+describe("summarizeCharacterChatThread", () => {
+  it("posts to the summary endpoint and returns the result", async () => {
+    const result = {
+      updated: true,
+      summary_text: "これまでの話題: あいさつ",
+      summary_due: false,
+      cost_usd: 0,
+    };
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse(200, result),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await summarizeCharacterChatThread("t 1")).toEqual(result);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/character-chat/threads/t%201/summary");
+    expect(init.method).toBe("POST");
   });
 });

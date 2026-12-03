@@ -146,6 +146,25 @@ describe("CharacterChatRealWorldSettings", () => {
     expect(weatherSwitch().checked).toBe(true);
   });
 
+  it("explains that the web search does not run while NovelAI makes every text", async () => {
+    userSettings = {
+      nsfw_mode: false,
+      difficulty: "normal",
+      web_search_configured: true,
+      weather_configured: true,
+      novelai_aux_text_limited: true,
+    };
+    renderSettings();
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toMatch(
+      /いまの設定では、ONにしても検索は行われません/,
+    );
+    expect(note.textContent).toMatch(/「補助の文章生成」/);
+    expect(screen.getAllByRole("note")).toHaveLength(1);
+    // スイッチは操作できるまま
+    expect(webSearchSwitch().disabled).toBe(false);
+  });
+
   it("shows no note when the configuration cannot be fetched", async () => {
     renderSettings();
     await settle();

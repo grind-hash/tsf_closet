@@ -41,6 +41,7 @@ import {
   streamCharacterChatExpressions,
   streamCharacterChatMessage,
   streamCharacterChatPortrait,
+  summarizeCharacterChatThread,
   unlinkCharacterChatCharacter,
 } from "../apis/characterChat";
 import type { AdventureSourceSelection } from "../components/adventure/AdventureSessionPickerModal";
@@ -74,8 +75,13 @@ interface CharacterChatContextValue {
   pendingInput: string | null;
   /** 表示中スレッドの姿の差し替え・立ち絵の描き直し中 */
   portraitBusy: boolean;
-  /** portraitBusy の内訳(portrait = 画像生成中、appearance = 差し替え/リセット中) */
+  /**
+   * portraitBusy の内訳(portrait = 画像生成中、appearance = 差し替え/リセット中、
+   * tags = 描く前に、会話で頼まれた着替えを外見タグにしている)
+   */
   portraitBusyKind: CharacterChatPortraitBusyKind | null;
+  /** 表示中スレッドの会話の要約を作っている最中 */
+  summaryBusy: boolean;
   error: string | null;
   refreshThreads: () => Promise<void>;
   openBase: () => Promise<string | null>;
@@ -112,11 +118,19 @@ interface CharacterChatContextValue {
   setAppearanceFromSource: (
     selection: AdventureSourceSelection,
   ) => Promise<boolean>;
-  /** 立ち絵を描き直す。threadId 省略時は表示中スレッド。スレッドごとに並行できる */
+  /**
+   * 立ち絵を描き直す。threadId 省略時は表示中スレッド。スレッドごとに並行できる。
+   * 会話で頼まれたまま外見タグへ写していない着替えがあれば、先に外見タグを作ってから描く
+   */
   regeneratePortrait: (
     threadId?: string,
     options?: CharacterChatPortraitOptions,
   ) => Promise<boolean>;
+  /**
+   * 表示中スレッドの、ここまでの会話の要約を 1 回作る。要約を自動で作らない構成
+   * (補助の文章生成も NovelAI へ向かう)で、ボタンから呼ぶ
+   */
+  summarizeThread: () => Promise<boolean>;
   resetAppearance: () => Promise<boolean>;
   /** adventure 種: 姿を run の画像に切り替える */
   setAdventureAppearance: (
@@ -170,7 +184,7 @@ interface CharacterChatContextValue {
   clearError: () => void;
 }
 
-export type CharacterChatPortraitBusyKind = "portrait" | "appearance";
+export type CharacterChatPortraitBusyKind = "portrait" | "appearance" | "tags";
 
 const CharacterChatContext = createContext<CharacterChatContextValue | null>(
   null,
@@ -244,6 +258,9 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
   busyPortraitsRef.current = busyPortraits;
   const [error, setError] = useState<string | null>(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  // 会話の要約を作っている最中のスレッド(同時に 1 件だけ)
+  const [summaryBusyId, setSummaryBusyId] = useState<string | null>(null);
+  const summaryBusyIdRef = useRef<string | null>(null);
   // 表情差分の生成はスレッド単位で追う(1 枚ずつ時間がかかるため、他の会話へ
   // 移っても続け、戻ったときに進み具合を出す)
   const [expressionJobs, setExpressionJobs] = useState<
@@ -508,7 +525,8 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
           )
             return;
           if (event.type === "status") {
-            setPhase(event.data.phase);
+            // tags は立ち絵の描き直しだけが出す
+            if (event.data.phase !== "tags") setPhase(event.data.phase);
           } else if (event.type === "chat_chunk") {
             setDraft((prev) =>
               prev ? prev + event.data.chunk : event.data.chunk.trimStart(),
@@ -522,6 +540,7 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
                     ...prev,
                     message_count: thread.message_count,
                     updated_at: thread.updated_at,
+                    summary_due: thread.summary_due ?? false,
                     last_message: {
                       role: character_message.role,
                       content: character_message.content,
@@ -553,22 +572,39 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
                 : prev,
             );
           } else if (event.type === "appearance_updated") {
-            // 着替え: 立ち絵は描かず外見タグだけ変わった(3D モデル表示中・NovelAI)
+            // 着替え: 立ち絵は描いていない(3D モデル表示中・NovelAI)
             const { appearance, portrait_url, reason } = event.data;
             setActiveThread((prev) =>
               prev && prev.id === threadId
                 ? { ...prev, appearance, portrait_url }
                 : prev,
             );
-            showNotification(
-              "info",
-              t("characterChat.thread.appearanceChanged"),
-              t(
-                reason === "manual_draw"
-                  ? "characterChat.room.portraitPendingNotice"
-                  : "characterChat.room.appearanceTagsOnly",
-              ),
-            );
+            if (reason === "change_requested") {
+              // 依頼を受け取っただけで、外見タグも立ち絵もまだ変わっていない
+              const avatarInfo = activeThreadRef.current?.avatar;
+              const modelShown =
+                !avatarFailed &&
+                (avatarInfo?.mode === "live2d" || Boolean(avatarInfo?.url));
+              showNotification(
+                "info",
+                t("characterChat.thread.appearanceChangeQueued"),
+                t(
+                  modelShown
+                    ? "characterChat.room.changeQueuedModelNotice"
+                    : "characterChat.room.changeQueuedNotice",
+                ),
+              );
+            } else {
+              showNotification(
+                "info",
+                t("characterChat.thread.appearanceChanged"),
+                t(
+                  reason === "manual_draw"
+                    ? "characterChat.room.portraitPendingNotice"
+                    : "characterChat.room.appearanceTagsOnly",
+                ),
+              );
+            }
           } else if (event.type === "portrait_error") {
             showNotification(
               "warning",
@@ -598,8 +634,61 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
       }
       return characterMessage;
     },
-    [sending, settingsState, addTotalCost, showNotification, speakMessage, t],
+    [
+      sending,
+      settingsState,
+      avatarFailed,
+      addTotalCost,
+      showNotification,
+      speakMessage,
+      t,
+    ],
   );
+
+  const summarizeThread = useCallback(async () => {
+    const threadId = activeThreadIdRef.current;
+    if (!threadId || summaryBusyIdRef.current) return false;
+    summaryBusyIdRef.current = threadId;
+    setSummaryBusyId(threadId);
+    setError(null);
+    try {
+      const result = await summarizeCharacterChatThread(threadId);
+      applyThreadUpdate(threadId, {
+        summary_text: result.summary_text,
+        summary_due: result.summary_due,
+      });
+      const cost = Number(result.cost_usd);
+      if (Number.isFinite(cost) && cost > 0) addTotalCost(cost);
+      if (!result.updated) {
+        showNotification(
+          "warning",
+          t("characterChat.errors.summaryFailed"),
+          t("characterChat.room.summaryEmptyResult"),
+        );
+        return false;
+      }
+      showNotification(
+        "success",
+        t("characterChat.room.summaryDone"),
+        t(
+          result.summary_due
+            ? "characterChat.room.summaryDoneMore"
+            : "characterChat.room.summaryDoneHint",
+        ),
+      );
+      return true;
+    } catch (err) {
+      const message = errorMessage(
+        err,
+        t("characterChat.errors.summaryFailed"),
+      );
+      setError(message);
+      return false;
+    } finally {
+      summaryBusyIdRef.current = null;
+      setSummaryBusyId(null);
+    }
+  }, [addTotalCost, applyThreadUpdate, showNotification, t]);
 
   const requestPlayProposal = useCallback(
     () =>
@@ -668,7 +757,17 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
         await streamCharacterChatPortrait(
           threadId,
           (event) => {
-            if (event.type === "portrait_image") {
+            if (event.type === "status") {
+              // 貯めた着替えの依頼があると、描く前に外見タグを作る段階が入る
+              if (event.data.phase === "tags")
+                markPortraitBusy(threadId, "tags");
+              else if (event.data.phase === "portrait")
+                markPortraitBusy(threadId, "portrait");
+            } else if (event.type === "appearance_updated") {
+              // 作った外見タグを先に反映する(このあとの画像が失敗しても残る)
+              const { appearance, portrait_url } = event.data;
+              applyThreadUpdate(threadId, { appearance, portrait_url });
+            } else if (event.type === "portrait_image") {
               ok = true;
               const { image_url, appearance } = event.data;
               // 別スレッドを見ていても、そのスレッドの表示と一覧のサムネイルを更新する
@@ -899,6 +998,8 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
     ? (busyPortraits[activeThread.id] ?? null)
     : null;
   const portraitBusy = activeBusyKind !== null;
+  const summaryBusy =
+    summaryBusyId !== null && summaryBusyId === activeThread?.id;
 
   const latestCharacterMessageId = useMemo(() => {
     const messages = activeThread?.messages ?? [];
@@ -942,6 +1043,7 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
       pendingInput,
       portraitBusy,
       portraitBusyKind: activeBusyKind,
+      summaryBusy,
       error,
       refreshThreads,
       openBase,
@@ -958,6 +1060,7 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
       startProposedPlay,
       setAppearanceFromSource,
       regeneratePortrait,
+      summarizeThread,
       resetAppearance,
       setAdventureAppearance,
       setAvatar,
@@ -987,6 +1090,7 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
       pendingInput,
       portraitBusy,
       activeBusyKind,
+      summaryBusy,
       error,
       refreshThreads,
       openBase,
@@ -1003,6 +1107,7 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
       startProposedPlay,
       setAppearanceFromSource,
       regeneratePortrait,
+      summarizeThread,
       resetAppearance,
       setAdventureAppearance,
       setAvatar,

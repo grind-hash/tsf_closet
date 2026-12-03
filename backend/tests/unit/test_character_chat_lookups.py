@@ -526,3 +526,69 @@ async def test_run_lookups_app_updates_goes_to_its_own_text(
     assert updates["kind"] == "app_updates"
     assert updates["query"] == "サロン経営"
     assert "サロン経営モードを追加" in updates["text"]
+
+
+# --- 規則による計画(判定 LLM を呼べない構成) ---------------------------------
+
+
+def _rule_kinds(message: str, *, is_base: bool = True, **kwargs) -> list[tuple]:
+    kwargs.setdefault("real_world_kinds", {"weather"})
+    kwargs.setdefault("app_info_kinds", {"app_updates"})
+    plan = lookups.rule_plan(message, is_base=is_base, **kwargs)
+    return [(lookup.kind, lookup.query) for lookup in plan.lookups]
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        # 雑談やキャラ自身への質問では調べない
+        ("こんにちは、元気？", []),
+        ("最近どう？", []),
+        ("その服かわいいね。よく似合ってる", []),
+        ("I love training my brain", []),
+        # 過去のプレイ
+        ("最近のプレイってどんなだった？", [("recent_sessions", None)]),
+        ("What did I play recently?", [("recent_sessions", None)]),
+        ("「メイド服」を着せたときのこと覚えてる？", [("search_sessions", "メイド服")]),
+        ("この前のシナリオの結末、覚えてる？", [("recent_adventures", None)]),
+        ("私の好みって分かる？", [("tendencies", None)]),
+        ("プレイの傾向を教えて", [("tendencies", None)]),
+        ("Tell me my favorite outfits", [("tendencies", None)]),
+        # 更新履歴と天気(案内役キャラだけ)
+        ("今回のアップデートで何が変わったの？", [("app_updates", None)]),
+        ("v0.11.0 の更新内容は？", [("app_updates", "v0.11.0")]),
+        ("今日の天気は？", [("weather", None)]),
+    ],
+)
+def test_rule_plan_picks_lookups_from_words(message: str, expected: list) -> None:
+    assert _rule_kinds(message) == expected
+
+
+def test_rule_plan_keeps_guide_only_lookups_to_the_guide_thread() -> None:
+    assert _rule_kinds("今日の天気は？", is_base=False) == []
+    assert _rule_kinds("アップデートで何が変わった？", is_base=False) == []
+    # 設定で使えない調べ物は選ばない
+    assert _rule_kinds("今日の天気は？", real_world_kinds=set()) == []
+    assert _rule_kinds("アップデートで何が変わった？", app_info_kinds=set()) == []
+
+
+def test_rule_plan_never_plans_web_search_changes_or_proposals() -> None:
+    plan = lookups.rule_plan(
+        "ニュースを検索して、メイド服に着替えて、おすすめのプレイも教えて",
+        is_base=True,
+        real_world_kinds={"web_search", "weather"},
+        app_info_kinds={"app_updates"},
+    )
+    assert all(lookup.kind != "web_search" for lookup in plan.lookups)
+    assert plan.appearance_request is None
+    assert plan.play_proposal is False
+
+
+def test_rule_plan_recalls_the_origin_only_for_named_terms_in_the_guide_thread() -> (
+    None
+):
+    assert lookups.rule_plan("エデン・レイヤーって何？", is_base=True).origin_lore
+    assert lookups.rule_plan("Tell me about Eden Layer", is_base=True).origin_lore
+    assert not lookups.rule_plan("エデン・レイヤーって何？", is_base=False).origin_lore
+    # 人名だけでは呼ばない
+    assert not lookups.rule_plan("イツキって誰？", is_base=True).origin_lore

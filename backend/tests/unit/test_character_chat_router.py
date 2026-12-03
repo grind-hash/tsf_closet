@@ -370,3 +370,41 @@ def test_base_avatar_file_route(client: TestClient, monkeypatch, tmp_path) -> No
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("model/gltf-binary")
     assert response.content == b"glTF-test"
+
+
+def test_summary_endpoint_returns_the_result_and_maps_errors(
+    client: TestClient, monkeypatch
+) -> None:
+    async def summarize(thread_id: str) -> dict:
+        assert thread_id == "t1"
+        return {
+            "updated": True,
+            "summary_text": "これまでの話題: あいさつ",
+            "summary_due": False,
+            "cost_usd": 0.0,
+        }
+
+    monkeypatch.setattr(
+        router_module.character_chat_service, "summarize_thread", summarize
+    )
+    response = client.post("/api/character-chat/threads/t1/summary")
+    assert response.status_code == 200
+    assert response.json()["summary_text"] == "これまでの話題: あいさつ"
+
+    async def failing(thread_id: str) -> dict:
+        raise CharacterChatError("summary_failed", "会話の要約を作れませんでした")
+
+    monkeypatch.setattr(
+        router_module.character_chat_service, "summarize_thread", failing
+    )
+    response = client.post("/api/character-chat/threads/t1/summary")
+    assert response.status_code == 400
+    assert response.json()["detail"]["code"] == "summary_failed"
+
+    async def missing(thread_id: str) -> dict:
+        raise CharacterChatError("thread_not_found", "無い")
+
+    monkeypatch.setattr(
+        router_module.character_chat_service, "summarize_thread", missing
+    )
+    assert client.post("/api/character-chat/threads/t1/summary").status_code == 404

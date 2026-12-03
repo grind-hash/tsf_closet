@@ -1,7 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type { CharacterChatThread } from "../../apis/characterChat";
+import { useSettings } from "../../contexts/SettingsContext";
 import { ROUTES } from "../../routes";
+import { textGenerationNeedsClick } from "../../utils/novelaiTextPolicy";
 import { FavoritePromptSaveButton } from "../favoritePrompts/FavoritePromptButtons";
 import CharacterChatCharacterSection from "./CharacterChatCharacterSection";
 
@@ -33,6 +35,10 @@ export default function CharacterChatInfoPanel({
 }: CharacterChatInfoPanelProps) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const { state: settingsState } = useSettings();
+  // 補助の文章生成も NovelAI へ向かう構成では、要約はボタンを押したときだけ作る
+  const manualSummary = textGenerationNeedsClick(settingsState, "aux");
+  const pendingChange = thread.appearance.pending_change_request?.trim() ?? "";
   const persona = thread.persona ?? {};
   const isSession = thread.kind === "session";
   const isAdventure = thread.kind === "adventure";
@@ -119,7 +125,11 @@ export default function CharacterChatInfoPanel({
       <section className="character-chat-panel__section">
         <h3>{t("characterChat.panel.summary")}</h3>
         <p className="character-chat-panel__hint">
-          {t("characterChat.panel.summaryHint")}
+          {t(
+            manualSummary
+              ? "characterChat.panel.summaryHintManual"
+              : "characterChat.panel.summaryHint",
+          )}
         </p>
         {thread.summary_text ? (
           <p className="character-chat-panel__text">{thread.summary_text}</p>
@@ -342,6 +352,15 @@ export default function CharacterChatInfoPanel({
           <p className="character-chat-panel__text">
             {thread.appearance.description}
           </p>
+        )}
+        {pendingChange && (
+          <div className="character-chat-panel__pending-change">
+            <h4>{t("characterChat.room.pendingChangeTitle")}</h4>
+            <p className="character-chat-panel__text">{pendingChange}</p>
+            <p className="character-chat-panel__hint">
+              {t("characterChat.room.pendingChangeHint")}
+            </p>
+          </div>
         )}
         {tags && (
           <details className="character-chat__tags">

@@ -39,6 +39,8 @@ interface CharacterChatStageProps {
   busy: boolean;
   /** 発言の処理が立ち絵工程にいる */
   drawing: boolean;
+  /** 描く前に、会話で頼まれた着替えを外見タグにしている */
+  preparingTags?: boolean;
   onGenerate: () => void;
   /** adventure 種で run に 3D モデル(VRM)が割り当てられていれば立ち絵の代わりに置く */
   avatar?: CharacterChatStageAvatar | null;
@@ -56,6 +58,7 @@ export default function CharacterChatStage({
   thread,
   busy,
   drawing,
+  preparingTags = false,
   onGenerate,
   avatar,
 }: CharacterChatStageProps) {
@@ -164,12 +167,14 @@ export default function CharacterChatStage({
           <span className="character-chat__progress">
             <span />
             {working
-              ? drawing
-                ? t("characterChat.room.portraitBusy")
-                : t("characterChat.room.appearanceUpdating")
+              ? preparingTags
+                ? t("characterChat.room.changeTagsBusy")
+                : drawing
+                  ? t("characterChat.room.portraitBusy")
+                  : t("characterChat.room.appearanceUpdating")
               : ""}
           </span>
-          {working && drawing && (
+          {working && (drawing || preparingTags) && (
             <small>{t("characterChat.room.portraitBusyHint")}</small>
           )}
         </div>
