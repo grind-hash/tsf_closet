@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from gateway.services import aux_text_routing as routing
 from gateway.services import providers
-from gateway.services.llm_json import generate_validated
+from gateway.services.llm_json import StructuredOutputError, generate_validated
 from gateway.services.llm_service import LLMService
 from gateway.services.providers import Provider, route_text_provider
 from gateway.services.settings_service import settings_service
@@ -80,12 +80,30 @@ async def test_json_repair_is_an_aux_call() -> None:
         seen.append(routing.in_aux_text_scope())
         return "not json" if len(seen) == 1 else '{"value": 1}'
 
+    # 補助を別のプロバイダーへ移していれば、修復はそちらへ送られる
+    routing.set_aux_text_provider("openrouter")
     result = await generate_validated(
         _Answer, generate=generate, system_prompt="s", user_prompt="u"
     )
     assert result.value == 1
     # 1 回目(本文側)は印なし、修復だけ補助の生成
     assert seen == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_json_repair_is_skipped_when_it_would_go_to_novelai() -> None:
+    calls: list[str] = []
+
+    async def generate(_system: str, user: str) -> str:
+        calls.append(user)
+        return "not json"
+
+    # NovelAI だけの構成: 修復は 1 回の操作の 2 回目の NovelAI の生成になるので送らない
+    with pytest.raises(StructuredOutputError):
+        await generate_validated(
+            _Answer, generate=generate, system_prompt="s", user_prompt="u"
+        )
+    assert calls == ["u"]
 
 
 class _FakeClient:

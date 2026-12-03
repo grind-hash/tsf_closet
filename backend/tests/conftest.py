@@ -6,10 +6,12 @@ DB を使うテストは ``isolated_db`` で一時ファイル上の SQLite に�
 
 from __future__ import annotations
 
+import json
 import sys
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import create_engine, event
@@ -23,8 +25,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 from gateway.databases import base as db_base
-from gateway.services import image_generation
+from gateway.services import aux_text_routing, image_generation, providers
 from gateway.services import llm_service as llm_service_module
+from gateway.services import novelai_generation_guard as generation_guard
 
 
 def _enable_foreign_keys(dbapi_connection, _connection_record) -> None:
@@ -119,3 +122,148 @@ def _skip_novelai_image_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         llm_service_module, "consume_novelai_text_generation", lambda: None
     )
+
+
+@pytest.fixture(autouse=True)
+def _pin_provider_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """プロバイダーの設定を既定値(CI と同じ)にそろえ、開発機の .env に左右されなくする。
+
+    NovelAI の文章の制限(providers.novelai_*_text_limited)は構成で決まる。固定しないと、
+    NovelAI だけの .env を持つ開発機でだけ、1 回の操作で 1 回の流れ(修復しない・
+    やり直さないなど)に入ってテストの結果が変わる。NovelAI の構成を確かめるテストは
+    ``novelai_only`` を使うか、テストの中で設定を差し替える。
+    """
+    monkeypatch.setattr(providers.settings, "feeling_provider", "selfhost")
+    monkeypatch.setattr(providers.settings, "image_provider", "selfhost")
+    monkeypatch.setattr(providers.settings, "image_description_provider", "selfhost")
+
+
+@pytest.fixture
+def novelai_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """NovelAI だけの構成(Booth の novelai 版の標準)にする。
+
+    本文・画像・画像の説明がすべて NovelAI、補助の送り先は選べるものが無く、
+    「NovelAI でも以前の動きを使う」は OFF。
+    """
+    monkeypatch.setattr(providers.settings, "feeling_provider", "novelai")
+    monkeypatch.setattr(providers.settings, "image_provider", "novelai")
+    monkeypatch.setattr(providers.settings, "image_description_provider", "novelai")
+    monkeypatch.setattr(providers.settings, "openrouter_api_key", "")
+    monkeypatch.delenv("LITELLM_BASE_URL", raising=False)
+    aux_text_routing.set_aux_text_provider(None)
+    generation_guard.set_novelai_auto_generation(False)
+    yield
+    aux_text_routing.set_aux_text_provider(None)
+    generation_guard.set_novelai_auto_generation(False)
+
+
+class _FakeNovelAIResponse:
+    def __init__(self, text: str, chunk_size: int) -> None:
+        self._text = text
+        self._chunk_size = max(1, chunk_size)
+
+    def raise_for_status(self) -> None:
+        return None
+
+    async def aiter_lines(self) -> AsyncIterator[str]:
+        for start in range(0, len(self._text), self._chunk_size):
+            piece = self._text[start : start + self._chunk_size]
+            payload = {"choices": [{"delta": {"content": piece}}]}
+            yield f"data: {json.dumps(payload, ensure_ascii=False)}"
+        yield "data: [DONE]"
+
+
+class _FakeNovelAIStream:
+    def __init__(self, response: _FakeNovelAIResponse) -> None:
+        self._response = response
+
+    async def __aenter__(self) -> _FakeNovelAIResponse:
+        return self._response
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+
+class FakeNovelAIText:
+    """NovelAI の文章 API の代役。送信の試行を数え、台本どおりの文章を返す。
+
+    ``attempts`` は送ろうとした回数で、本番なら枠(1 回の操作で 1 回)に止められる
+    2 回目以降も含む。枠の例外は呼び出し側で握りつぶされることが多いため、
+    「1 回の操作で 1 回以下」は例外ではなくこの回数で確かめる。
+    """
+
+    def __init__(self, base_url: str) -> None:
+        self._base_url = base_url.rstrip("/")
+        self.attempts = 0
+        self.requests: list[dict[str, Any]] = []
+        self.default_reply = "ok"
+        self.chunk_size = 8
+        self._replies: list[str | Exception] = []
+
+    def queue(self, *replies: str | Exception) -> None:
+        """次の送信から順に返す文章(例外を渡すとその送信で送出する)。"""
+        self._replies.extend(replies)
+
+    def reset(self) -> None:
+        """回数と送信の記録を消す(準備の呼び出しと、確かめたい操作を分ける)。"""
+        self.attempts = 0
+        self.requests.clear()
+
+    @property
+    def prompts(self) -> list[tuple[str, str]]:
+        """送った順の (system, 最後の user) の組。"""
+        pairs: list[tuple[str, str]] = []
+        for request in self.requests:
+            messages = request.get("messages") or []
+            system = next(
+                (m["content"] for m in messages if m.get("role") == "system"), ""
+            )
+            user = next(
+                (m["content"] for m in reversed(messages) if m.get("role") == "user"),
+                "",
+            )
+            pairs.append((system, user))
+        return pairs
+
+    def _count_attempt(self) -> None:
+        self.attempts += 1
+
+    def _client(self, **_kwargs: object) -> FakeNovelAIText:
+        return self
+
+    async def __aenter__(self) -> FakeNovelAIText:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    def stream(
+        self, _method: str, url: str, *, json: dict[str, Any], **_kwargs: object
+    ) -> _FakeNovelAIStream:
+        if not url.startswith(self._base_url):
+            raise AssertionError(f"NovelAI 以外への送信は想定していません: {url}")
+        self.requests.append(json)
+        reply = self._replies.pop(0) if self._replies else self.default_reply
+        if isinstance(reply, Exception):
+            raise reply
+        return _FakeNovelAIStream(_FakeNovelAIResponse(reply, self.chunk_size))
+
+    async def post(self, url: str, **_kwargs: object) -> None:
+        raise AssertionError(f"NovelAI 以外への送信は想定していません: {url}")
+
+
+@pytest.fixture
+def novelai_text_attempts(monkeypatch: pytest.MonkeyPatch) -> FakeNovelAIText:
+    """NovelAI の文章 API を代役に差し替え、送信の試行を数える。
+
+    llm_service モジュールの HTTP クライアントごと差し替えるため、NovelAI 以外へ
+    送ろうとするとテストが失敗する。構成は ``novelai_only`` などで別に決める。
+    """
+    fake = FakeNovelAIText(providers.settings.novelai_text_base_url)
+    monkeypatch.setattr(
+        llm_service_module, "consume_novelai_text_generation", fake._count_attempt
+    )
+    monkeypatch.setattr(llm_service_module, "async_client", fake._client)
+    # 既定の llm_service が持つ NovelAI クライアントは作り直させる(API キー・URL は設定値)
+    monkeypatch.setattr(llm_service_module.llm_service, "_novelai_client", None)
+    return fake

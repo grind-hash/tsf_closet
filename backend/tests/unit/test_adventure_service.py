@@ -25,6 +25,7 @@ from gateway.databases.models import (
     User,
 )
 from gateway.services import adventure_service as adventure_module
+from gateway.services import novelai_generation_guard as generation_guard
 from gateway.services.adventure_romance import (
     apply_romance_outcome,
     clamp_romance_max_turns,
@@ -86,8 +87,10 @@ def _novelai_providers(monkeypatch):
     """
     monkeypatch.setattr(app_settings, "image_provider", "novelai")
     monkeypatch.setattr(app_settings, "feeling_provider", "novelai")
-    # 既存テストは手番・開幕で絵を続けて描く動き(設定「NovelAI でも以前の動きを
-    # 使う」が ON のとき)を前提にしている。1 枚ずつ描く動きは個別テストで確かめる
+    # 既存テストは手番・開幕で絵を続けて描き、文章も何回か生成する動き(設定
+    # 「NovelAI でも以前の動きを使う」が ON のとき)を前提にしている。
+    # 1 枚ずつ描く動き・文章を 1 回にまとめる動きは個別テストで確かめる
+    monkeypatch.setattr(generation_guard, "_auto_generation", True)
     monkeypatch.setattr(
         adventure_module, "image_generation_needs_click", lambda *_args: False
     )

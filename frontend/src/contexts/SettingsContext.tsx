@@ -270,6 +270,11 @@ export interface SettingsState {
   // いまの設定で止めるモード(1 回の操作で NovelAI の文章生成を何回も送るもの)。
   // バックエンドの判定(providers.novelai_text_blocked_modes)をそのまま持つ。localStorage には書かない
   novelaiTextBlockedModes: string[];
+  // NovelAI の文章が 1 回の操作で 1 回までに制限されるか(本文／補助も含めて)。
+  // バックエンドの判定(providers.novelai_main_text_limited / novelai_aux_text_limited)を
+  // そのまま持つ。localStorage には書かない
+  novelaiMainTextLimited: boolean;
+  novelaiAuxTextLimited: boolean;
 
   // メモリ機能: ユーザーの好み・性的嗜好を保持するテキスト
   memoryText: string | null;
@@ -352,7 +357,14 @@ type SettingsAction =
   | { type: "SET_TTS_OUTPUT_FORMAT"; payload: "wav" }
   | { type: "SET_HISTORY_LOOKBACK_COUNT"; payload: number }
   | { type: "SET_NOVELAI_AUTO_GENERATION"; payload: boolean }
-  | { type: "SET_NOVELAI_TEXT_BLOCKED_MODES"; payload: string[] }
+  | {
+      type: "SET_NOVELAI_TEXT_POLICY";
+      payload: {
+        blockedModes: string[];
+        mainTextLimited: boolean;
+        auxTextLimited: boolean;
+      };
+    }
   | {
       type: "SET_HISTORY_LOOKBACK_TARGET";
       payload: { target: HistoryLookbackTarget; enabled: boolean };
@@ -423,6 +435,8 @@ export const defaultState: SettingsState = {
   novelaiAutoGeneration: false,
   userSettingsLoaded: false,
   novelaiTextBlockedModes: [],
+  novelaiMainTextLimited: false,
+  novelaiAuxTextLimited: false,
   memoryText: null,
 };
 
@@ -606,8 +620,13 @@ function settingsReducer(
       return { ...state, ttsStyleId: action.payload };
     case "SET_TTS_OUTPUT_FORMAT":
       return { ...state, ttsOutputFormat: action.payload };
-    case "SET_NOVELAI_TEXT_BLOCKED_MODES":
-      return { ...state, novelaiTextBlockedModes: action.payload };
+    case "SET_NOVELAI_TEXT_POLICY":
+      return {
+        ...state,
+        novelaiTextBlockedModes: action.payload.blockedModes,
+        novelaiMainTextLimited: action.payload.mainTextLimited,
+        novelaiAuxTextLimited: action.payload.auxTextLimited,
+      };
     case "SET_NOVELAI_AUTO_GENERATION":
       return { ...state, novelaiAutoGeneration: action.payload };
     case "SET_HISTORY_LOOKBACK_COUNT":
@@ -892,6 +911,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             novelaiAutoGeneration: data.novelai_auto_generation ?? false,
             userSettingsLoaded: true,
             novelaiTextBlockedModes: data.novelai_text_blocked_modes ?? [],
+            novelaiMainTextLimited: data.novelai_main_text_limited ?? false,
+            novelaiAuxTextLimited: data.novelai_aux_text_limited ?? false,
           },
         });
       } catch (error) {
@@ -948,6 +969,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         novelaiAutoGeneration: _ignored11,
         userSettingsLoaded: _ignored12,
         novelaiTextBlockedModes: _ignored13,
+        novelaiMainTextLimited: _ignored14,
+        novelaiAuxTextLimited: _ignored15,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1411,8 +1434,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     try {
       const data = await fetchUserSettings();
       dispatch({
-        type: "SET_NOVELAI_TEXT_BLOCKED_MODES",
-        payload: data.novelai_text_blocked_modes ?? [],
+        type: "SET_NOVELAI_TEXT_POLICY",
+        payload: {
+          blockedModes: data.novelai_text_blocked_modes ?? [],
+          mainTextLimited: data.novelai_main_text_limited ?? false,
+          auxTextLimited: data.novelai_aux_text_limited ?? false,
+        },
       });
     } catch (error) {
       console.warn("Failed to refresh the NovelAI text policy:", error);

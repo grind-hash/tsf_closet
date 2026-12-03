@@ -10,6 +10,8 @@ from ..schemas.settings import (
 )
 from ..services.providers import (
     aux_text_provider_options,
+    novelai_aux_text_limited,
+    novelai_main_text_limited,
     novelai_text_blocked_modes,
     novelai_text_in_use,
 )
@@ -20,17 +22,23 @@ from ..settings.config import settings as app_settings
 router = APIRouter(prefix="/settings", tags=["settings"])
 
 
+def _read_only_fields() -> dict[str, object]:
+    """環境変数といまの設定から決まる、読み取り専用の項目(DB には持たない)。"""
+    return {
+        "enable_prompt_preview": bool(app_settings.enable_prompt_preview),
+        "aux_text_provider_options": aux_text_provider_options(),
+        "novelai_text_in_use": novelai_text_in_use(),
+        "novelai_text_blocked_modes": novelai_text_blocked_modes(),
+        "novelai_main_text_limited": novelai_main_text_limited(),
+        "novelai_aux_text_limited": novelai_aux_text_limited(),
+        **real_world_configuration(),
+    }
+
+
 @router.get("/user", response_model=UserSettingsResponse)
 async def get_user_settings() -> UserSettingsResponse:
     settings = await settings_service.get_user_settings()
-    return UserSettingsResponse(
-        **settings,
-        enable_prompt_preview=bool(app_settings.enable_prompt_preview),
-        aux_text_provider_options=aux_text_provider_options(),
-        novelai_text_in_use=novelai_text_in_use(),
-        novelai_text_blocked_modes=novelai_text_blocked_modes(),
-        **real_world_configuration(),
-    )
+    return UserSettingsResponse(**settings, **_read_only_fields())
 
 
 @router.put("/user", response_model=UserSettingsResponse)
@@ -60,14 +68,7 @@ async def update_user_settings(
             novelai_auto_generation=request.novelai_auto_generation,
             aux_text_provider=request.aux_text_provider,
         )
-        return UserSettingsResponse(
-            **updated,
-            enable_prompt_preview=bool(app_settings.enable_prompt_preview),
-            aux_text_provider_options=aux_text_provider_options(),
-            novelai_text_in_use=novelai_text_in_use(),
-            novelai_text_blocked_modes=novelai_text_blocked_modes(),
-            **real_world_configuration(),
-        )
+        return UserSettingsResponse(**updated, **_read_only_fields())
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

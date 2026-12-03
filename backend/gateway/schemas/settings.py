@@ -57,6 +57,12 @@ class UserSettingsResponse(BaseModel):
     # いまの設定で止めるモード(1 回の操作で NovelAI の文章生成を何回も送るもの)。
     # 読み取り専用。providers.novelai_text_blocked_modes を参照
     novelai_text_blocked_modes: list[str] = Field(default_factory=list)
+    # 本文の生成が NovelAI へ向かい、1 回の操作で 1 回までに制限されるか(読み取り専用)。
+    # providers.novelai_main_text_limited を参照
+    novelai_main_text_limited: bool = False
+    # 補助の生成も NovelAI へ向かい、本文と合わせて 1 回までに制限されるか(読み取り専用)。
+    # providers.novelai_aux_text_limited を参照
+    novelai_aux_text_limited: bool = False
     # ENABLE_PROMPT_PREVIEW。環境変数由来の読み取り専用で DB には持たない。
     # 開発者にしか意味がない案内(リポジトリ内のパス等)の出し分けに使う
     enable_prompt_preview: bool = False

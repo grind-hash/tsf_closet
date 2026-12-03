@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from enum import StrEnum
 
 from ..settings.config import settings
@@ -127,6 +130,107 @@ def route_text_provider(provider: Provider, *, aux: bool = False) -> Provider:
     if chosen and chosen in aux_text_provider_options():
         return Provider(chosen)
     return provider
+
+
+# テストと、別のプロバイダーで行うプロンプトの形式確認のための上書き。
+# キーは "main" / "aux" / "tag"。本番の設定では使わない
+_text_limit_override: ContextVar[dict[str, bool] | None] = ContextVar(
+    "novelai_text_limit_override", default=None
+)
+
+
+@contextmanager
+def override_text_limits(
+    *,
+    main: bool | None = None,
+    aux: bool | None = None,
+    tag: bool | None = None,
+) -> Iterator[None]:
+    """この中だけ、NovelAI の文章の制限の判定を指定の値に固定する。
+
+    実際の送り先を NovelAI にせずに、1 回の操作で 1 回の流れ(まとめたプロンプトなど)を
+    通すために使う。None の項目は実際の設定で判定する。
+    """
+    current = dict(_text_limit_override.get() or {})
+    for key, value in (("main", main), ("aux", aux), ("tag", tag)):
+        if value is not None:
+            current[key] = value
+    token = _text_limit_override.set(current)
+    try:
+        yield
+    finally:
+        _text_limit_override.reset(token)
+
+
+def _text_limit_overridden(key: str) -> bool | None:
+    override = _text_limit_override.get()
+    return None if override is None else override.get(key)
+
+
+def novelai_main_text_limited() -> bool:
+    """本文の生成が NovelAI へ向かい、1 回の操作で 1 回までに制限されるか。
+
+    「NovelAI でも以前の動きを使う」が OFF で、文章生成のプロバイダーが NovelAI のとき。
+    1 回の操作で本文を何回も作る流れ・本文のやり直しを 1 回にまとめる判定に使う。
+    """
+    overridden = _text_limit_overridden("main")
+    if overridden is not None:
+        return overridden
+    return (
+        not novelai_auto_generation_enabled()
+        and resolve_text_provider() is Provider.NOVELAI
+    )
+
+
+def novelai_aux_text_limited() -> bool:
+    """補助の生成も NovelAI へ向かい、本文と合わせて 1 回までに制限されるか。
+
+    本文が制限されていて(novelai_main_text_limited)、補助の送り先を別のプロバイダーへ
+    移していないとき。補助の生成を本文へまとめる・省く・別の操作へ回す判定に使う。
+    """
+    overridden = _text_limit_overridden("aux")
+    if overridden is not None:
+        return overridden
+    return (
+        novelai_main_text_limited()
+        and route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
+    )
+
+
+def novelai_tag_text_limited() -> bool:
+    """画像用のタグへの変換が NovelAI の文章 API へ向かい、制限されるか。
+
+    画像と画像の説明がどちらも NovelAI の構成では、文章生成のプロバイダーに関係なく
+    タグへの変換を NovelAI の文章 API で行う(llm_service.generate_novelai_image_prompt)。
+    """
+    overridden = _text_limit_overridden("tag")
+    if overridden is not None:
+        return overridden
+    return (
+        not novelai_auto_generation_enabled()
+        and settings.is_novelai_opus_mode
+        and route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
+    )
+
+
+def drawing_needs_click(override: object = None) -> bool:
+    """絵を描く操作を 1 クリック 1 枚にするか。
+
+    画像が NovelAI のとき(image_generation_needs_click)に加えて、絵のためのタグづくりが
+    NovelAI の文章の制限に当たるとき(補助の生成も NovelAI へ向かう構成)も 1 枚ずつにする。
+    画像が NovelAI 以外でも、絵を続けて描くとタグづくりが続けて NovelAI へ送られるため。
+    """
+    return image_generation_needs_click(override) or novelai_aux_text_limited()
+
+
+def text_attempts(default: int, *, aux: bool = False) -> int:
+    """やり直しを含めて、その生成を何回まで試すか。
+
+    制限つきで NovelAI へ向かう生成は 1 回だけ試す(やり直しは 2 回目の生成になるため)。
+    aux は補助の生成かどうか。それ以外は default のまま。
+    """
+    limited = novelai_aux_text_limited() if aux else novelai_main_text_limited()
+    return 1 if limited else default
 
 
 # 補助の生成を別のプロバイダーへ移せば、1 回の操作で NovelAI へ送る文章が本文の

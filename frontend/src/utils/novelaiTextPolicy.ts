@@ -30,3 +30,25 @@ export function isNovelaiTextModeBlocked(
 export function auxProviderUnblocks(mode: NovelaiTextScreenMode): boolean {
   return !AUX_NOT_ENOUGH.has(mode);
 }
+
+/**
+ * NovelAI の文章を 1 回の操作で 1 回までにするか。
+ *
+ * - "main": 本文が NovelAI へ向かう。1 回の操作で本文を何回も作らない
+ * - "aux": 補助(判定・タグづくり・要約など)も NovelAI へ向かう。本文に続けて補助を
+ *   自動では作らず、ボタンを押したときに 1 回だけ作る
+ *
+ * 判定はバックエンド(providers.novelai_main_text_limited / novelai_aux_text_limited)が
+ * 行い、SettingsContext に入る。「NovelAI でも以前の動きを使う」が ON ならどちらも false。
+ */
+export function textGenerationNeedsClick(
+  settings: {
+    novelaiMainTextLimited: boolean;
+    novelaiAuxTextLimited: boolean;
+  },
+  kind: "main" | "aux",
+): boolean {
+  return kind === "main"
+    ? settings.novelaiMainTextLimited
+    : settings.novelaiAuxTextLimited;
+}

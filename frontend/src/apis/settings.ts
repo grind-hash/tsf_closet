@@ -95,6 +95,10 @@ export interface UserSettingsResponse {
   novelai_text_in_use?: boolean;
   /** いまの設定で止めるモード(1 回の操作で NovelAI の文章生成を何回も送るもの)。読み取り専用 */
   novelai_text_blocked_modes?: string[];
+  /** 本文の生成が NovelAI へ向かい、1 回の操作で 1 回までに制限されるか。読み取り専用 */
+  novelai_main_text_limited?: boolean;
+  /** 補助の生成も NovelAI へ向かい、本文と合わせて 1 回までに制限されるか。読み取り専用 */
+  novelai_aux_text_limited?: boolean;
   /** ENABLE_PROMPT_PREVIEW。読み取り専用(PUT では送らない) */
   enable_prompt_preview?: boolean;
   /** サーバーに TAVILY_API_KEY があるか(キャラチャットの Web 検索)。読み取り専用 */
