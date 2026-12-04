@@ -331,8 +331,8 @@ export const adventure = {
       "Press Draw at the top right of the message window to draw one image per press, in the order background, protagonist sprite, partner sprite, scene. You can also go on to the next turn without drawing.",
     textToo:
       "When NovelAI also writes all of the text, each turn now uses a single text generation. The first press of Draw reads the scene from the story and then draws one image. A dating sim starts when you press Start the story after the partner has been set up.",
-    previous:
-      '"Use the previous behavior with NovelAI" in the settings screen brings back the old behavior, but it includes generation that does not follow the policy, so your NovelAI account may be suspended or otherwise restricted.',
+    auxHint:
+      'Choosing a provider other than NovelAI under "Auxiliary text generation" in the settings screen brings the text flow of each turn closer to the previous one (images are still drawn one per press of Draw).',
     confirm: "Got it",
   },
   drawPending: {

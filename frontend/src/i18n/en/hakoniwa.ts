@@ -530,7 +530,7 @@ export const hakoniwa = {
     webSearchNote:
       "When on, chat searches the web (Tavily) when needed and about one daily conversation among residents uses web results. You are asked to agree to the terms when turning it on. Each search uses 1 Tavily credit. The default for new worlds is set under Dollhouse on the Settings screen.",
     webSearchLimited:
-      "With the current settings, chat does not search the web. Whether to search and the search words are decided by a separate text generation, and with NovelAI each action runs text generation only once. Conversations among residents search with words picked from a fixed list of topics. Choose OpenRouter or your own server under “Auxiliary text generation” on the Settings screen to search in chat as well.",
+      "With the current settings, chat does not search the web. Whether to search and the search words are decided by a separate text generation, and with NovelAI each action runs text generation only once. Conversations among residents search with words picked from a fixed list of topics. Choose a provider other than NovelAI under “Auxiliary text generation” on the Settings screen to search in chat as well.",
     webSearchTerms: "Read the web search terms",
     webSearchUnavailable:
       "A Tavily API key is not configured, so web search will not run even when enabled.",

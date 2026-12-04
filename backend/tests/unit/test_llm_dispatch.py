@@ -5,10 +5,13 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
-from gateway.services.llm_service import LLMResult, LLMService
+from gateway.services import aux_text_routing, lmstudio_config
+from gateway.services.llm_service import LLMResult, LLMService, LLMServiceError
 from gateway.settings.config import settings
+from tests.support.lmstudio import GEMMA, FakeLMStudio
 
 
 def _stream_recorder(chunks: list[str], calls: list[dict]):
@@ -111,6 +114,71 @@ async def test_unknown_provider_falls_back_to_selfhost(service) -> None:
 
     assert result.provider == "selfhost"
     fakes.litellm.generate_text.assert_awaited_once()
+
+
+@pytest.fixture
+def lmstudio_aux(service, monkeypatch):
+    """本文は NovelAI、補助の送り先に準備済みの LM Studio を選んだ構成。"""
+    monkeypatch.setattr(settings, "feeling_provider", "novelai")
+    lmstudio_config.set_lmstudio_config(mode="local", model=GEMMA)
+    aux_text_routing.set_aux_text_provider("lmstudio")
+    yield FakeLMStudio().install(monkeypatch)
+    aux_text_routing.set_aux_text_provider(None)
+
+
+async def test_aux_calls_go_to_lmstudio_and_main_text_stays(
+    service, lmstudio_aux
+) -> None:
+    svc, fakes = service
+
+    with aux_text_routing.aux_text_scope():
+        aux = await svc.generate_feeling("sys", "user", max_tokens=64)
+    main = await svc.generate_feeling("sys", "user")
+
+    assert (aux.content, aux.provider, aux.model) == ("OK", "lmstudio", GEMMA)
+    assert aux.cost_usd is None
+    body = lmstudio_aux.bodies("/v1/chat/completions")[0]
+    assert body["messages"] == [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "user"},
+    ]
+    # 呼び出し側の小さい上限(NovelAI 向け)は送らない
+    assert body["max_tokens"] > 64
+    # 本文は NovelAI のまま。LiteLLM へは落ちない
+    assert main.provider == "novelai"
+    fakes.novelai.generate_text.assert_awaited_once()
+    fakes.litellm.generate_text.assert_not_awaited()
+    fakes.litellm.generate_feeling.assert_not_awaited()
+
+
+async def test_lmstudio_failure_is_an_llm_service_error_without_fallback(
+    service, lmstudio_aux
+) -> None:
+    svc, fakes = service
+    lmstudio_aux.connect_error = httpx.ConnectError("refused")
+
+    with (
+        aux_text_routing.aux_text_scope(),
+        pytest.raises(LLMServiceError, match="サーバーが起動しているか"),
+    ):
+        await svc.generate_text("sys", "user")
+
+    # 選んでいない送り先(NovelAI・LiteLLM・OpenRouter)へは回さない
+    fakes.novelai.generate_text.assert_not_awaited()
+    fakes.litellm.generate_text.assert_not_awaited()
+    fakes.openrouter.generate_text.assert_not_awaited()
+
+
+async def test_lmstudio_cannot_be_forced_as_a_main_provider(
+    service, lmstudio_aux
+) -> None:
+    svc, fakes = service
+
+    result = await svc.generate_text("sys", "user", provider_override="lmstudio")
+
+    # 上書きに書いても選べる値ではないので、既定(セルフホスト)として扱う
+    assert result.provider == "selfhost"
+    assert lmstudio_aux.requests == []
 
 
 async def test_vision_and_edit_prompt_have_no_novelai_path(service) -> None:

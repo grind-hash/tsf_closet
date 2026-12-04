@@ -117,10 +117,10 @@ describe("getUnavailableItemIds", () => {
     });
     expect(selfhost).toEqual(
       new Set([
+        "novelaiAutoGeneration",
         "novelaiImageModelNsfw",
         "novelaiImageModelSfw",
         "novelaiUsage",
-        "novelaiAutoGeneration",
         "surroundingsPeople",
         "novelaiTextModel",
       ]),
@@ -134,7 +134,25 @@ describe("getUnavailableItemIds", () => {
       }),
       isNovelaiV5Active: false,
     });
-    expect(novelaiTier3).toEqual(new Set(["novelaiUsage"]));
+    expect(novelaiTier3).toEqual(
+      new Set(["novelaiAutoGeneration", "novelaiUsage"]),
+    );
+  });
+
+  it("「以前の動きを使う」は、バックエンドが選べる作りのときだけ出す", () => {
+    // 配布するものでは選べない。NovelAI を使っていても出さない
+    const shipped = getUnavailableItemIds({
+      state: makeState({ imageProvider: "novelai" }),
+      isNovelaiV5Active: false,
+    });
+    expect(shipped.has("novelaiAutoGeneration")).toBe(true);
+
+    // 選べる作りなら、文章だけ NovelAI の構成でも効くので、画像のプロバイダーでは隠さない
+    const offered = getUnavailableItemIds({
+      state: makeState({ novelaiAutoGenerationAvailable: true }),
+      isNovelaiV5Active: false,
+    });
+    expect(offered.has("novelaiAutoGeneration")).toBe(false);
   });
 });
 
@@ -195,7 +213,6 @@ describe("getItemIdsIn", () => {
       "novelaiImageModelNsfw",
       "novelaiImageModelSfw",
       "novelaiUsage",
-      "novelaiAutoGeneration",
       "surroundings",
       "surroundingsPeople",
       "clothingColor",
@@ -215,6 +232,22 @@ describe("getItemIdsIn", () => {
     ]);
   });
 
+  it("NovelAI の利用は、ゲーム設定の次に置き、影響の無い方法を先に並べる", () => {
+    expect(
+      SETTINGS_CATEGORIES.map((category) => category.id).slice(0, 2),
+    ).toEqual(["game", "novelai"]);
+    for (const layout of ["classic", "v2"] as const) {
+      expect(getItemIdsIn("novelai", layout)).toEqual([
+        "auxTextProvider",
+        "novelaiAutoGeneration",
+      ]);
+      expect(getItemIdsIn("game", layout)).not.toContain("auxTextProvider");
+      expect(getItemIdsIn("image", layout)).not.toContain(
+        "novelaiAutoGeneration",
+      );
+    }
+  });
+
   it("どちらの画面でも、すべての項目をちょうど1回ずつ並べる", () => {
     for (const layout of ["classic", "v2"] as const) {
       const ids = SETTINGS_CATEGORIES.flatMap((category) =>
@@ -223,6 +256,36 @@ describe("getItemIdsIn", () => {
       expect([...ids].sort()).toEqual(
         SETTINGS_ITEMS.map((item) => item.id).sort(),
       );
+    }
+  });
+});
+
+describe("NovelAI の利用の検索", () => {
+  it("カテゴリ名でも、項目名でも一致する", () => {
+    const byCategory = findMatchingItemIds(
+      tJa("settings.novelaiSection"),
+      jaTexts,
+      noneUnavailable,
+    );
+    expect(byCategory?.has("auxTextProvider")).toBe(true);
+    expect(byCategory?.has("novelaiAutoGeneration")).toBe(true);
+
+    const byName = findMatchingItemIds("以前の動き", jaTexts, noneUnavailable);
+    expect(byName?.has("novelaiAutoGeneration")).toBe(true);
+    // ほかの項目の説明は「以前の動き」に触れない
+    expect(countMatchesByCategory(byName ?? new Set()).get("novelai")).toBe(1);
+  });
+
+  it("配布するものでは、「以前の動き」で検索しても何も出ない", () => {
+    const shipped = getUnavailableItemIds({
+      state: makeState({ imageProvider: "novelai" }),
+      isNovelaiV5Active: false,
+    });
+    for (const [query, texts] of [
+      ["以前の動き", jaTexts],
+      ["previous behavior", enTexts],
+    ] as const) {
+      expect(findMatchingItemIds(query, texts, shipped)).toEqual(new Set());
     }
   });
 });

@@ -173,6 +173,13 @@ class Settings:
     litellm_request_timeout: float = float(os.getenv("LITELLM_REQUEST_TIMEOUT", "60"))
     litellm_api_key: str = os.getenv("LITELLM_API_KEY", "")
 
+    # LM Studio(設定画面「補助の文章生成」の送り先)。URL・モデルは設定画面で決める。
+    # トークンは設定画面の値が優先で、ここは未入力のときの予備
+    lmstudio_api_key: str = os.getenv("LMSTUDIO_API_KEY", "")
+    lmstudio_request_timeout: float = float(
+        os.getenv("LMSTUDIO_REQUEST_TIMEOUT", "600")
+    )
+
     # 構造化判定 (TypeSafe AI Jev)。テキストを生成せず、state と型付き質問から
     # 型付き回答を返す判定専用モデル。FEELING_PROVIDER とは独立した軸として扱う。
     # API キーがあることを利用の根拠にしないため、既定は off。

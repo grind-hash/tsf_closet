@@ -8,9 +8,10 @@
 import type { SettingsState } from "../../contexts/SettingsContext";
 import type { TranslationKey } from "../../i18n";
 
-/** 既存セクションの並び順をそのままカテゴリにする */
+/** 既存セクションの並び順をそのままカテゴリにする（「NovelAI の利用」は両方の画面で同じ位置に置く） */
 export const SETTINGS_CATEGORIES = [
   { id: "game", titleKey: "settings.gameSection" },
+  { id: "novelai", titleKey: "settings.novelaiSection" },
   { id: "adventure", titleKey: "settings.adventureSection" },
   { id: "characterChat", titleKey: "settings.characterChatSection" },
   { id: "display", titleKey: "settings.displaySection" },
@@ -27,6 +28,9 @@ export const SETTINGS_CATEGORIES = [
 ] as const satisfies ReadonlyArray<{ id: string; titleKey: TranslationKey }>;
 
 export type SettingsCategoryId = (typeof SETTINGS_CATEGORIES)[number]["id"];
+
+/** 開くカテゴリを指定する URL の引数（/settings?category=novelai） */
+export const SETTINGS_CATEGORY_PARAM = "category";
 
 export function isSettingsCategoryId(
   value: string,
@@ -108,16 +112,39 @@ export const SETTINGS_ITEMS = [
     searchKeys: ["settings.language", "settings.ja", "settings.en"],
     keywords: ["Language", "言語"],
   },
+
+  // NovelAI の利用（API 利用方針に合わせた動きと、以前に近い流れへ戻す 2 つの方法）
   {
     id: "auxTextProvider",
-    category: "game",
+    category: "novelai",
     searchKeys: [
+      "settings.novelaiSectionNote",
       "settings.auxTextProvider",
       "settings.auxTextProviderDesc",
       "settings.auxTextProviderOpenrouter",
+      "settings.auxTextProviderLmstudio",
+      "settings.auxTextProviderLmstudioDesc",
       "settings.auxTextProviderSelfhost",
+      "settings.lmstudio.title",
+      "settings.lmstudio.locationLocal",
+      "settings.lmstudio.locationRemote",
     ],
-    keywords: ["NovelAI", "OpenRouter", "LiteLLM"],
+    keywords: ["NovelAI", "OpenRouter", "LiteLLM", "LM Studio", "lmstudio"],
+  },
+  // 配布するものでは出さない(バックエンドのソースで選べる作りにしたときだけ出す)。
+  // 出すときは、NovelAI を使っていない構成でも隠さない(効かないことを項目の中で伝える)
+  {
+    id: "novelaiAutoGeneration",
+    category: "novelai",
+    available: ({ state }) => state.novelaiAutoGenerationAvailable,
+    searchKeys: [
+      "settings.novelaiSectionNote",
+      "settings.novelaiAutoGeneration",
+      "settings.novelaiAutoGenerationDesc",
+      "settings.novelaiAutoGenerationCaution",
+      "settings.novelaiAutoGenerationDisclaimer",
+    ],
+    keywords: ["NovelAI"],
   },
 
   // TSFシナリオ
@@ -212,17 +239,6 @@ export const SETTINGS_ITEMS = [
       input.isNovelaiV5Active &&
       Boolean(input.state.anlasBalance?.usage),
   },
-  {
-    id: "novelaiAutoGeneration",
-    category: "image",
-    searchKeys: [
-      "settings.novelaiAutoGeneration",
-      "settings.novelaiAutoGenerationDesc",
-    ],
-    keywords: ["NovelAI"],
-    available: isNovelai,
-  },
-
   // 自分自身モード キャラ設定（ブロック単位）
   {
     id: "selfProfile",

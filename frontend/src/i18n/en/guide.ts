@@ -29,14 +29,14 @@ export const guide = {
       {
         heading: "When NovelAI makes every text",
         items: [
-          'When both the image prompt and the feelings are written by NovelAI text generation ("Auxiliary text generation" is "Keep NovelAI" and "Use the previous behavior with NovelAI" is off), each action runs text generation only once, to follow NovelAI’s API usage policy.',
+          'When both the image prompt and the feelings are written by NovelAI text generation ("Auxiliary text generation" is "Keep NovelAI"), each action runs text generation only once, to follow NovelAI’s API usage policy.',
           'Sending an instruction makes the image prompt and draws the image, then an "Ask how they feel" button appears in the chat. Pressing it writes the feelings once. Bloom, shame and adaptation, achievements and endings are decided when the image is drawn.',
           'You can move on to the next instruction without pressing "Ask how they feel". Only the latest turn can wait: once you send the next instruction, the feelings for the earlier turn can no longer be written. The button stays after reloading the page.',
           'In request mode the button reads "Show it and ask for a reaction", and pressing it returns the score and the reaction in one text generation. If you move on without pressing it, that turn is not scored (it still uses a turn).',
           "The cross-dressing, gender change and reality alteration achievements, and the check on whether clothes match the gender, are decided by fixed rules without text generation. Depending on the wording, an achievement may not be awarded.",
           "Action instructions go ahead without making a summary of the previous situation.",
           'The automatic memory of Play Memory is not updated after each turn. Pressing "Regenerate Automatic Memory" in the right panel takes in the first 30 interactions, and "Take in the rest" adds 30 more each time.',
-          'Choosing OpenRouter or your own server under "Auxiliary text generation" brings back making the image and the feelings together from one instruction, and updating the automatic memory after each turn.',
+          'Choosing a provider other than NovelAI under "Auxiliary text generation" brings back making the image and the feelings together from one instruction, and updating the automatic memory after each turn.',
         ],
       },
     ],
@@ -80,19 +80,20 @@ export const guide = {
         heading: "Drawing with NovelAI",
         items: [
           "With NovelAI, each press of Draw draws exactly one image, following NovelAI's API usage policy (Dollhouse, Character Chat, Salon Management and so on).",
-          'Turning on "Use the previous behavior with NovelAI" in the settings screen brings back automatic and batch generation as in earlier versions, and Preference Memory generation becomes available. This behavior includes generation that does not follow NovelAI’s policy, so your NovelAI account may be suspended or otherwise restricted (a confirmation appears when you turn it on).',
         ],
       },
       {
         heading: "Generating text with NovelAI",
         items: [
           "To follow NovelAI’s API usage policy, NovelAI text generation runs only once per action. Normal play, Character Chat, TSF Scenario, Salon Management and Dollhouse work with NovelAI alone (see the entry of each mode for details).",
-          'Only Preference Memory generation is turned off, because it generates text many times in a row. It becomes available when you choose OpenRouter or your own server under "Auxiliary text generation", or turn on "Use the previous behavior with NovelAI".',
+          'Only Preference Memory generation is turned off, because it generates text many times in a row. It becomes available when you choose a provider other than NovelAI under "Auxiliary text generation".',
           'The rest is written when you press a button: the feelings in normal play with "Ask how they feel", appearance tags for a change of clothes in Character Chat with "Draw new look", the conversation summary with "Remember the talk so far", and the image tags in TSF Scenario with "Read the scene and draw".',
           'In Salon Management, the request is written with "Hear the request", and the reaction and satisfaction for a styling turn with "Show the customer".',
           'In Dollhouse, "Advance the day" writes the events of the day in one generation, the reactions after a transformation are written with "Watch the reactions", and the call to the writer with "Watch the confrontation".',
-          'Choosing OpenRouter or your own server under "Auxiliary text generation" in the settings screen sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
-          "Only providers set up in the config file with OPENROUTER_API_KEY or LITELLM_BASE_URL can be chosen. OpenRouter charges API fees, which are added to the cost display.",
+          'Choosing a provider other than NovelAI (OpenRouter, LM Studio or your own server) under "Auxiliary text generation" ("Using NovelAI" in Settings) sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
+          'LM Studio is a free app that runs text generation models on your own PC. Under "Set up LM Studio" in the settings screen, choose where it runs (this PC or another PC on the LAN) and press "Set up": it starts the server, downloads and loads the model, then runs a test generation. For another PC, run the command shown on screen on that PC, then enter the URL and the API token.',
+          "LM Studio has no API fees, but its speed depends on the PC. It cannot be used until setup is finished or while LM Studio is stopped (auxiliary generation then fails and is not sent to NovelAI instead).",
+          "OpenRouter and your own server (LiteLLM) can be chosen only when OPENROUTER_API_KEY or LITELLM_BASE_URL is set in the config file. OpenRouter charges API fees, which are added to the cost display.",
         ],
       },
     ],
@@ -126,7 +127,7 @@ export const guide = {
       {
         heading: "When NovelAI makes every text",
         items: [
-          'When NovelAI writes both the story and the auxiliary text ("Auxiliary text generation" set to "Keep NovelAI" and "Use the previous behavior with NovelAI" off), each action runs text generation only once, to follow NovelAI’s API usage policy. A turn writes the story and its outcome (choices, clues, affection and so on) together in one generation.',
+          'When NovelAI writes both the story and the auxiliary text ("Auxiliary text generation" set to "Keep NovelAI"), each action runs text generation only once, to follow NovelAI’s API usage policy. A turn writes the story and its outcome (choices, clues, affection and so on) together in one generation.',
           'Image tags are not made during the turn. Press "Read the scene and draw" at the top right of the message window to read the scene and draw one image with that press. The number of images is decided at that point, and each later press of Draw makes one more. If the scene has not changed, there may be nothing to draw.',
           'The story of turns you played without drawing is read together the next time you press "Read the scene and draw" (up to the last three turns).',
           'A dating sim starts in two steps. Starting from the setup screen makes the partner setup and shows an introduction on the play screen. Press "Start the story" to write the first scene.',
@@ -222,12 +223,12 @@ export const guide = {
       {
         heading: "When NovelAI makes every text",
         items: [
-          'When auxiliary text generation also goes to NovelAI ("Auxiliary text generation" is "Keep NovelAI" and "Use the previous behavior with NovelAI" is off), each message runs text generation only once, for the reply, to follow NovelAI’s API usage policy.',
+          'When auxiliary text generation also goes to NovelAI ("Auxiliary text generation" is "Keep NovelAI"), each message runs text generation only once, for the reply, to follow NovelAI’s API usage policy.',
           "What to look up is chosen by fixed rules from the words of your message (recent play, tendencies, tastes, app updates, the weather and so on). Looking into one particular session in detail and web search are not done.",
           'When you ask for a change of clothes, "Draw new look" appears under the portrait after the reply. Pressing it makes appearance tags from your request and draws one image (one text generation and one image). Until then the request stays under "Outfit request" in the right panel.',
           'The conversation summary is not made automatically. When messages pile up, "Remember the talk so far" appears above the input box, and pressing it makes the summary once.',
           '"Ask for a recommended play" makes the reply and the suggestion in one text generation. If the suggestion cannot be read, only the reply is shown.',
-          'Choosing OpenRouter or your own server under "Auxiliary text generation" brings back the lookup decision, web search and automatic summaries.',
+          'Choosing a provider other than NovelAI under "Auxiliary text generation" brings back the lookup decision, web search and automatic summaries.',
         ],
       },
     ],
@@ -267,7 +268,7 @@ export const guide = {
       {
         heading: "When NovelAI writes the text",
         items: [
-          'When the customer’s words (the request, answers, reactions and reviews) are written by NovelAI and "Use the previous behavior with NovelAI" is off, each action runs NovelAI text generation only once, to follow NovelAI’s API usage policy.',
+          "When the customer’s words (the request, answers, reactions and reviews) are written by NovelAI, each action runs NovelAI text generation only once, to follow NovelAI’s API usage policy.",
           'Opening the serving screen does not write the request. Press "Hear the request" to ask for the customer’s wish once. If it fails, press again to ask once more (an adult styling request changes its content when asked again, and ends up as an all-ages request). You can send the customer home before hearing the request.',
           'When images are also drawn with NovelAI and "Auxiliary text generation" is "Keep NovelAI", a styling turn takes two actions: "Style" draws the image, and "Show the customer" gives the reaction and satisfaction. Until you show the look, you cannot style again or move on to the reveal. The button stays after reloading the page.',
           "If you close the week with a styling turn that was not shown, that turn is not scored and the customer is checked out at the current satisfaction.",
@@ -407,7 +408,7 @@ export const guide = {
       {
         heading: "Generating text with NovelAI only",
         items: [
-          'When both the events and the auxiliary text generation run on NovelAI ("Auxiliary text generation" left on NovelAI and "Use the previous behavior with NovelAI" off), text generation runs only once per action, following NovelAI’s API usage policy.',
+          'When both the events and the auxiliary text generation run on NovelAI ("Auxiliary text generation" left on NovelAI), text generation runs only once per action, following NovelAI’s API usage policy.',
           '"Advance the day" writes the three events of the day in one text generation. An event that could not be read becomes a short stock event, and nothing is rewritten. On days that bring in news, the search words are picked from a fixed list of topics.',
           "Chat writes the reply together with the judgement of affinity, invitations and transformation requests in one generation. If the judgement cannot be read, only the reply is used and affinity does not move. Chat does not search the web.",
           'A transformation, and a rewrite that also changes the look, take two actions. The first draws the new look; pressing "Watch the reactions" under the stage (under the reply inside a chat) writes the reactions of the people around once. You can go on without pressing it, but it is gone once the day advances. A rewrite that does not change the look finishes in one action.',
@@ -415,7 +416,7 @@ export const guide = {
           'An ordered event and its continuation are written once. The "Change portraits too" and "Also draw the scene picture" switches are not carried out in the same action even when they are on: open the scene of the event, then press "Change portraits too" or "Draw this scene" at the top right of the message window.',
           'Saving the world memo does not judge right away whether it changes how residents look. Press "Check whether it changes looks" under the memo to judge it. A random resident whose look tags could not be made gets the default tags for their gender (you can fix them by editing the resident).',
           "Even when images are not drawn with NovelAI, pictures are drawn one at a time with Draw in this setup (making the image tags is a NovelAI text generation).",
-          'If you choose OpenRouter or your own server under "Auxiliary text generation", the reactions to a transformation, the judgements in chat, web search and portrait changes run in one action as before. The text of events stays on NovelAI, so writing the day in one generation and "Watch the confrontation" stay the same.',
+          'If you choose a provider other than NovelAI under "Auxiliary text generation", the reactions to a transformation, the judgements in chat, web search and portrait changes run in one action as before. The text of events stays on NovelAI, so writing the day in one generation and "Watch the confrontation" stay the same.',
         ],
       },
     ],

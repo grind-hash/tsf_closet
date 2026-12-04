@@ -25,7 +25,13 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
 from gateway.databases import base as db_base
-from gateway.services import aux_text_routing, image_generation, providers
+from gateway.services import (
+    aux_text_routing,
+    image_generation,
+    lmstudio_client,
+    lmstudio_config,
+    providers,
+)
 from gateway.services import llm_service as llm_service_module
 from gateway.services import novelai_generation_guard as generation_guard
 
@@ -125,7 +131,7 @@ def _skip_novelai_image_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _pin_provider_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+def _pin_provider_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """プロバイダーの設定を既定値(CI と同じ)にそろえ、開発機の .env に左右されなくする。
 
     NovelAI の文章の制限(providers.novelai_*_text_limited)は構成で決まる。固定しないと、
@@ -136,6 +142,14 @@ def _pin_provider_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(providers.settings, "feeling_provider", "selfhost")
     monkeypatch.setattr(providers.settings, "image_provider", "selfhost")
     monkeypatch.setattr(providers.settings, "image_description_provider", "selfhost")
+    # LM Studio のつなぎ先は設定画面の値(実行時の設定)で決まる。テストごとに空へ戻し、
+    # 開発機の .env のトークンも使わせない
+    monkeypatch.setattr(providers.settings, "lmstudio_api_key", "")
+    lmstudio_config.set_lmstudio_config()
+    lmstudio_client.reset_cache()
+    yield
+    lmstudio_config.set_lmstudio_config()
+    lmstudio_client.reset_cache()
 
 
 @pytest.fixture
@@ -155,6 +169,17 @@ def novelai_only(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
     aux_text_routing.set_aux_text_provider(None)
     generation_guard.set_novelai_auto_generation(False)
+
+
+@pytest.fixture
+def previous_behavior_available(monkeypatch):
+    """設定「NovelAI でも以前の動きを使う」を選べる作りにする。
+
+    配布するものでは選べない(novelai_generation_guard の
+    NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE が False)。以前の動きの経路を確かめる
+    テストだけ、これで選べるようにする。
+    """
+    monkeypatch.setattr(generation_guard, "NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE", True)
 
 
 class _FakeNovelAIResponse:

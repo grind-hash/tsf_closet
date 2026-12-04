@@ -15,6 +15,7 @@ import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import { useSettings } from "../../contexts/SettingsContext";
 import { ROUTES } from "../../routes";
 import { NovelaiUsageBar } from "../NovelaiUsageBar";
+import NovelaiSettingsLink from "../settings/NovelaiSettingsLink";
 import WebSearchTermsDialog, {
   type WebSearchTermsMode,
 } from "../settings/WebSearchTermsDialog";
@@ -158,9 +159,12 @@ export default function HakoniwaSettingsTab() {
         </label>
         <p className="hakoniwa-note">{t("hakoniwa.settings.webSearchNote")}</p>
         {auxTextOnClick && (
-          <p className="hakoniwa-note">
-            {t("hakoniwa.settings.webSearchLimited")}
-          </p>
+          <>
+            <p className="hakoniwa-note">
+              {t("hakoniwa.settings.webSearchLimited")}
+            </p>
+            <NovelaiSettingsLink />
+          </>
         )}
         <button
           type="button"

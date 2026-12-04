@@ -460,6 +460,7 @@ def test_single_call_turn_repeats_the_output_format_after_the_context() -> None:
     assert "required_output" not in context
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 @pytest.mark.asyncio
 async def test_previous_behavior_keeps_separate_calls(
     monkeypatch, tmp_path, novelai_only, novelai_text_attempts
@@ -955,6 +956,7 @@ async def test_other_presets_create_the_opening_and_defer_the_tags(
     captured["draw"].assert_not_awaited()
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 @pytest.mark.asyncio
 async def test_choice_regeneration_is_tried_once(
     monkeypatch, novelai_only, novelai_text_attempts

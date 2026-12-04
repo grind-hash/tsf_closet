@@ -14,6 +14,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fetchUserSettings } from "../../apis/settings";
 import { useSettings } from "../../contexts/SettingsContext";
+import NovelaiSettingsLink from "./NovelaiSettingsLink";
 import WebSearchTermsDialog, {
   useWebSearchTerms,
   type WebSearchTermsMode,
@@ -99,6 +100,10 @@ export default function CharacterChatRealWorldSettings() {
     };
   }, []);
 
+  // 検索の設定はあるが、NovelAI の文章の制限で検索できない(送り先を変えると使える)
+  const webSearchNovelaiLimited =
+    configuration.webSearch !== false && state.novelaiAuxTextLimited;
+
   return (
     <>
       <RealWorldToggle
@@ -107,7 +112,7 @@ export default function CharacterChatRealWorldSettings() {
         note={
           configuration.webSearch === false
             ? t("settings.characterChatWebSearchUnavailable")
-            : state.novelaiAuxTextLimited
+            : webSearchNovelaiLimited
               ? t("settings.characterChatWebSearchNovelaiOnly")
               : null
         }
@@ -118,6 +123,7 @@ export default function CharacterChatRealWorldSettings() {
           else setCharacterChatWebSearchEnabled(false);
         }}
       >
+        {webSearchNovelaiLimited && <NovelaiSettingsLink />}
         <button
           type="button"
           className="settings-screen__terms-read"

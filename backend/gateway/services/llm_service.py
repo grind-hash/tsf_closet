@@ -52,7 +52,7 @@ class LLMResult:
     """LLM呼び出し結果"""
 
     content: str
-    provider: str  # "selfhost" or "openrouter"
+    provider: str  # "selfhost" / "openrouter" / "novelai" / "lmstudio"
     usage: UsageInfo | None = None
     cost_usd: float | None = None
     model: str | None = None
@@ -651,6 +651,63 @@ class _SelfhostTextClient:
         )
 
 
+class _LMStudioTextClient:
+    """LM Studio。設定画面「補助の文章生成」の送り先としてだけ使う。
+
+    本文・画像説明・画像編集プロンプトには route_text_provider が LM Studio を
+    返さないため、generate 以外は到達しない。
+    """
+
+    async def describe_image(self, image_bytes: bytes, prompt: str) -> LLMResult:
+        raise LLMServiceError("LM Studio is not used for image description")
+
+    async def generate(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        purpose: Literal["feeling", "text"],
+        model_override: str | None = None,
+        max_tokens: int | None = None,
+    ) -> LLMResult:
+        # 用途によらず設定画面で決めたモデルを使う。呼び出し側の max_tokens は
+        # NovelAI 向けに小さいことがあるため使わない(OpenRouter と同じ扱い)
+        from . import lmstudio_client
+
+        try:
+            content, model = await lmstudio_client.generate(
+                build_chat_messages(system_prompt, user_prompt)
+            )
+        except lmstudio_client.LMStudioClientError as exc:
+            # 補助の生成の受け側がそろって受けられる型にする
+            raise LLMServiceError(lmstudio_client.failure_message(exc)) from exc
+        return LLMResult(content=content, provider="lmstudio", model=model)
+
+    def stream(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        model_override: str | None = None,
+        max_tokens: int | None = None,
+        usage_callback: Callable[[float | None], None] | None = None,
+        history: list[dict[str, str]] | None = None,
+    ) -> AsyncGenerator[str, None]:
+        raise LLMServiceError("LM Studio is not used for streaming text")
+
+    async def image_edit_prompt(
+        self,
+        *,
+        instruction: str,
+        current_description: str,
+        provider: str,
+        nsfw_mode: bool,
+        extra_system_suffix: str,
+        suppress_gender_discomfort_cues: bool,
+    ) -> LLMResult:
+        raise LLMServiceError("LM Studio is not used for image edit prompts")
+
+
 class LLMService:
     """LLMサービス
 
@@ -681,11 +738,14 @@ class LLMService:
         return self._litellm_client
 
     def _client_for(self, provider: Provider) -> _TextClient:
-        """テキスト生成のクライアント。selfhost / openrouter / novelai をそのまま対応させる。"""
+        """テキスト生成のクライアント。プロバイダーをそのまま対応させる。"""
         if provider == Provider.OPENROUTER:
             return _OpenRouterTextClient(self._get_openrouter_client())
         if provider == Provider.NOVELAI:
             return _NovelAITextClient(self._get_novelai_client())
+        if provider == Provider.LMSTUDIO:
+            # 明示しないと下の LiteLLM(利用者が選んでいない送り先)へ落ちる
+            return _LMStudioTextClient()
         return _SelfhostTextClient(self._get_litellm_client())
 
     def _vision_or_edit_client_for(self, provider: Provider) -> _TextClient:

@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -34,12 +35,24 @@ vi.mock("./SettingsView", async () => {
   return { SettingsViewContext: createContext({ mode: "v2" }) };
 });
 
+// 準備の部品は LmStudioSetup.test.tsx で確かめる。ここでは受け渡しだけを見る
+const setup = vi.hoisted(() => ({
+  props: null as { selected: boolean; onChanged: () => void } | null,
+}));
+vi.mock("./LmStudioSetup", () => ({
+  default: (props: { selected: boolean; onChanged: () => void }) => {
+    setup.props = props;
+    return <div data-testid="lmstudio-setup" />;
+  },
+}));
+
 beforeEach(async () => {
   await i18n.changeLanguage("ja");
   api.fetchUserSettings.mockReset();
   api.updateUserSettings.mockReset();
   api.setShowCost.mockReset();
   api.refreshNovelaiTextPolicy.mockReset();
+  setup.props = null;
 });
 
 afterEach(cleanup);
@@ -57,7 +70,9 @@ describe("AuxTextProviderSetting", () => {
     const openrouter = await screen.findByRole("radio", {
       name: "OpenRouter",
     });
-    expect(screen.queryByRole("radio", { name: "自分のサーバー" })).toBeNull();
+    expect(
+      screen.queryByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
+    ).toBeNull();
     expect(
       (
         screen.getByRole("radio", {
@@ -77,15 +92,66 @@ describe("AuxTextProviderSetting", () => {
     expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();
   });
 
-  it("選べる送り先が無いときと、効かない構成のときは理由を出す", async () => {
+  it("LM Studio は設定が無くても選べ、準備が済むまでは NovelAI で行うと伝える", async () => {
     api.fetchUserSettings.mockResolvedValue({
       aux_text_provider: "default",
+      aux_text_provider_options: [],
+      novelai_text_in_use: true,
+    });
+    api.updateUserSettings.mockResolvedValue({});
+    render(<AuxTextProviderSetting />);
+
+    const lmstudio = await screen.findByRole("radio", { name: "LM Studio" });
+    // 設定の無い送り先は出さない
+    expect(screen.queryByRole("radio", { name: "OpenRouter" })).toBeNull();
+    expect(screen.getByTestId("lmstudio-setup")).toBeTruthy();
+    expect(setup.props?.selected).toBe(false);
+    expect(screen.queryByText(/準備が済んでいない/)).toBeNull();
+
+    fireEvent.click(lmstudio);
+    await waitFor(() =>
+      expect(api.updateUserSettings).toHaveBeenCalledWith({
+        aux_text_provider: "lmstudio",
+      }),
+    );
+    expect(screen.getByText(/準備が済んでいない/)).toBeTruthy();
+    expect(setup.props?.selected).toBe(true);
+    // 無料なので料金の表示は出さない
+    expect(api.setShowCost).not.toHaveBeenCalled();
+    expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();
+  });
+
+  it("準備が済んだ知らせで設定を読み直し、注記を消す", async () => {
+    api.fetchUserSettings.mockResolvedValue({
+      aux_text_provider: "lmstudio",
+      aux_text_provider_options: [],
+      novelai_text_in_use: true,
+    });
+    render(<AuxTextProviderSetting />);
+    expect(await screen.findByText(/準備が済んでいない/)).toBeTruthy();
+
+    api.fetchUserSettings.mockResolvedValue({
+      aux_text_provider: "lmstudio",
+      aux_text_provider_options: ["lmstudio"],
+      novelai_text_in_use: true,
+    });
+    act(() => setup.props?.onChanged());
+
+    await waitFor(() =>
+      expect(screen.queryByText(/準備が済んでいない/)).toBeNull(),
+    );
+    expect(api.fetchUserSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("設定の消えた送り先を選んでいるときと、効かない構成のときは理由を出す", async () => {
+    api.fetchUserSettings.mockResolvedValue({
+      aux_text_provider: "openrouter",
       aux_text_provider_options: [],
       novelai_text_in_use: false,
     });
     render(<AuxTextProviderSetting />);
 
-    expect(await screen.findByText(/選べる送り先がありません/)).toBeTruthy();
+    expect(await screen.findByText(/送り先の設定が見つからない/)).toBeTruthy();
     expect(screen.getByText(/この設定は効きません/)).toBeTruthy();
   });
 
@@ -100,7 +166,7 @@ describe("AuxTextProviderSetting", () => {
     render(<AuxTextProviderSetting />);
 
     fireEvent.click(
-      await screen.findByRole("radio", { name: "自分のサーバー" }),
+      await screen.findByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
     );
     await waitFor(() =>
       expect(

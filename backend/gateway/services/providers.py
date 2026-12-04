@@ -17,6 +17,7 @@ from enum import StrEnum
 
 from ..settings.config import settings
 from .aux_text_routing import aux_text_provider_setting, in_aux_text_scope
+from .lmstudio_config import lmstudio_text_configured
 from .novelai_generation_guard import novelai_auto_generation_enabled
 
 logger = logging.getLogger(__name__)
@@ -26,9 +27,18 @@ class Provider(StrEnum):
     SELFHOST = "selfhost"
     OPENROUTER = "openrouter"
     NOVELAI = "novelai"
+    # 補助の文章生成の送り先としてだけ使う(route_text_provider が返す)。
+    # 環境変数の IMAGE_PROVIDER / FEELING_PROVIDER などには指定できない
+    LMSTUDIO = "lmstudio"
 
 
-KNOWN_PROVIDERS: tuple[str, ...] = tuple(provider.value for provider in Provider)
+# 環境変数や上書き値で指定できるプロバイダー
+_MAIN_PROVIDERS: tuple[Provider, ...] = (
+    Provider.SELFHOST,
+    Provider.OPENROUTER,
+    Provider.NOVELAI,
+)
+KNOWN_PROVIDERS: tuple[str, ...] = tuple(provider.value for provider in _MAIN_PROVIDERS)
 
 
 def normalize_provider(
@@ -39,14 +49,13 @@ def normalize_provider(
 ) -> Provider:
     """設定値や上書き値を Provider に正規化する。未知の値は default に落とす。"""
     text = str(value or "").strip().lower()
-    try:
+    if text in KNOWN_PROVIDERS:
         return Provider(text)
-    except ValueError:
-        if warn and text:
-            logger.warning(
-                "Unknown provider '%s', falling back to '%s'", value, default.value
-            )
-        return default
+    if warn and text:
+        logger.warning(
+            "Unknown provider '%s', falling back to '%s'", value, default.value
+        )
+    return default
 
 
 def resolve_image_provider(override: object = None) -> Provider:
@@ -99,6 +108,9 @@ def aux_text_provider_options() -> list[str]:
     options: list[str] = []
     if openrouter_text_configured():
         options.append(Provider.OPENROUTER.value)
+    # LM Studio は設定画面で準備する。つなぎ先とモデルが決まるまでは選んでも回さない
+    if lmstudio_text_configured():
+        options.append(Provider.LMSTUDIO.value)
     if selfhost_text_configured():
         options.append(Provider.SELFHOST.value)
     return options

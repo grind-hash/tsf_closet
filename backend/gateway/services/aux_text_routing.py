@@ -2,8 +2,8 @@
 
 本文(物語・心境・返答・出来事など、利用者が読む文章)はこれまでどおり
 FEELING_PROVIDER などで決まるプロバイダーで生成する。設定画面「補助の文章生成」で
-OpenRouter か自分のサーバー(LiteLLM)を選んだときだけ、NovelAI へ送るはずだった
-補助の生成をそちらへ回す。利用者が選んでいない送り先へは回さない。
+OpenRouter・LM Studio・自分のサーバー(LiteLLM)のどれかを選んだときだけ、NovelAI へ
+送るはずだった補助の生成をそちらへ回す。利用者が選んでいない送り先へは回さない。
 
 補助の生成は aux_text_generation(デコレーター)か aux_text_scope(with 文)で示す。
 印の無い呼び出しは本文として扱うため、付け忘れても送り先は変わらない。
@@ -19,8 +19,11 @@ from contextvars import ContextVar
 from typing import ParamSpec, TypeVar
 
 # 設定で選べる送り先(Provider の値)。「変えない」は AUX_TEXT_PROVIDER_DEFAULT
-AUX_TEXT_PROVIDER_CHOICES: tuple[str, ...] = ("openrouter", "selfhost")
+AUX_TEXT_PROVIDER_CHOICES: tuple[str, ...] = ("openrouter", "lmstudio", "selfhost")
 AUX_TEXT_PROVIDER_DEFAULT = "default"
+# 設定画面で準備する送り先。準備が済む前でも選んでおける(済むまでは回さない)。
+# ほかの送り先は、設定ファイルに設定があるときだけ選べる
+AUX_TEXT_PROVIDERS_SET_UP_IN_APP: tuple[str, ...] = ("lmstudio",)
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")

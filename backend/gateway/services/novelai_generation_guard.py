@@ -29,11 +29,23 @@ class _Allowance:
     used: int = 0
 
 
+# 設定「NovelAI でも以前の動きを使う」を使えるようにするかどうか。
+# 以前の動きは NovelAI の API 方針に沿わない生成(自動の生成・まとめての生成)を
+# 含むので、配布するものは False にする。False のあいだは設定画面に項目を出さず、
+# 保存済みの ON も効かせず、ON の保存も断る。
+# 環境変数や設定ファイルでは切り替えられない。使うにはこの値を書き換える
+NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE = False
+
 # 設定画面の「NovelAI でも以前の動きを使う」。ON のときは数えず、以前と同じく
 # 自動の生成・まとめての生成・1 回の操作での複数回の文章生成も通す
 # (利用者が NovelAI の方針を確かめたうえで選ぶ)。
 # 起動時と設定の保存時に settings_service が反映する
 _auto_generation = False
+
+
+def novelai_auto_generation_available() -> bool:
+    """設定「NovelAI でも以前の動きを使う」を選べるか。"""
+    return NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE
 
 
 def set_novelai_auto_generation(enabled: bool) -> None:
@@ -42,7 +54,8 @@ def set_novelai_auto_generation(enabled: bool) -> None:
 
 
 def novelai_auto_generation_enabled() -> bool:
-    return _auto_generation
+    """以前の動きが有効か。選べない作りでは、保存済みの値にかかわらず False。"""
+    return NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE and _auto_generation
 
 
 # 子タスク(asyncio.create_task / SSE の送出)へはコンテキストの写しが渡るが、
@@ -72,7 +85,7 @@ class NovelAITextManualActionRequired(NovelAIManualActionRequired):
 
 def consume_novelai_image_generation() -> None:
     """NovelAI へ画像生成を 1 回送る直前に呼ぶ。許されない生成なら例外にする。"""
-    if _auto_generation:
+    if novelai_auto_generation_enabled():
         return
     allowance = _allowance.get()
     if allowance is None:
@@ -93,7 +106,7 @@ def consume_novelai_text_generation() -> None:
     再試行など)は、2 回目を送る前にここで止まる。補助の生成を別のプロバイダーへ
     移していれば、NovelAI へ送るのは本文の 1 回だけになる。
     """
-    if _auto_generation:
+    if novelai_auto_generation_enabled():
         return
     allowance = _text_allowance.get()
     if allowance is None:

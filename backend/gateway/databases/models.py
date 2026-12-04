@@ -86,8 +86,16 @@ class User(Base):
         Integer, default=0, nullable=False, server_default="0"
     )
     # 補助の文章生成(計画・判定・タグ変換・要約など)を NovelAI の代わりに送る先。
-    # "openrouter" / "selfhost"。NULL は変えない(services/aux_text_routing を参照)
+    # "openrouter" / "lmstudio" / "selfhost"。NULL は変えない
+    # (services/aux_text_routing を参照)
     aux_text_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # LM Studio のつなぎ先(services/lmstudio_config を参照)。mode は "local"(この PC。
+    # NULL も同じ)か "remote"(LAN 内の別の PC)。base_url は remote のときの URL、
+    # model は準備で決めたモデル、api_key は設定画面で入れたトークン
+    lmstudio_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    lmstudio_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    lmstudio_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    lmstudio_api_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     self_profile_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     memory_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Prompt Expander 専用設定（JSON）。スキーマは services/prompt_expander_service.PromptExpanderSettings

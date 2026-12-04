@@ -132,6 +132,7 @@ async def test_novelai_client_refuses_before_sending(monkeypatch) -> None:
     assert send.await_count == 1
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 def test_auto_generation_setting_lifts_the_limit() -> None:
     guard.set_novelai_auto_generation(True)
     # 以前の動きを選んだときは、リクエストの外でも何枚でも通す
@@ -141,6 +142,7 @@ def test_auto_generation_setting_lifts_the_limit() -> None:
             guard.consume_novelai_image_generation()
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 def test_needs_click_follows_provider_and_setting(monkeypatch) -> None:
     monkeypatch.setattr(providers.settings, "image_provider", "novelai")
     assert providers.image_generation_needs_click() is True
@@ -149,6 +151,7 @@ def test_needs_click_follows_provider_and_setting(monkeypatch) -> None:
     assert providers.image_generation_needs_click() is False
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 async def test_auto_generation_setting_persists_and_applies(isolated_db) -> None:
     assert (await settings_service.get_user_settings())[
         "novelai_auto_generation"
@@ -170,6 +173,93 @@ async def test_auto_generation_setting_persists_and_applies(isolated_db) -> None
     assert guard.novelai_auto_generation_enabled() is False
 
 
+def test_previous_behavior_is_not_available_in_the_shipped_source() -> None:
+    # 配布するものでは選べない。True のまま出さないための確認
+    assert guard.NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE is False
+    assert guard.novelai_auto_generation_available() is False
+
+
+def test_unavailable_previous_behavior_ignores_the_toggle(monkeypatch) -> None:
+    monkeypatch.setattr(providers.settings, "image_provider", "novelai")
+    guard.set_novelai_auto_generation(True)
+
+    assert guard.novelai_auto_generation_enabled() is False
+    assert providers.image_generation_needs_click() is True
+    with pytest.raises(guard.NovelAIManualActionRequired):
+        guard.consume_novelai_image_generation()
+    with pytest.raises(guard.NovelAITextManualActionRequired):
+        guard.consume_novelai_text_generation()
+    with guard.novelai_image_scope(), guard.novelai_text_scope():
+        guard.consume_novelai_image_generation()
+        guard.consume_novelai_text_generation()
+        with pytest.raises(guard.NovelAIManualActionRequired):
+            guard.consume_novelai_image_generation()
+        with pytest.raises(guard.NovelAITextManualActionRequired):
+            guard.consume_novelai_text_generation()
+
+
+async def test_unavailable_previous_behavior_cannot_be_saved(isolated_db) -> None:
+    with pytest.raises(ValueError, match="not available"):
+        await settings_service.update_user_settings(novelai_auto_generation=True)
+    assert (await settings_service.get_user_settings())[
+        "novelai_auto_generation"
+    ] is False
+    assert guard.novelai_auto_generation_enabled() is False
+
+    # OFF へ戻す保存は通す
+    updated = await settings_service.update_user_settings(novelai_auto_generation=False)
+    assert updated["novelai_auto_generation"] is False
+
+
+async def test_unavailable_previous_behavior_hides_a_stored_on(
+    isolated_db, monkeypatch
+) -> None:
+    # 選べる作りで ON を保存したあと、選べない作り(配布するもの)で読む
+    monkeypatch.setattr(guard, "NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE", True)
+    await settings_service.update_user_settings(novelai_auto_generation=True)
+    assert guard.novelai_auto_generation_enabled() is True
+
+    monkeypatch.setattr(guard, "NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE", False)
+    assert guard.novelai_auto_generation_enabled() is False
+    assert (await settings_service.get_user_settings())[
+        "novelai_auto_generation"
+    ] is False
+    await settings_service.load_generation_settings()
+    assert guard.novelai_auto_generation_enabled() is False
+
+
+async def test_settings_api_tells_whether_previous_behavior_is_offered(
+    isolated_db, monkeypatch
+) -> None:
+    import importlib
+
+    # gateway.routes は同名の APIRouter を公開しているため、モジュールは名前で読み込む
+    settings_router = importlib.import_module("gateway.routes.settings_router")
+    app = FastAPI()
+    app.include_router(settings_router.router, prefix="/api")
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        shipped = (await client.get("/api/settings/user")).json()
+        refused = await client.put(
+            "/api/settings/user", json={"novelai_auto_generation": True}
+        )
+        monkeypatch.setattr(guard, "NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE", True)
+        offered = (await client.get("/api/settings/user")).json()
+        accepted = await client.put(
+            "/api/settings/user", json={"novelai_auto_generation": True}
+        )
+
+    assert shipped["novelai_auto_generation_available"] is False
+    assert shipped["novelai_auto_generation"] is False
+    assert refused.status_code == 400
+    assert offered["novelai_auto_generation_available"] is True
+    assert accepted.status_code == 200
+    assert accepted.json()["novelai_auto_generation"] is True
+
+
+@pytest.mark.usefixtures("previous_behavior_available")
 def test_text_generation_is_counted_separately_from_images() -> None:
     with pytest.raises(guard.NovelAITextManualActionRequired):
         guard.consume_novelai_text_generation()

@@ -1,9 +1,10 @@
 /**
  * 設定画面「補助の文章生成」。本文以外で NovelAI へ送っている文章生成
  * (計画・判定・画像用のタグへの変換・要約・JSON の修復など)の送り先を選ぶ。
- * 選べるのはサーバーに設定のあるプロバイダーだけ。値はバックエンドの users に保存する。
+ * OpenRouter と自分のサーバーは、サーバーに設定のあるときだけ選べる。LM Studio は
+ * いつでも選べ、下の「LM Studio の準備」が済むと使われる。値はバックエンドの users に保存する。
  */
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type AuxTextProvider,
@@ -11,6 +12,7 @@ import {
   updateUserSettings,
 } from "../../apis/settings";
 import { useSettings } from "../../contexts/SettingsContext";
+import LmStudioSetup from "./LmStudioSetup";
 import SettingsChoice from "./SettingsChoice";
 
 interface AuxTextProviderStatus {
@@ -20,7 +22,12 @@ interface AuxTextProviderStatus {
 }
 
 function isAuxTextProvider(value: unknown): value is AuxTextProvider {
-  return value === "default" || value === "openrouter" || value === "selfhost";
+  return (
+    value === "default" ||
+    value === "openrouter" ||
+    value === "lmstudio" ||
+    value === "selfhost"
+  );
 }
 
 export default function AuxTextProviderSetting() {
@@ -29,28 +36,35 @@ export default function AuxTextProviderSetting() {
   // 取得前・取得失敗では項目の説明だけを出す
   const [status, setStatus] = useState<AuxTextProviderStatus | null>(null);
 
+  const mountedRef = useRef(true);
   useEffect(() => {
-    let cancelled = false;
-    void fetchUserSettings()
-      .then((settings) => {
-        if (cancelled) return;
-        setStatus({
-          value: isAuxTextProvider(settings.aux_text_provider)
-            ? settings.aux_text_provider
-            : "default",
-          options: (settings.aux_text_provider_options ?? []).filter(
-            isAuxTextProvider,
-          ),
-          novelaiTextInUse: settings.novelai_text_in_use ?? false,
-        });
-      })
-      .catch(() => {
-        // 設定状況が分からないときは選択肢を出さない
-      });
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const settings = await fetchUserSettings();
+      if (!mountedRef.current) return;
+      setStatus({
+        value: isAuxTextProvider(settings.aux_text_provider)
+          ? settings.aux_text_provider
+          : "default",
+        options: (settings.aux_text_provider_options ?? []).filter(
+          isAuxTextProvider,
+        ),
+        novelaiTextInUse: settings.novelai_text_in_use ?? false,
+      });
+    } catch {
+      // 設定状況が分からないときは選択肢を出さない
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const handleChange = async (next: AuxTextProvider) => {
     if (!status) return;
@@ -70,11 +84,15 @@ export default function AuxTextProviderSetting() {
     }
   };
 
+  // LM Studio は準備の前でも選べる。ほかは設定のあるもの(と、いま選んでいるもの)だけ
   const choiceIds: AuxTextProvider[] = status
     ? [
         "default",
-        ...(["openrouter", "selfhost"] as const).filter(
-          (id) => status.options.includes(id) || status.value === id,
+        ...(["openrouter", "lmstudio", "selfhost"] as const).filter(
+          (id) =>
+            id === "lmstudio" ||
+            status.options.includes(id) ||
+            status.value === id,
         ),
       ]
     : [];
@@ -89,6 +107,10 @@ export default function AuxTextProviderSetting() {
     openrouter: {
       label: t("settings.auxTextProviderOpenrouter"),
       description: t("settings.auxTextProviderOpenrouterDesc"),
+    },
+    lmstudio: {
+      label: t("settings.auxTextProviderLmstudio"),
+      description: t("settings.auxTextProviderLmstudioDesc"),
     },
     selfhost: {
       label: t("settings.auxTextProviderSelfhost"),
@@ -110,8 +132,7 @@ export default function AuxTextProviderSetting() {
           {t("settings.auxTextProviderDesc")}
         </span>
       </div>
-      {/* 「NovelAI のまま」しか無いときは選択肢を出さず、注記で選べない理由を示す */}
-      {choiceIds.length > 1 && status && (
+      {status && (
         <SettingsChoice
           name="auxTextProvider"
           label={t("settings.auxTextProvider")}
@@ -120,20 +141,25 @@ export default function AuxTextProviderSetting() {
           onChange={(next) => void handleChange(next)}
         />
       )}
-      {status && status.options.length === 0 && (
-        <p className="settings-screen__item-note">
-          {t("settings.auxTextProviderNoOptions")}
-        </p>
-      )}
       {chosenUnavailable && (
         <p className="settings-screen__item-note">
-          {t("settings.auxTextProviderUnavailable")}
+          {t(
+            status?.value === "lmstudio"
+              ? "settings.auxTextProviderLmstudioNotReady"
+              : "settings.auxTextProviderUnavailable",
+          )}
         </p>
       )}
       {status && !status.novelaiTextInUse && (
         <p className="settings-screen__item-note">
           {t("settings.auxTextProviderNotInUse")}
         </p>
+      )}
+      {status && (
+        <LmStudioSetup
+          selected={status.value === "lmstudio"}
+          onChanged={() => void load()}
+        />
       )}
     </div>
   );

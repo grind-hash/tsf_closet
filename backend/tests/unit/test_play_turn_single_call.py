@@ -210,6 +210,7 @@ async def test_congruence_uses_rules_when_the_judge_would_go_to_novelai(
     assert novelai_text_attempts.attempts == 1
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 @pytest.mark.asyncio
 async def test_previous_behavior_keeps_the_single_action_flow(
     monkeypatch, novelai_only, novelai_text_attempts

@@ -12,6 +12,7 @@ from ..consts.history_lookback import (
     HISTORY_LOOKBACK_MIN,
 )
 from ..consts.language import DEFAULT_LANGUAGE, LanguageCode
+from ..consts.lmstudio import LMSTUDIO_VALUE_MAX_LENGTH
 from ..consts.novelai_models import (
     DEFAULT_NSFW_IMAGE_MODEL,
     DEFAULT_SFW_IMAGE_MODEL,
@@ -47,8 +48,21 @@ class UserSettingsResponse(BaseModel):
     tts_output_format: Literal["wav"] = "wav"
     history_lookback_count: int = HISTORY_LOOKBACK_DEFAULT
     novelai_auto_generation: bool = False
+    # 設定「NovelAI でも以前の動きを使う」を画面に出すか(読み取り専用)。
+    # novelai_generation_guard.NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE を参照
+    novelai_auto_generation_available: bool = False
     # 補助の文章生成の送り先。"default" は変えない
-    aux_text_provider: Literal["default", "openrouter", "selfhost"] = "default"
+    aux_text_provider: Literal["default", "openrouter", "lmstudio", "selfhost"] = (
+        "default"
+    )
+    # LM Studio を動かす場所。"local" は同じ PC、"remote" は LAN 内の別の PC
+    lmstudio_mode: Literal["local", "remote"] = "local"
+    # "remote" のときのつなぎ先(スキーム + ホスト + ポート)
+    lmstudio_base_url: str = ""
+    # 準備で決めたモデル。空なら準備がまだ
+    lmstudio_model: str = ""
+    # 設定画面でトークンを入れてあるか。トークンの中身は返さない
+    lmstudio_api_key_set: bool = False
     # 補助の文章生成の送り先として選べるプロバイダー。環境変数由来の読み取り専用
     aux_text_provider_options: list[str] = Field(default_factory=list)
     # いまの構成で NovelAI へ文章生成を送ることがあるか(読み取り専用)。
@@ -96,7 +110,21 @@ class UserSettingsUpdateRequest(BaseModel):
         default=None, ge=HISTORY_LOOKBACK_MIN, le=HISTORY_LOOKBACK_MAX
     )
     novelai_auto_generation: bool | None = None
-    aux_text_provider: Literal["default", "openrouter", "selfhost"] | None = None
+    aux_text_provider: (
+        Literal["default", "openrouter", "lmstudio", "selfhost"] | None
+    ) = None
+    lmstudio_mode: Literal["local", "remote"] | None = None
+    # 空文字は消す。受け付けるのは同じ PC か LAN 内を指す URL だけ
+    lmstudio_base_url: str | None = Field(
+        default=None, max_length=LMSTUDIO_VALUE_MAX_LENGTH
+    )
+    lmstudio_model: str | None = Field(
+        default=None, max_length=LMSTUDIO_VALUE_MAX_LENGTH
+    )
+    # 書き込み専用。空文字は消す
+    lmstudio_api_key: str | None = Field(
+        default=None, max_length=LMSTUDIO_VALUE_MAX_LENGTH
+    )
 
 
 class SelfProfileGenerateRequest(BaseModel):

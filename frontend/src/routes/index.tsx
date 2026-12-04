@@ -11,6 +11,10 @@ import AchievementsScreen from "../components/achievements/AchievementsScreen";
 import EndingsScreen from "../components/endings/EndingsScreen";
 import GalleryScreen from "../components/gallery/GalleryScreen";
 import SettingsScreen from "../components/settings/SettingsScreen";
+import {
+  SETTINGS_CATEGORY_PARAM,
+  type SettingsCategoryId,
+} from "../components/settings/settingsSearchIndex";
 
 /**
  * ルート定義
@@ -64,6 +68,10 @@ export const ROUTES = {
   HAKONIWA: "/hakoniwa",
   HAKONIWA_WORLD: "/hakoniwa/:worldId",
 } as const;
+
+// 設定画面を、カテゴリを指定して開く URL
+export const getSettingsCategoryPath = (category: SettingsCategoryId): string =>
+  `/settings?${SETTINGS_CATEGORY_PARAM}=${category}`;
 
 // セッションID付きのゲームURLを生成するヘルパー
 export const getGameSessionPath = (sessionId: string): string =>

@@ -8,9 +8,10 @@ import pytest
 from pydantic import BaseModel
 
 from gateway.services import aux_text_routing as routing
-from gateway.services import providers
+from gateway.services import lmstudio_config, providers
 from gateway.services.llm_json import StructuredOutputError, generate_validated
 from gateway.services.llm_service import LLMService
+from gateway.services.lmstudio_config import LMStudioConfigError
 from gateway.services.providers import Provider, route_text_provider
 from gateway.services.settings_service import settings_service
 
@@ -56,6 +57,36 @@ def test_selfhost_needs_explicit_base_url(monkeypatch) -> None:
     assert providers.aux_text_provider_options() == ["openrouter", "selfhost"]
     routing.set_aux_text_provider("selfhost")
     assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.SELFHOST
+
+
+def test_lmstudio_reroutes_only_after_setup(monkeypatch) -> None:
+    routing.set_aux_text_provider("lmstudio")
+    # 選んだだけ(準備の前)では補助も NovelAI のまま
+    assert "lmstudio" not in providers.aux_text_provider_options()
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
+
+    # 別の PC で URL が未入力なら、モデルがあっても設定済みにならない
+    lmstudio_config.set_lmstudio_config(mode="remote", model="google/gemma-4-e4b")
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
+
+    lmstudio_config.set_lmstudio_config(mode="local", model="google/gemma-4-e4b")
+    monkeypatch.setenv("LITELLM_BASE_URL", "http://127.0.0.1:4000")
+    assert providers.aux_text_provider_options() == [
+        "openrouter",
+        "lmstudio",
+        "selfhost",
+    ]
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.LMSTUDIO
+    # 印の無い呼び出し(本文)は NovelAI のまま
+    assert route_text_provider(Provider.NOVELAI) is Provider.NOVELAI
+
+
+def test_lmstudio_setup_alone_does_not_reroute() -> None:
+    # 準備が済んでいても、送り先に選んでいなければ使わない
+    lmstudio_config.set_lmstudio_config(mode="local", model="google/gemma-4-e4b")
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
+    routing.set_aux_text_provider("openrouter")
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.OPENROUTER
 
 
 @pytest.mark.asyncio
@@ -177,6 +208,117 @@ async def test_setting_persists_and_applies(isolated_db) -> None:
     assert routing.aux_text_provider_setting() is None
 
 
+async def test_lmstudio_can_be_chosen_before_setup(isolated_db) -> None:
+    updated = await settings_service.update_user_settings(aux_text_provider="lmstudio")
+    assert updated["aux_text_provider"] == "lmstudio"
+    assert routing.aux_text_provider_setting() == "lmstudio"
+    # 準備が済むまでは補助も NovelAI へ向く
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
+
+    await settings_service.update_user_settings(lmstudio_model="google/gemma-4-e4b")
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.LMSTUDIO
+
+
+async def test_lmstudio_settings_persist_without_exposing_the_token(
+    isolated_db,
+) -> None:
+    current = await settings_service.get_user_settings()
+    assert current["lmstudio_mode"] == "local"
+    assert current["lmstudio_base_url"] == ""
+    assert current["lmstudio_model"] == ""
+    assert current["lmstudio_api_key_set"] is False
+
+    updated = await settings_service.update_user_settings(
+        lmstudio_mode="remote",
+        lmstudio_base_url="192.168.11.112:1234/v1/",
+        lmstudio_api_key="  sk-lm-secret-token  ",
+    )
+    # URL は保存する形に直る。トークンは有無だけ返す
+    assert updated["lmstudio_mode"] == "remote"
+    assert updated["lmstudio_base_url"] == "http://192.168.11.112:1234"
+    assert updated["lmstudio_api_key_set"] is True
+    assert "sk-lm-secret-token" not in str(updated)
+    assert "lmstudio_api_key" not in updated
+    assert lmstudio_config.lmstudio_api_key() == "sk-lm-secret-token"
+    assert lmstudio_config.lmstudio_base_url() == "http://192.168.11.112:1234"
+
+    await settings_service.update_user_settings(lmstudio_model="google/gemma-4-e4b")
+    assert lmstudio_config.lmstudio_text_configured() is True
+
+    # 起動時の読み込みで、つなぎ先とトークンが戻る
+    lmstudio_config.set_lmstudio_config()
+    await settings_service.load_generation_settings()
+    assert lmstudio_config.lmstudio_config() == lmstudio_config.LMStudioConfig(
+        mode="remote",
+        base_url="http://192.168.11.112:1234",
+        model="google/gemma-4-e4b",
+        api_key="sk-lm-secret-token",
+    )
+
+    # 関係のない設定の保存では変わらない
+    await settings_service.update_user_settings(language="en")
+    assert lmstudio_config.lmstudio_text_configured() is True
+
+    # 空文字でトークンを消せる
+    cleared = await settings_service.update_user_settings(lmstudio_api_key="")
+    assert cleared["lmstudio_api_key_set"] is False
+    assert lmstudio_config.lmstudio_api_key() == ""
+
+
+async def test_changing_the_destination_clears_the_prepared_model(
+    isolated_db,
+) -> None:
+    await settings_service.update_user_settings(
+        lmstudio_mode="remote", lmstudio_base_url="http://192.168.11.112:1234"
+    )
+    await settings_service.update_user_settings(lmstudio_model="google/gemma-4-e4b")
+
+    # 同じ URL の保存(表記ちがい)では消さない
+    same = await settings_service.update_user_settings(
+        lmstudio_mode="remote", lmstudio_base_url="http://192.168.11.112:1234/"
+    )
+    assert same["lmstudio_model"] == "google/gemma-4-e4b"
+
+    # URL を変えたら準備し直し
+    moved = await settings_service.update_user_settings(
+        lmstudio_base_url="http://192.168.11.113:1234"
+    )
+    assert moved["lmstudio_model"] == ""
+    assert lmstudio_config.lmstudio_text_configured() is False
+
+    await settings_service.update_user_settings(lmstudio_model="google/gemma-4-e4b")
+    # 場所を変えても準備し直し
+    switched = await settings_service.update_user_settings(lmstudio_mode="local")
+    assert switched["lmstudio_model"] == ""
+    # 別の PC の URL は残す(戻したときに入れ直さずに済む)
+    assert switched["lmstudio_base_url"] == "http://192.168.11.113:1234"
+
+    await settings_service.update_user_settings(lmstudio_model="google/gemma-4-e4b")
+    # 「この PC」のあいだは、URL を書き換えてもつなぎ先は変わらないので消さない
+    kept = await settings_service.update_user_settings(
+        lmstudio_base_url="http://192.168.11.114:1234"
+    )
+    assert kept["lmstudio_model"] == "google/gemma-4-e4b"
+
+
+async def test_invalid_lmstudio_url_is_not_saved(isolated_db) -> None:
+    await settings_service.update_user_settings(
+        lmstudio_mode="remote", lmstudio_base_url="http://192.168.11.112:1234"
+    )
+    with pytest.raises(LMStudioConfigError) as raised:
+        await settings_service.update_user_settings(
+            lmstudio_base_url="https://api.example.com/v1", language="en"
+        )
+    assert raised.value.code == "lmstudio_url_not_local"
+
+    current = await settings_service.get_user_settings()
+    assert current["lmstudio_base_url"] == "http://192.168.11.112:1234"
+    # 同じ要求のほかの項目も保存しない
+    assert current["language"] == "ja"
+    assert lmstudio_config.lmstudio_base_url() == "http://192.168.11.112:1234"
+
+
+@pytest.mark.usefixtures("previous_behavior_available")
 def test_blocked_modes_follow_provider_setting_and_previous_behavior(
     monkeypatch,
 ) -> None:

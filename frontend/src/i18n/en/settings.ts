@@ -1,6 +1,13 @@
 export const settings = {
   title: "Settings",
   gameSection: "Game Settings",
+  novelaiSection: "Using NovelAI",
+  novelaiSectionNote:
+    "When NovelAI is used, each action makes at most one image and one text generation, following NovelAI's API usage policy. Sending auxiliary text generation to a provider other than NovelAI brings the text flow closer to the previous one.",
+  novelaiPreviousBehaviorOn: "Previous behavior ON",
+  novelaiNotInUse:
+    "NovelAI is not used in the current setup, so this setting has no effect.",
+  openNovelaiSettings: 'Open "Using NovelAI" in Settings',
   difficulty: "Difficulty",
   easy: "Easy",
   easyDesc: "Transformation effects are gentle",
@@ -117,7 +124,7 @@ export const settings = {
   characterChatWebSearchUnavailable:
     "TAVILY_API_KEY is not set on the server, so no search runs even when this is on. Set it in .env (config.env for the packaged build) and restart the server.",
   characterChatWebSearchNovelaiOnly:
-    'With the current settings no search runs even when this is on. Whether to search and the search terms are decided by a text generation separate from the reply, and with NovelAI text generation is kept to one per action. Choose OpenRouter or your own server under "Auxiliary text generation" to enable searching.',
+    'With the current settings no search runs even when this is on. Whether to search and the search terms are decided by a text generation separate from the reply, and with NovelAI text generation is kept to one per action. Choose a provider other than NovelAI under "Auxiliary text generation" to enable searching.',
   characterChatWebSearchTerms: {
     title: "About the web search feature",
     summary: [
@@ -222,27 +229,177 @@ export const settings = {
     "When Play Memory is enabled, automatic memory is generated after each chat, so completion may take 5 seconds or more longer than before.",
   auxTextProvider: "Auxiliary text generation",
   auxTextProviderDesc:
-    'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text and "Use the previous behavior with NovelAI" is off, Preference Memory generation stays off until you choose a provider here, to follow NovelAI’s API usage policy. Normal play, Character Chat, TSF Scenario, Salon Management and Dollhouse stay available and switch to a flow with one text generation per action (feelings and conversation summaries are written with a button, in TSF Scenario the first press of Draw reads the scene, in Salon Management "Show the customer" gives the reaction to a styling turn, and in Dollhouse "Watch the reactions" writes the reactions to a transformation).',
+    'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text, Preference Memory generation stays off until you choose a provider here, to follow NovelAI’s API usage policy. Normal play, Character Chat, TSF Scenario, Salon Management and Dollhouse stay available and switch to a flow with one text generation per action (feelings and conversation summaries are written with a button, in TSF Scenario the first press of Draw reads the scene, in Salon Management "Show the customer" gives the reaction to a styling turn, and in Dollhouse "Watch the reactions" writes the reactions to a transformation).',
   auxTextProviderDefault: "Keep NovelAI",
   auxTextProviderDefaultDesc:
     "As before, auxiliary generation also runs on NovelAI.",
   auxTextProviderOpenrouter: "OpenRouter",
   auxTextProviderOpenrouterDesc:
     "Uses the OPENROUTER_LLM_MODEL model from the config file. API fees apply and are added to the cost display. Some models may decline adult content.",
-  auxTextProviderSelfhost: "Your own server",
+  auxTextProviderLmstudio: "LM Studio",
+  auxTextProviderLmstudioDesc:
+    "Generates with LM Studio running on this PC or on another PC on your local network. There are no API fees. Speed depends on the PC. It is used once you finish “Set up LM Studio” below.",
+  auxTextProviderLmstudioNotReady:
+    "LM Studio is not set up yet, so auxiliary generation still runs on NovelAI. Press “Set up” below.",
+  auxTextProviderSelfhost: "Your own server (LiteLLM)",
   auxTextProviderSelfhostDesc:
     "Uses the LITELLM_FEELING_MODEL model on the LITELLM_BASE_URL server from the config file.",
-  auxTextProviderNoOptions:
-    "No provider is available. Add OPENROUTER_API_KEY or LITELLM_BASE_URL to the config file (config.env) and restart to choose one.",
+  lmstudio: {
+    title: "Set up LM Studio",
+    intro:
+      "LM Studio is a free app that runs text generation models on your own PC. “Set up” does every step below that can be done from here.",
+    location: "Where LM Studio runs",
+    locationLocal: "This PC",
+    locationLocalDesc: "LM Studio runs on the same PC as TSF Closet.",
+    locationRemote: "Another PC on the LAN",
+    locationRemoteDesc:
+      "LM Studio runs on another PC at home and is used over the network.",
+    model: "Model to use",
+    modelIsRecommended: "This is the recommended model.",
+    modelRecommendedIs: "The recommended model is {{name}}.",
+    url: "URL of the other PC",
+    urlPlaceholder: "http://192.168.1.20:1234",
+    urlHint:
+      "Enter the IP address and port of the other PC. To find the IP address, run ipconfig in Command Prompt on that PC and look for “IPv4 Address”.",
+    token: "API token",
+    tokenPlaceholder: "sk-lm-…",
+    tokenPlaceholderSet: "Enter only to change it",
+    tokenSet: "Set",
+    tokenUnset: "Not set",
+    tokenFromEnv: "Using LMSTUDIO_API_KEY from the config file",
+    tokenHint:
+      "A saved token is never shown on screen. It is also saved when you press “Set up”.",
+    tokenSave: "Save token",
+    tokenClear: "Remove token",
+    localAuthSummary: "If authentication is turned on in LM Studio",
+    localAuthHint:
+      "Enter a token made in “Manage Tokens” only if “Require Authentication” is on under Developer → Local Server → Server Settings in LM Studio.",
+    prepare: "Set up",
+    processing: "Setting up…",
+    refresh: "Check again",
+    copy: "Copy",
+    copied: "Copied",
+    openDownloadPage: "Open the LM Studio download page",
+    stepsTitle: "Steps",
+    stepStateDone: "Done",
+    stepStateActive: "In progress",
+    stepStateTodo: "Not yet",
+    stepInstallLocal: "Install LM Studio and start it once",
+    stepInstallLocalDesc:
+      "After you install it and start it once, it can be controlled from here.",
+    stepInstallRemote: "Install LM Studio on the other PC and start it once",
+    stepServerLocal: "Start the LM Studio server",
+    stepServerLocalDesc: "“Set up” starts it.",
+    stepServerRemote: "Start the server on the other PC",
+    stepServerRemoteDesc:
+      "Run this command in Command Prompt (or PowerShell) on the other PC. If Windows Firewall asks, allow private networks.",
+    stepAuthRemote:
+      "Turn on authentication on the other PC and create a token (recommended)",
+    stepAuthRemoteDesc:
+      "In LM Studio on the other PC, open Developer → Local Server → Server Settings and turn on “Require Authentication”. Then choose “Manage Tokens” → “Create new token” and copy the token.",
+    stepAuthRemoteNote:
+      "It also works with authentication off, but then anyone on the same network can use that LM Studio.",
+    stepConnectRemote: "Enter the URL and the token",
+    stepDownload: "Download the model",
+    stepDownloadDesc:
+      "“Set up” downloads it (the recommended model is about 6.3 GB).",
+    stepDownloadProgress: "{{percent}}% ({{done}} / {{total}} GB)",
+    stepDownloadPaused: "The download is paused. Resume it in LM Studio.",
+    stepLoad: "Load the model",
+    stepLoadDesc:
+      "It is loaded with a context length of {{length}} so that long prompts fit.",
+    stepLoadReduced:
+      "Loaded with a context length of {{length}}. It gets shorter when memory is tight, and long prompts may not fit.",
+    stepTest: "Run a test generation",
+    stepTestDesc: "Generates one short text to confirm that it works.",
+    manualSummary: "If it does not work (commands to run by hand)",
+    manualLocalDesc:
+      "Run these in Command Prompt (or PowerShell), from top to bottom. Then press “Check again”.",
+    manualRemoteDesc:
+      "Run these in Command Prompt (or PowerShell) on the other PC, from top to bottom. Then press “Check again”.",
+    bannerChecking: "Checking the status",
+    bannerBusy: "Setting up",
+    bannerReady: "Ready to use",
+    bannerReadyDesc: "{{model}} (context length {{length}})",
+    bannerReadyDescNoLength: "{{model}}",
+    bannerReadyNotSelected:
+      "Choose “LM Studio” as the provider above to use it for auxiliary generation.",
+    bannerNeedsUrl: "Enter the URL of the other PC",
+    bannerNeedsUrlDesc: "Enter it in step 4, then press “Set up”.",
+    bannerNotInstalled: "LM Studio was not found",
+    bannerNotInstalledDesc:
+      "Install LM Studio, start it once, then press “Set up”.",
+    bannerStopped: "The LM Studio server is not running",
+    bannerStoppedDesc: "Press “Set up” to start it.",
+    bannerUnreachable: "Cannot reach LM Studio on the other PC",
+    bannerUnreachableDesc:
+      "Check that the server is running on the other PC and that the URL is correct.",
+    bannerUnauthorized: "Authentication is required",
+    bannerUnauthorizedNoToken:
+      "Authentication is on in LM Studio. Enter the API token.",
+    bannerUnauthorizedWrongToken:
+      "The API token is wrong. Enter the token you created in LM Studio again.",
+    bannerUnexpected: "LM Studio returned an unexpected response",
+    bannerUnexpectedDesc: "Check that the address is an LM Studio server.",
+    bannerIncomplete: "Setup is not finished",
+    bannerIncompleteDesc: "Press “Set up” to do the remaining steps.",
+    bannerDownloading: "Downloading the model",
+    bannerFailed: "Setup failed",
+    actionSaving: "Saving your input",
+    actionChecking: "Checking LM Studio",
+    actionStarting: "Starting the LM Studio server",
+    actionDownloading: "Downloading the model",
+    actionLoading: "Loading the model (this can take about a minute)",
+    actionTesting: "Running a test generation",
+    errors: {
+      lmstudio_url_invalid:
+        "The URL is not valid. Enter it like http://192.168.1.20:1234.",
+      lmstudio_url_not_local:
+        "Only addresses on your local network are allowed (not servers on the internet).",
+      lmstudio_url_unspecified:
+        "0.0.0.0 is a listen address. Enter the IP address of the other PC.",
+      lmstudio_not_configured: "The URL of the other PC is not entered.",
+      lmstudio_unreachable:
+        "Could not reach the LM Studio server. Check that the server is running.",
+      lmstudio_timeout: "LM Studio did not respond in time.",
+      lmstudio_unauthorized: "The API token is wrong or missing.",
+      lmstudio_model_not_found:
+        "The model was not found. Check the model name.",
+      lmstudio_model_not_downloaded: "The model is not downloaded yet.",
+      lmstudio_empty_response:
+        "The model returned an empty response. Try again or choose another model.",
+      lmstudio_cli_not_found:
+        "LM Studio was not found. Install LM Studio and start it once.",
+      lmstudio_start_failed:
+        "Could not start the server. Open LM Studio and try again.",
+      lmstudio_not_local:
+        "The server can be started only when LM Studio runs on this PC.",
+      lmstudio_download_failed:
+        "The download failed. Check free disk space and your network, then try again.",
+      lmstudio_download_paused:
+        "The download is paused. Resume it in LM Studio, then press “Set up” again.",
+      lmstudio_download_unsupported:
+        "This LM Studio cannot download from here. Download the model in LM Studio, then try again.",
+      lmstudio_unexpected:
+        "LM Studio returned an unexpected response. Check that the address is an LM Studio server.",
+      lmstudio_error: "LM Studio reported an error: {{message}}",
+      unknown: "An error occurred: {{message}}",
+    },
+  },
   auxTextProviderUnavailable:
     "The chosen provider is no longer configured, so auxiliary generation runs on NovelAI.",
   auxTextProviderNotInUse:
     "With the current setup no text is generated with NovelAI, so this setting has no effect.",
   novelaiAutoGeneration: "Use the previous behavior with NovelAI",
+  novelaiAutoGenerationChip: "Caution",
+  novelaiAutoGenerationCaution:
+    "Turning this on may get your NovelAI account suspended or otherwise restricted.",
   novelaiAutoGenerationDesc:
     "With NovelAI, each press of Draw draws exactly one image and NovelAI text generation runs only once per action, following NovelAI's API usage policy (Preference Memory generation is turned off). When on, automatic and batch generation work as in earlier versions and Preference Memory generation is available again.",
   novelaiAutoGenerationWarning:
     "NovelAI's API usage policy asks that every generation be started by a person. The behavior turned on here includes generation that does not follow this policy, so your NovelAI account may be suspended or otherwise restricted.",
+  novelaiAutoGenerationDisclaimer:
+    "TSF Closet and its author accept no liability for any damage or loss arising from using the app with this setting turned on.",
   novelaiAutoGenerationConfirmTitle: "Switch back to the previous behavior?",
   novelaiAutoGenerationConfirmBody:
     "Please read this and decide for yourself. You can turn it off again at any time.",

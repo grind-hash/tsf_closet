@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import { SettingsProvider } from "../../contexts/SettingsContext";
@@ -53,10 +54,13 @@ afterEach(() => {
 });
 
 function renderSettings() {
+  // 注記の「設定を開く」が画面を移るので、ルーターの中で描く
   return render(
-    <SettingsProvider>
-      <CharacterChatRealWorldSettings />
-    </SettingsProvider>,
+    <MemoryRouter>
+      <SettingsProvider>
+        <CharacterChatRealWorldSettings />
+      </SettingsProvider>
+    </MemoryRouter>,
   );
 }
 
@@ -161,6 +165,10 @@ describe("CharacterChatRealWorldSettings", () => {
     );
     expect(note.textContent).toMatch(/「補助の文章生成」/);
     expect(screen.getAllByRole("note")).toHaveLength(1);
+    // 送り先を変える設定へ、ボタンで行ける
+    expect(
+      screen.getByRole("button", { name: "設定の「NovelAI の利用」を開く" }),
+    ).toBeTruthy();
     // スイッチは操作できるまま
     expect(webSearchSwitch().disabled).toBe(false);
   });

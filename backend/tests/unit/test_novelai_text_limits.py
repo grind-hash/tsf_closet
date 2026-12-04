@@ -57,6 +57,21 @@ def test_unconfigured_aux_choice_does_not_lift_the_limit(novelai_only) -> None:
     assert _limits() == (True, True, True)
 
 
+def test_lmstudio_lifts_the_aux_limits_only_after_setup(novelai_only) -> None:
+    from gateway.services import lmstudio_config
+
+    routing.set_aux_text_provider("lmstudio")
+    # 選んだだけでは変わらない
+    assert _limits() == (True, True, True)
+    assert providers.novelai_text_blocked_modes() == ["memory"]
+
+    # 準備でモデルが決まると、補助とタグづくりの制限が外れる
+    lmstudio_config.set_lmstudio_config(mode="local", model="google/gemma-4-e4b")
+    assert _limits() == (True, False, False)
+    assert text_attempts(3, aux=True) == 3
+    assert providers.novelai_text_blocked_modes() == []
+
+
 def test_tag_conversion_is_limited_even_when_text_is_elsewhere(
     novelai_only, monkeypatch
 ) -> None:
@@ -75,6 +90,7 @@ def test_novelai_text_with_other_images_limits_text_only(
     assert _limits() == (True, True, False)
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 def test_previous_behavior_lifts_every_limit(novelai_only) -> None:
     guard.set_novelai_auto_generation(True)
     assert _limits() == (False, False, False)
@@ -187,6 +203,7 @@ async def test_fake_novelai_refuses_other_destinations(
     assert novelai_text_attempts.attempts == 0
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 def test_settings_api_reports_the_limits(novelai_only, monkeypatch) -> None:
     import importlib
 

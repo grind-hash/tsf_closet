@@ -265,6 +265,9 @@ export interface SettingsState {
   // NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか。既定は 1 回の操作で 1 枚。
   // バックエンドの users に保存し、localStorage には書かない
   novelaiAutoGeneration: boolean;
+  // 設定「NovelAI でも以前の動きを使う」を画面に出すか。バックエンドのソースで決まり
+  // (novelai_auto_generation_available)、配布するものでは false。localStorage には書かない
+  novelaiAutoGenerationAvailable: boolean;
   // バックエンドのユーザー設定(novelaiAutoGeneration など)を読み終えたか。localStorage には書かない
   userSettingsLoaded: boolean;
   // いまの設定で止めるモード(1 回の操作で NovelAI の文章生成を何回も送るもの)。
@@ -275,6 +278,9 @@ export interface SettingsState {
   // そのまま持つ。localStorage には書かない
   novelaiMainTextLimited: boolean;
   novelaiAuxTextLimited: boolean;
+  // いまの構成で NovelAI で文章を生成しているか(バックエンドの novelai_text_in_use)。
+  // localStorage には書かない
+  novelaiTextInUse: boolean;
 
   // メモリ機能: ユーザーの好み・性的嗜好を保持するテキスト
   memoryText: string | null;
@@ -363,6 +369,7 @@ type SettingsAction =
         blockedModes: string[];
         mainTextLimited: boolean;
         auxTextLimited: boolean;
+        textInUse: boolean;
       };
     }
   | {
@@ -433,10 +440,12 @@ export const defaultState: SettingsState = {
   historyLookbackCount: 10,
   historyLookbackTargets: { ...DEFAULT_HISTORY_LOOKBACK_TARGETS },
   novelaiAutoGeneration: false,
+  novelaiAutoGenerationAvailable: false,
   userSettingsLoaded: false,
   novelaiTextBlockedModes: [],
   novelaiMainTextLimited: false,
   novelaiAuxTextLimited: false,
+  novelaiTextInUse: false,
   memoryText: null,
 };
 
@@ -626,6 +635,7 @@ function settingsReducer(
         novelaiTextBlockedModes: action.payload.blockedModes,
         novelaiMainTextLimited: action.payload.mainTextLimited,
         novelaiAuxTextLimited: action.payload.auxTextLimited,
+        novelaiTextInUse: action.payload.textInUse,
       };
     case "SET_NOVELAI_AUTO_GENERATION":
       return { ...state, novelaiAutoGeneration: action.payload };
@@ -909,10 +919,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             ttsOutputFormat: data.tts_output_format ?? "wav",
             historyLookbackCount: data.history_lookback_count ?? 10,
             novelaiAutoGeneration: data.novelai_auto_generation ?? false,
+            novelaiAutoGenerationAvailable:
+              data.novelai_auto_generation_available ?? false,
             userSettingsLoaded: true,
             novelaiTextBlockedModes: data.novelai_text_blocked_modes ?? [],
             novelaiMainTextLimited: data.novelai_main_text_limited ?? false,
             novelaiAuxTextLimited: data.novelai_aux_text_limited ?? false,
+            novelaiTextInUse: data.novelai_text_in_use ?? false,
           },
         });
       } catch (error) {
@@ -971,6 +984,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         novelaiTextBlockedModes: _ignored13,
         novelaiMainTextLimited: _ignored14,
         novelaiAuxTextLimited: _ignored15,
+        novelaiTextInUse: _ignored16,
+        novelaiAutoGenerationAvailable: _ignored17,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1439,6 +1454,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           blockedModes: data.novelai_text_blocked_modes ?? [],
           mainTextLimited: data.novelai_main_text_limited ?? false,
           auxTextLimited: data.novelai_aux_text_limited ?? false,
+          textInUse: data.novelai_text_in_use ?? false,
         },
       });
     } catch (error) {

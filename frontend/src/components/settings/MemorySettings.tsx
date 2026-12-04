@@ -16,6 +16,7 @@ import { useSettings } from "../../contexts/SettingsContext";
 import { isNovelaiTextModeBlocked } from "../../utils/novelaiTextPolicy";
 import MemoryGenerateConfirmModal from "../MemoryGenerateConfirmModal";
 import MemoryGenerationProgressModal from "../MemoryGenerationProgressModal";
+import NovelaiSettingsLink from "./NovelaiSettingsLink";
 import "./MemorySettings.css";
 
 const SESSION_COUNT_OPTIONS = [10, 20, 30, 50, 100] as const;
@@ -144,9 +145,12 @@ export default function MemorySettings() {
       </button>
 
       {generationBlocked && (
-        <p className="memory-settings__note">
-          {t("novelaiTextPolicy.memoryBlocked")}
-        </p>
+        <>
+          <p className="memory-settings__note">
+            {t("novelaiTextPolicy.memoryBlocked")}
+          </p>
+          <NovelaiSettingsLink />
+        </>
       )}
 
       {startError && <p className="memory-settings__error">{startError}</p>}

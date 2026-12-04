@@ -4,6 +4,7 @@
 
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useSettings } from "../../contexts/SettingsContext";
 import {
   SETTINGS_CATEGORIES,
   type SettingsCategoryId,
@@ -63,6 +64,7 @@ export default function SettingsNav({
   matchCounts,
 }: SettingsNavProps) {
   const { t } = useTranslation();
+  const { state } = useSettings();
   const activeButtonRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -166,6 +168,15 @@ export default function SettingsNav({
                 <span className="settings-v2__category-label">
                   {t(category.titleKey)}
                 </span>
+                {/* ほかのカテゴリを見ていても、以前の動きで動いていると分かるようにする */}
+                {category.id === "novelai" && state.novelaiAutoGeneration && (
+                  <span
+                    className="settings-v2__category-flag"
+                    data-testid="settings-nav-previous-behavior"
+                  >
+                    {t("settings.novelaiPreviousBehaviorOn")}
+                  </span>
+                )}
                 {isSearching && (
                   <span className="settings-v2__category-count">{count}</span>
                 )}

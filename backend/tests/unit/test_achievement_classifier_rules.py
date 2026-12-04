@@ -37,6 +37,7 @@ def test_rule_classification(query: str, gender: str, categories: list[str]) -> 
     assert classify_for_achievement_by_rule(query, gender) == categories
 
 
+@pytest.mark.usefixtures("previous_behavior_available")
 def test_judge_limit_follows_where_the_judge_text_goes(monkeypatch) -> None:
     settings = providers.settings
     monkeypatch.setattr(settings, "openrouter_api_key", "sk-test")

@@ -89,7 +89,9 @@ def _novelai_providers(monkeypatch):
     monkeypatch.setattr(app_settings, "feeling_provider", "novelai")
     # 既存テストは手番・開幕で絵を続けて描き、文章も何回か生成する動き(設定
     # 「NovelAI でも以前の動きを使う」が ON のとき)を前提にしている。
-    # 1 枚ずつ描く動き・文章を 1 回にまとめる動きは個別テストで確かめる
+    # 1 枚ずつ描く動き・文章を 1 回にまとめる動きは個別テストで確かめる。
+    # 配布するものではこの設定を選べないので、選べる作りにしたうえで ON にする
+    monkeypatch.setattr(generation_guard, "NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE", True)
     monkeypatch.setattr(generation_guard, "_auto_generation", True)
     monkeypatch.setattr(adventure_module, "drawing_needs_click", lambda *_args: False)
 

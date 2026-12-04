@@ -115,6 +115,50 @@
   line-height: 1.5;
 }
 
+/* アカウントなどに影響しうる項目。枠で囲み、ほかの項目と見分けられるようにする */
+.settings-screen__item.settings-screen__item--caution,
+.settings-screen__item.settings-screen__item--caution:last-child {
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgb(217 154 54 / 45%);
+  border-radius: 10px;
+  background: rgb(217 154 54 / 5%);
+}
+
+/* 注意の印(項目のラベル・節の見出しに添える) */
+.settings-screen__caution-chip {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid rgb(217 154 54 / 45%);
+  border-radius: 999px;
+  background: rgb(217 154 54 / 12%);
+  color: #d9a95b;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.4;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.settings-screen__item-label > .settings-screen__caution-chip {
+  margin-left: 0;
+}
+
+/* OFF のあいだも出す、影響の一言 */
+.settings-screen__caution-text {
+  margin: 0.5rem 0 0;
+  color: #d9a95b;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.settings-screen__item--caution > .settings-screen__item-desc {
+  margin-top: 0.5rem;
+}
+
 /* 見出しの直後に置く、その節の使われ方の説明 */
 .settings-screen__section-note {
   margin: -0.25rem 0 0.75rem;
@@ -644,6 +688,20 @@
   min-width: 0;
 }
 
+/* 状態の印(以前の動きが ON など)。幅が変わるので行末に置く */
+.settings-v2__category-flag {
+  flex-shrink: 0;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid rgb(217 154 54 / 45%);
+  border-radius: 999px;
+  background: rgb(217 154 54 / 12%);
+  color: #d9a95b;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
 /* 検索中の一致件数。行末に置く */
 .settings-v2__category-count {
   flex-shrink: 0;
@@ -763,7 +821,8 @@
 
 .settings-screen--v2 .settings-screen__item > .settings-screen__choice-desc,
 .settings-screen--v2 .settings-screen__item > .settings-screen__font-preview,
-.settings-screen--v2 .settings-screen__item > .settings-screen__item-note {
+.settings-screen--v2 .settings-screen__item > .settings-screen__item-note,
+.settings-screen--v2 .settings-screen__item > .lmstudio-setup {
   grid-column: 1 / -1;
 }
 
@@ -819,6 +878,17 @@
 
 .settings-screen__segment:has(input:focus-visible) {
   box-shadow: inset 0 0 0 2px var(--accent-hover, #ff6b6b);
+}
+
+/* 処理中など、選び直せないあいだ */
+.settings-screen__segment.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.settings-screen__segment.is-disabled:not(.is-active):hover {
+  background-color: transparent;
+  color: var(--text-muted, #888);
 }
 
 /* 選んでいる選択肢の説明 */
