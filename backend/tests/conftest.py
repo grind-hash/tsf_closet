@@ -146,9 +146,11 @@ def _pin_provider_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     # 開発機の .env のトークンも使わせない
     monkeypatch.setattr(providers.settings, "lmstudio_api_key", "")
     lmstudio_config.set_lmstudio_config()
+    lmstudio_config.set_lmstudio_adult_content(False)
     lmstudio_client.reset_cache()
     yield
     lmstudio_config.set_lmstudio_config()
+    lmstudio_config.set_lmstudio_adult_content(False)
     lmstudio_client.reset_cache()
 
 

@@ -111,6 +111,7 @@ from .llm_json import (
     split_prose_and_json,
 )
 from .llm_service import llm_service
+from .lmstudio_config import lmstudio_adult_note_scope
 from .providers import novelai_aux_text_limited, text_attempts
 
 logger = logging.getLogger(__name__)
@@ -746,9 +747,13 @@ async def convert_change_to_tags(
     system_prompt, user_prompt = transform_tags_prompts(instruction, base_tags)
     for _ in range(text_attempts(HAKONIWA_CONVERT_TAGS_MAX_ATTEMPTS, aux=True)):
         try:
-            raw = await _generate_text(
-                system_prompt, user_prompt, novelai_model=novelai_model, max_tokens=400
-            )
+            with lmstudio_adult_note_scope():
+                raw = await _generate_text(
+                    system_prompt,
+                    user_prompt,
+                    novelai_model=novelai_model,
+                    max_tokens=400,
+                )
         except Exception as error:
             logger.warning(
                 "Hakoniwa tag conversion failed: %s: %s", type(error).__name__, error

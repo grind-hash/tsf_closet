@@ -203,6 +203,7 @@ from .llm_json import (
     validate_optional_json,
 )
 from .llm_service import llm_service
+from .lmstudio_config import lmstudio_adult_note_scope
 from .portrait_generation import (
     PORTRAIT_EXTRA_NEGATIVE,
     PORTRAIT_PROMPT_SUFFIX,
@@ -3314,28 +3315,29 @@ scene_tags contains only environment, camera, composition, lighting, and the obs
         identity_tags: str = "",
     ) -> AdventureVisualOutput:
         authored_scene_tags = str(turn_context.get("authored_scene_tags") or "").strip()
-        visual_output = await self._generate_structured_output(
-            AdventureVisualOutput,
-            system_prompt=self._visual_system_prompt(
-                language,
-                respect_clothing_layers=respect_clothing_layers,
-                romance=romance,
-                inventory_worn=inventory_worn,
-            ),
-            user_prompt=_visual_user_payload(
-                narrative=narrative,
-                turn_context=turn_context,
-                previous_visual=previous_visual,
-                appearance_lock=appearance_lock,
-                previous_image_tags=previous_image_tags,
-                romance_partner=romance_partner,
-                identity_tags=identity_tags,
-            ),
-            text_model=text_model,
-            error_code="invalid_image_prompt",
-            error_message="場面の見た目を解析できませんでした",
-            context={"fallback_appearance": appearance_lock},
-        )
+        with lmstudio_adult_note_scope():
+            visual_output = await self._generate_structured_output(
+                AdventureVisualOutput,
+                system_prompt=self._visual_system_prompt(
+                    language,
+                    respect_clothing_layers=respect_clothing_layers,
+                    romance=romance,
+                    inventory_worn=inventory_worn,
+                ),
+                user_prompt=_visual_user_payload(
+                    narrative=narrative,
+                    turn_context=turn_context,
+                    previous_visual=previous_visual,
+                    appearance_lock=appearance_lock,
+                    previous_image_tags=previous_image_tags,
+                    romance_partner=romance_partner,
+                    identity_tags=identity_tags,
+                ),
+                text_model=text_model,
+                error_code="invalid_image_prompt",
+                error_message="場面の見た目を解析できませんでした",
+                context={"fallback_appearance": appearance_lock},
+            )
         if authored_scene_tags:
             visual_output.scene_tags = _merge_scene_tags(
                 authored_scene_tags, visual_output.scene_tags

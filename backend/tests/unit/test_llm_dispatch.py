@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from gateway.consts.lmstudio import LMSTUDIO_ADULT_CONTENT_NOTE
 from gateway.services import aux_text_routing, lmstudio_config
 from gateway.services.llm_service import LLMResult, LLMService, LLMServiceError
 from gateway.settings.config import settings
@@ -149,6 +150,41 @@ async def test_aux_calls_go_to_lmstudio_and_main_text_stays(
     fakes.novelai.generate_text.assert_awaited_once()
     fakes.litellm.generate_text.assert_not_awaited()
     fakes.litellm.generate_feeling.assert_not_awaited()
+
+
+async def test_adult_content_note_is_added_only_in_its_scope_while_the_setting_is_on(
+    service, lmstudio_aux
+) -> None:
+    svc, fakes = service
+
+    with aux_text_routing.aux_text_scope():
+        # 設定が OFF なら、囲んでも足さない
+        with lmstudio_config.lmstudio_adult_note_scope():
+            await svc.generate_feeling("sys", "user")
+        lmstudio_config.set_lmstudio_adult_content(True)
+        # 設定が ON でも、囲んでいない生成には足さない
+        await svc.generate_feeling("sys", "user")
+        with lmstudio_config.lmstudio_adult_note_scope():
+            await svc.generate_feeling("sys", "user")
+        await svc.generate_feeling("sys", "user")
+    # 本文(NovelAI へ送る)は、囲んでも変えない
+    with lmstudio_config.lmstudio_adult_note_scope():
+        await svc.generate_feeling("sys", "user")
+
+    off, outside, noted, after = lmstudio_aux.bodies("/v1/chat/completions")
+    for body in (off, outside, after):
+        assert body["messages"][0] == {"role": "system", "content": "sys"}
+    # 元の指示のあとに足す(元の指示の決まりを先に読ませる)
+    assert noted["messages"] == [
+        {"role": "system", "content": f"sys\n{LMSTUDIO_ADULT_CONTENT_NOTE}"},
+        {"role": "user", "content": "user"},
+    ]
+    # 指示の側の歯止めを先に立て、未成年には当てはめない
+    assert "unless a rule above forbids it" in LMSTUDIO_ADULT_CONTENT_NOTE
+    assert "Never for minors" in LMSTUDIO_ADULT_CONTENT_NOTE
+    # NovelAI へ送る本文の指示は変えない
+    fakes.novelai.generate_text.assert_awaited_once()
+    assert "Adult content" not in str(fakes.novelai.generate_text.await_args)
 
 
 async def test_lmstudio_failure_is_an_llm_service_error_without_fallback(

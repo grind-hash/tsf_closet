@@ -6688,6 +6688,33 @@ def _companion_stream_run(
     return run, persisted
 
 
+async def test_visual_update_asks_for_the_adult_content_note(monkeypatch):
+    from gateway.services import lmstudio_config
+
+    service = AdventureService()
+    wanted: list[bool] = []
+
+    async def structured(model, **_kwargs):
+        wanted.append(lmstudio_config.lmstudio_adult_note_wanted())
+        return _companion_visual()
+
+    monkeypatch.setattr(service, "_generate_structured_output", structured)
+    lmstudio_config.set_lmstudio_adult_content(True)
+
+    await service._generate_visual_output(
+        narrative="n",
+        turn_context={},
+        previous_visual={},
+        appearance_lock="1boy",
+        language="ja",
+        text_model="glm-4-6",
+    )
+
+    # 囲むのは場面の更新だけ。抜けたあとは足さない
+    assert wanted == [True]
+    assert lmstudio_config.lmstudio_adult_note_wanted() is False
+
+
 def _companion_visual(
     *, scene_tags: str = "campus, bench", with_partner: bool = True
 ) -> AdventureVisualOutput:

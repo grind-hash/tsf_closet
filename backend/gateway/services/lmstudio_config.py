@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -49,6 +52,12 @@ class LMStudioConfig:
 
 
 _config = LMStudioConfig()
+# 成人向けの設定(NSFW モード)。つなぎ先とは別に持つ(つなぎ先の保存で変わらないように)
+_adult_content = False
+# 成人向けの文を足す生成の中にいるか(lmstudio_adult_note_scope)
+_adult_note_scope: ContextVar[bool] = ContextVar(
+    "lmstudio_adult_note_scope", default=False
+)
 
 
 def normalize_lmstudio_mode(value: object) -> str:
@@ -76,6 +85,35 @@ def set_lmstudio_config(
 
 def lmstudio_config() -> LMStudioConfig:
     return _config
+
+
+def set_lmstudio_adult_content(enabled: object) -> None:
+    """成人向けの設定(NSFW モード)を反映する(起動時と保存時)。"""
+    global _adult_content
+    _adult_content = bool(enabled)
+
+
+def lmstudio_adult_content() -> bool:
+    """成人向けの設定が ON か。"""
+    return _adult_content
+
+
+@contextmanager
+def lmstudio_adult_note_scope() -> Iterator[None]:
+    """この中で LM Studio へ送る指示に、成人向けの文を足す(設定が ON のときだけ)。
+
+    画像用のタグへ変換する生成を囲む。ほかの送り先へ送る指示は変わらない。
+    """
+    token = _adult_note_scope.set(True)
+    try:
+        yield
+    finally:
+        _adult_note_scope.reset(token)
+
+
+def lmstudio_adult_note_wanted() -> bool:
+    """いまの生成に成人向けの文を足すか(設定が ON で、スコープの中)。"""
+    return _adult_content and _adult_note_scope.get()
 
 
 def lmstudio_base_url() -> str:

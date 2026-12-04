@@ -9,6 +9,7 @@ import pytest
 
 from gateway.services import hakoniwa_generation as gen
 from gateway.services import hakoniwa_logic as logic
+from gateway.services import lmstudio_config
 from gateway.services.hakoniwa_prompts import (
     event_system_prompt,
     event_user_prompt,
@@ -180,6 +181,34 @@ async def test_convert_change_to_tags_retries_until_english(monkeypatch):
     tags = await gen.convert_change_to_tags("メイド服", "1boy", novelai_model=None)
 
     assert tags == "1girl, maid, long hair"
+
+
+@pytest.mark.asyncio
+async def test_only_the_look_tag_conversion_asks_for_the_adult_content_note(
+    monkeypatch,
+):
+    wanted: list[bool] = []
+
+    async def fake(system, user, *, novelai_model, max_tokens=1400):
+        wanted.append(lmstudio_config.lmstudio_adult_note_wanted())
+        return '{"changes": []}' if '{"changes"' in system else "1girl, maid"
+
+    monkeypatch.setattr(gen, "_generate_text", fake)
+    lmstudio_config.set_lmstudio_adult_content(True)
+
+    await gen.convert_change_to_tags("メイド服", "1girl", novelai_model=None)
+    await gen.plan_event_looks(
+        {"participants": ["a"], "title": "t", "narration": "n", "lines": []},
+        {"a": "葵"},
+        {"a": "1girl"},
+        "ja",
+        novelai_model=None,
+    )
+    # 設定が OFF なら、タグ変換でも足さない
+    lmstudio_config.set_lmstudio_adult_content(False)
+    await gen.convert_change_to_tags("メイド服", "1girl", novelai_model=None)
+
+    assert wanted == [True, False, False]
 
 
 def test_template_event_prefers_swap_templates_for_swap_pair():

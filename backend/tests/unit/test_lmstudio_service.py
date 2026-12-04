@@ -12,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from gateway.consts.lmstudio import LMSTUDIO_RECOMMENDED_MODEL
 from gateway.services import lmstudio_config as config
 from gateway.services import lmstudio_service as service_module
 from gateway.services.lmstudio_service import LMStudioService, LMStudioSetupError
@@ -362,7 +363,8 @@ async def test_status_for_this_pc(
     assert status["cli_found"] is True
     assert status["server"] == "ok"
     assert status["manageable"] is True
-    assert status["recommended_model"] == GEMMA
+    # おすすめは定数のモデル(サーバーに入っているかどうかとは別に返す)
+    assert status["recommended_model"] == LMSTUDIO_RECOMMENDED_MODEL
     assert status["models"] == [
         {
             "id": GEMMA,

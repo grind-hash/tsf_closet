@@ -23,6 +23,7 @@ from .history_context import clamp_history_lookback_count
 from .lmstudio_config import (
     normalize_lmstudio_base_url,
     normalize_lmstudio_mode,
+    set_lmstudio_adult_content,
     set_lmstudio_config,
 )
 from .novelai_generation_guard import (
@@ -324,6 +325,8 @@ class SettingsService:
     def _apply_generation_settings(current: dict) -> None:
         set_novelai_auto_generation(current["novelai_auto_generation"])
         set_aux_text_provider(current["aux_text_provider"])
+        # LM Studio へ送るタグ変換の指示に、成人向けの文を足すかどうか
+        set_lmstudio_adult_content(current["nsfw_mode"])
 
     @staticmethod
     def _apply_lmstudio_settings(user: User | None) -> None:
@@ -342,7 +345,7 @@ class SettingsService:
         """保存されている生成の設定を反映する(起動時)。
 
         「NovelAI でも以前の動きを使う」、「補助の文章生成」の送り先、LM Studio の
-        つなぎ先。
+        つなぎ先と、LM Studio へ送るタグ変換の指示に成人向けの文を足すかどうか(NSFW モード)。
         """
         async with async_session_factory() as session:
             result = await session.execute(

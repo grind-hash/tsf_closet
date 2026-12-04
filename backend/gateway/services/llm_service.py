@@ -17,11 +17,13 @@ from typing import Any, Literal, Protocol
 
 import httpx
 
+from ..consts.lmstudio import LMSTUDIO_ADULT_CONTENT_NOTE
 from ..settings.config import settings
 from .aux_text_routing import aux_text_scope
 from .cost_tracker import record_cost
 from .http_client import async_client
 from .llm_json import strip_code_fence
+from .lmstudio_config import lmstudio_adult_note_wanted
 from .model_execution_gate import model_execution_gate
 from .novelai_generation_guard import consume_novelai_text_generation
 from .providers import (
@@ -674,6 +676,14 @@ class _LMStudioTextClient:
         # NovelAI 向けに小さいことがあるため使わない(OpenRouter と同じ扱い)
         from . import lmstudio_client
 
+        if lmstudio_adult_note_wanted():
+            # 小さなモデルは成人向けの指示を黙って控えめに書き換えることがあるので、
+            # 画像用のタグへの変換では省かず書くよう明示する(元の指示の決まりが先)
+            system_prompt = (
+                f"{system_prompt}\n{LMSTUDIO_ADULT_CONTENT_NOTE}"
+                if system_prompt.strip()
+                else LMSTUDIO_ADULT_CONTENT_NOTE
+            )
         try:
             content, model = await lmstudio_client.generate(
                 build_chat_messages(system_prompt, user_prompt)

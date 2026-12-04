@@ -265,6 +265,27 @@ async def test_lmstudio_settings_persist_without_exposing_the_token(
     assert lmstudio_config.lmstudio_api_key() == ""
 
 
+async def test_nsfw_mode_is_mirrored_for_the_lmstudio_adult_content_note(
+    isolated_db,
+) -> None:
+    assert lmstudio_config.lmstudio_adult_content() is False
+
+    await settings_service.update_user_settings(nsfw_mode=True)
+    assert lmstudio_config.lmstudio_adult_content() is True
+
+    # つなぎ先の保存では変わらない
+    await settings_service.update_user_settings(lmstudio_model="google/gemma-4-e4b")
+    assert lmstudio_config.lmstudio_adult_content() is True
+
+    # 起動時の読み込みで保存値が戻る
+    lmstudio_config.set_lmstudio_adult_content(False)
+    await settings_service.load_generation_settings()
+    assert lmstudio_config.lmstudio_adult_content() is True
+
+    await settings_service.update_user_settings(nsfw_mode=False)
+    assert lmstudio_config.lmstudio_adult_content() is False
+
+
 async def test_changing_the_destination_clears_the_prepared_model(
     isolated_db,
 ) -> None:
