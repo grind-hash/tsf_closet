@@ -151,6 +151,7 @@ from .image_paths import resolve_stored_image_path
 from .litellm_client import LiteLLMClientError
 from .llm_json import strip_code_fence
 from .llm_service import LLMServiceError, llm_service
+from .lmstudio_config import lmstudio_adult_note_scope
 from .memory_prompts import build_memory_priority_instruction
 from .preset_sessions import (
     PresetSessionError,
@@ -1408,11 +1409,12 @@ class GameService:
             user_prompt = f"{user_prompt}\n\n{session_characters_section}"
 
         try:
-            result = await llm_service.generate_text(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                novelai_model_override=novelai_model_override,
-            )
+            with lmstudio_adult_note_scope():
+                result = await llm_service.generate_text(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    novelai_model_override=novelai_model_override,
+                )
             logger.info(
                 "画像のみプロンプト生成完了: provider=%s, cost=%s",
                 result.provider,
@@ -1808,11 +1810,12 @@ class GameService:
                 current_description=current_description,
                 nsfw_mode=nsfw_mode,
             )
-            result = await llm_service.generate_text(
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                novelai_model_override=novelai_model_override,
-            )
+            with lmstudio_adult_note_scope():
+                result = await llm_service.generate_text(
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    novelai_model_override=novelai_model_override,
+                )
             logger.info(
                 f"現実改変編集プロンプト生成完了: provider={result.provider}, cost={result.cost_usd}"
             )

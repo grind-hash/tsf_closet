@@ -1144,12 +1144,13 @@ async def convert_scene_to_tags(
         )
 
     try:
-        output = await generate_validated(
-            _SceneTagsOutput,
-            generate=generate,
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-        )
+        with lmstudio_adult_note_scope():
+            output = await generate_validated(
+                _SceneTagsOutput,
+                generate=generate,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
     except Exception as error:
         logger.warning(
             "Hakoniwa scene tags failed: %s: %s", type(error).__name__, error

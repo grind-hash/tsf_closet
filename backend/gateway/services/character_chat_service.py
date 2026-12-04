@@ -183,6 +183,7 @@ from .llm_json import (
     validate_optional_json,
 )
 from .llm_service import LLMServiceError, llm_service
+from .lmstudio_config import lmstudio_adult_note_scope
 from .portrait_generation import (
     PortraitGenerationError,
     generate_expression_bytes,
@@ -3038,22 +3039,23 @@ class CharacterChatService:
         clothing = str(appearance.get("clothing_tags") or "")
 
         async def _generate(rejected_tags: str | None) -> CharacterChatAppearanceOutput:
-            return await generate_validated(
-                CharacterChatAppearanceOutput,
-                generate=lambda system, user: _generate_text(
-                    system, user, text_model=text_model
-                ),
-                system_prompt=appearance_change_system_prompt(
-                    language, with_character_description=bool(described)
-                ),
-                user_prompt=appearance_change_user_prompt(
-                    identity_tags=identity,
-                    clothing_tags=clothing,
-                    request=request,
-                    rejected_tags=rejected_tags,
-                    character_description=described or None,
-                ),
-            )
+            with lmstudio_adult_note_scope():
+                return await generate_validated(
+                    CharacterChatAppearanceOutput,
+                    generate=lambda system, user: _generate_text(
+                        system, user, text_model=text_model
+                    ),
+                    system_prompt=appearance_change_system_prompt(
+                        language, with_character_description=bool(described)
+                    ),
+                    user_prompt=appearance_change_user_prompt(
+                        identity_tags=identity,
+                        clothing_tags=clothing,
+                        request=request,
+                        rejected_tags=rejected_tags,
+                        character_description=described or None,
+                    ),
+                )
 
         def _rejected(output: CharacterChatAppearanceOutput) -> list[str]:
             return non_english_tag_parts(output.identity_tags) + non_english_tag_parts(

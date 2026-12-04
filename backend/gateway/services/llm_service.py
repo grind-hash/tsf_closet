@@ -23,7 +23,7 @@ from .aux_text_routing import aux_text_scope
 from .cost_tracker import record_cost
 from .http_client import async_client
 from .llm_json import strip_code_fence
-from .lmstudio_config import lmstudio_adult_note_wanted
+from .lmstudio_config import lmstudio_adult_note_scope, lmstudio_adult_note_wanted
 from .model_execution_gate import model_execution_gate
 from .novelai_generation_guard import consume_novelai_text_generation
 from .providers import (
@@ -985,9 +985,10 @@ class LLMService:
                 system_prompt, user_prompt, model_override=novelai_model_override
             )
         else:
-            result = await self._client_for(provider).generate(
-                system_prompt, user_prompt, purpose="text"
-            )
+            with lmstudio_adult_note_scope():
+                result = await self._client_for(provider).generate(
+                    system_prompt, user_prompt, purpose="text"
+                )
             # 戻り値は文字列だけなので、料金はここで集計へ加算する
             record_cost(getattr(result, "cost_usd", None))
 
