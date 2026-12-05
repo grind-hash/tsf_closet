@@ -31,6 +31,7 @@ from .novelai_generation_guard import (
     set_novelai_auto_generation,
 )
 from .providers import aux_text_provider_options
+from .secret_box import decrypt_secret, encrypt_secret, is_encrypted
 
 DEFAULT_USER_ID = "default-user"
 
@@ -117,8 +118,11 @@ class SettingsService:
             ),
             "lmstudio_base_url": getattr(user, "lmstudio_base_url", None) or "",
             "lmstudio_model": getattr(user, "lmstudio_model", None) or "",
-            # トークンの中身は返さない(有無だけ)
-            "lmstudio_api_key_set": bool(getattr(user, "lmstudio_api_key", None)),
+            # トークンの中身は返さない(有無だけ)。鍵ファイルを無くして読めない保存値は
+            # 未設定として扱う
+            "lmstudio_api_key_set": bool(
+                decrypt_secret(getattr(user, "lmstudio_api_key", None))
+            ),
         }
 
     async def _get_user_settings_with_session(
@@ -310,7 +314,9 @@ class SettingsService:
             if lmstudio_model is not None:
                 user.lmstudio_model = lmstudio_model.strip() or None
             if lmstudio_api_key is not None:
-                user.lmstudio_api_key = lmstudio_api_key.strip() or None
+                # トークンは暗号化して保存する(services/secret_box を参照)
+                token = lmstudio_api_key.strip()
+                user.lmstudio_api_key = encrypt_secret(token) if token else None
 
             if has_updates:
                 await session.commit()
@@ -332,13 +338,14 @@ class SettingsService:
     def _apply_lmstudio_settings(user: User | None) -> None:
         """LM Studio のつなぎ先を実行時の設定へ写す。
 
-        トークンは API の応答に載せないため、直列化した値ではなく行から読む。
+        トークンは API の応答に載せないため、直列化した値ではなく行から読む
+        (保存値は暗号化してあるので、ここで元へ戻す)。
         """
         set_lmstudio_config(
             mode=getattr(user, "lmstudio_mode", None),
             base_url=getattr(user, "lmstudio_base_url", None),
             model=getattr(user, "lmstudio_model", None),
-            api_key=getattr(user, "lmstudio_api_key", None),
+            api_key=decrypt_secret(getattr(user, "lmstudio_api_key", None)),
         )
 
     async def load_generation_settings(self) -> None:
@@ -359,6 +366,28 @@ class SettingsService:
             )
             self._apply_generation_settings(current)
             self._apply_lmstudio_settings(user)
+            await self._encrypt_plain_lmstudio_api_key(session, user)
+
+    @staticmethod
+    async def _encrypt_plain_lmstudio_api_key(
+        session: AsyncSession, user: User | None
+    ) -> None:
+        """暗号化を入れる前に保存した平文のトークンを、暗号化した形へ直す(起動時)。
+
+        直せなくても起動は止めない(平文のままでも読める)。
+        """
+        stored = getattr(user, "lmstudio_api_key", None)
+        if user is None or not stored or is_encrypted(stored):
+            return
+        try:
+            user.lmstudio_api_key = encrypt_secret(stored)
+            await session.commit()
+        except Exception as exc:
+            logger.warning(
+                "could not encrypt the stored LM Studio token: %s: %s",
+                type(exc).__name__,
+                exc,
+            )
 
     async def get_self_profile(
         self,

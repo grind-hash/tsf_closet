@@ -46,7 +46,7 @@
 
   1. Extract the new version's archive
 
-     tar xzf tsf_closet_portable_vX.X.X_linux.tar.gz
+     tar xzf tsf_closet_vX.X.X_linux.tar.gz
 
      * Extract to a different location
        than the old folder

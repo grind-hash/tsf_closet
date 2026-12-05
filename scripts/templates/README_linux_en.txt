@@ -68,7 +68,7 @@
   1. Open a terminal, navigate to this folder,
      and run start.sh
 
-     cd /path/to/tsf_closet_portable
+     cd /path/to/tsf_closet
      ./start.sh
 
      * If you get a permission error:

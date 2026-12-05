@@ -128,7 +128,7 @@ FRONTEND_DIR="$REPO_ROOT/frontend"
 BACKEND_DIR="$REPO_ROOT/backend"
 TEMPLATES_DIR="$SCRIPT_DIR/templates"
 
-PACKAGE_NAME="tsf_closet_portable_v${VERSION}_${PROVIDER}_linux"
+PACKAGE_NAME="tsf_closet_v${VERSION}_${PROVIDER}_linux"
 OUTPUT_BASE="$(mkdir -p "$OUTPUT_DIR" && cd "$OUTPUT_DIR" && pwd)"
 PACKAGE_DIR="$OUTPUT_BASE/$PACKAGE_NAME"
 PYTHON_DIR="$PACKAGE_DIR/python_standalone"

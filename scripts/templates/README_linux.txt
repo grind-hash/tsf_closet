@@ -70,7 +70,7 @@
   1. ターミナルでこのフォルダに移動し、
      start.sh を実行します
 
-     cd /path/to/tsf_closet_portable
+     cd /path/to/tsf_closet
      ./start.sh
 
      ※ 権限エラーが出る場合:

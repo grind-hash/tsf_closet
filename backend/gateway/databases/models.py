@@ -91,7 +91,8 @@ class User(Base):
     aux_text_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # LM Studio のつなぎ先(services/lmstudio_config を参照)。mode は "local"(この PC。
     # NULL も同じ)か "remote"(LAN 内の別の PC)。base_url は remote のときの URL、
-    # model は準備で決めたモデル、api_key は設定画面で入れたトークン
+    # model は準備で決めたモデル、api_key は設定画面で入れたトークン(暗号化した形で
+    # 保存する。services/secret_box を参照)
     lmstudio_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
     lmstudio_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     lmstudio_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
