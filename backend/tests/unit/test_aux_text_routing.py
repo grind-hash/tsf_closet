@@ -6,9 +6,10 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import BaseModel
+from sqlalchemy import text
 
 from gateway.services import aux_text_routing as routing
-from gateway.services import lmstudio_config, providers
+from gateway.services import lmstudio_config, providers, secret_box
 from gateway.services.llm_json import StructuredOutputError, generate_validated
 from gateway.services.llm_service import LLMService
 from gateway.services.lmstudio_config import LMStudioConfigError
@@ -219,6 +220,11 @@ async def test_lmstudio_can_be_chosen_before_setup(isolated_db) -> None:
     assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.LMSTUDIO
 
 
+def _stored_lmstudio_api_key(db) -> str | None:
+    with db.sync_factory() as session:
+        return session.execute(text("SELECT lmstudio_api_key FROM users")).scalar_one()
+
+
 async def test_lmstudio_settings_persist_without_exposing_the_token(
     isolated_db,
 ) -> None:
@@ -241,6 +247,11 @@ async def test_lmstudio_settings_persist_without_exposing_the_token(
     assert "lmstudio_api_key" not in updated
     assert lmstudio_config.lmstudio_api_key() == "sk-lm-secret-token"
     assert lmstudio_config.lmstudio_base_url() == "http://192.168.11.112:1234"
+    # DB には暗号化した形で入る(空白を除いた値を暗号化する)
+    stored = _stored_lmstudio_api_key(isolated_db)
+    assert secret_box.is_encrypted(stored)
+    assert "sk-lm-secret-token" not in stored
+    assert secret_box.decrypt_secret(stored) == "sk-lm-secret-token"
 
     await settings_service.update_user_settings(lmstudio_model="google/gemma-4-e4b")
     assert lmstudio_config.lmstudio_text_configured() is True
@@ -263,6 +274,55 @@ async def test_lmstudio_settings_persist_without_exposing_the_token(
     cleared = await settings_service.update_user_settings(lmstudio_api_key="")
     assert cleared["lmstudio_api_key_set"] is False
     assert lmstudio_config.lmstudio_api_key() == ""
+    assert _stored_lmstudio_api_key(isolated_db) is None
+
+
+async def test_plain_token_saved_before_encryption_is_encrypted_at_startup(
+    isolated_db,
+) -> None:
+    await settings_service.update_user_settings(lmstudio_api_key="sk-lm-old-token")
+    # 暗号化を入れる前の版が保存した平文に戻す
+    with isolated_db.sync_factory() as session:
+        session.execute(text("UPDATE users SET lmstudio_api_key = 'sk-lm-old-token'"))
+        session.commit()
+    lmstudio_config.set_lmstudio_config()
+
+    await settings_service.load_generation_settings()
+
+    # 平文のままでも読めて、保存値は暗号化した形へ直る
+    assert lmstudio_config.lmstudio_api_key() == "sk-lm-old-token"
+    stored = _stored_lmstudio_api_key(isolated_db)
+    assert secret_box.is_encrypted(stored)
+    assert secret_box.decrypt_secret(stored) == "sk-lm-old-token"
+    current = await settings_service.get_user_settings()
+    assert current["lmstudio_api_key_set"] is True
+
+    # 次の起動では、そのまま読める
+    lmstudio_config.set_lmstudio_config()
+    await settings_service.load_generation_settings()
+    assert lmstudio_config.lmstudio_api_key() == "sk-lm-old-token"
+    assert _stored_lmstudio_api_key(isolated_db) == stored
+
+
+async def test_token_is_unset_when_the_key_file_is_lost(isolated_db) -> None:
+    await settings_service.update_user_settings(lmstudio_api_key="sk-lm-secret-token")
+    # DB だけを写し、鍵ファイルを持ってこなかった場合
+    (isolated_db.path.parent / secret_box.SECRET_KEY_FILE_NAME).unlink()
+    lmstudio_config.set_lmstudio_config()
+
+    await settings_service.load_generation_settings()
+
+    assert lmstudio_config.lmstudio_api_key() == ""
+    assert lmstudio_config.lmstudio_api_key_source() == "none"
+    current = await settings_service.get_user_settings()
+    assert current["lmstudio_api_key_set"] is False
+
+    # 入れ直せば、新しい鍵ファイルで保存される
+    updated = await settings_service.update_user_settings(
+        lmstudio_api_key="sk-lm-new-token"
+    )
+    assert updated["lmstudio_api_key_set"] is True
+    assert lmstudio_config.lmstudio_api_key() == "sk-lm-new-token"
 
 
 async def test_nsfw_mode_is_mirrored_for_the_lmstudio_adult_content_note(

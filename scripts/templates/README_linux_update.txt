@@ -49,7 +49,7 @@
   1. 新しいバージョンのアーカイブファイルを
      展開（解凍）します
 
-     tar xzf tsf_closet_portable_vX.X.X_linux.tar.gz
+     tar xzf tsf_closet_vX.X.X_linux.tar.gz
 
      ※ 旧フォルダとは別の場所に展開してください
      ※ フォルダのパスに日本語や特殊文字を

@@ -31,6 +31,7 @@ from gateway.services import (
     lmstudio_client,
     lmstudio_config,
     providers,
+    secret_box,
 )
 from gateway.services import llm_service as llm_service_module
 from gateway.services import novelai_generation_guard as generation_guard
@@ -80,9 +81,15 @@ def isolated_db(
     """全テーブルを作成した一時 SQLite を用意し、gateway 全体の session factory を向ける。
 
     async engine は NullPool にして接続を保持しないため、同期フィクスチャのまま
-    後始末できる。
+    後始末できる。保存値を暗号化する鍵ファイル(secret_box)も、本番と同じく DB と
+    同じフォルダに置く。
     """
     db_path = tmp_path / "test.sqlite"
+    monkeypatch.setattr(
+        secret_box,
+        "secret_key_path",
+        lambda: tmp_path / secret_box.SECRET_KEY_FILE_NAME,
+    )
 
     sync_engine = create_engine(f"sqlite:///{db_path}", future=True)
     event.listen(sync_engine, "connect", _enable_foreign_keys)
@@ -146,6 +153,22 @@ def _refuse_default_database() -> None:
     db_base.sync_session_factory.configure(
         bind=create_engine("sqlite://", creator=_refuse_sync_connection)
     )
+
+
+def _refuse_default_secret_key() -> Path:
+    raise RuntimeError(
+        "テストが既定の鍵ファイル (data/secret.key) を使おうとした。"
+        "isolated_db を使うか、secret_box.secret_key_path を差し替える"
+    )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _block_default_secret_key() -> None:
+    """保存値を暗号化する鍵ファイルを、開発者の data フォルダで読み書きさせない。
+
+    鍵が要るテストは ``isolated_db`` を使うか、テストの中で鍵ファイルの場所を差し替える。
+    """
+    secret_box.secret_key_path = _refuse_default_secret_key
 
 
 @pytest.fixture(autouse=True)

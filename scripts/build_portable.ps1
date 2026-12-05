@@ -110,7 +110,7 @@ $FrontendDir = Join-Path $RepoRoot "frontend"
 $BackendDir = Join-Path $RepoRoot "backend"
 $TemplatesDir = Join-Path $PSScriptRoot "templates"
 
-$PackageName = "tsf_closet_portable_v${Version}_${Provider}"
+$PackageName = "tsf_closet_v${Version}_${Provider}"
 $OutputBase = Resolve-Path -Path $OutputDir -ErrorAction SilentlyContinue
 if (-not $OutputBase) {
     $OutputBase = Join-Path $RepoRoot $OutputDir

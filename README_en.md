@@ -217,7 +217,7 @@ Build portable packages for Windows / Linux. Run the commands below from the rep
 | `-SkipFrontend` | Skip frontend build                   | —         |
 | `-SkipPython`   | Skip Python environment setup         | —         |
 
-Output: `dist/tsf_closet_portable_v{Version}_{Provider}/`
+Output: `dist/tsf_closet_v{Version}_{Provider}/`
 
 ### Linux
 
@@ -227,7 +227,7 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 
 `--provider` accepts `novelai`, `selfhost`, or `openrouter`. Other options include `--force`, `--no-archive`, `--skip-frontend`, and `--skip-python`. Building requires Node.js / npm, curl, tar, bc, and related system tools.
 
-Output: `dist/tsf_closet_portable_v{Version}_{Provider}_linux/` (archived as `.tar.gz`).
+Output: `dist/tsf_closet_v{Version}_{Provider}_linux/` (archived as `.tar.gz`).
 
 Both OS packages include Python and the built frontend. Generation APIs, selfhost servers, and speech engines must be provided separately.
 

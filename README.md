@@ -217,7 +217,7 @@ Windows / Linux 向けのポータブル配布パッケージを作成できま�
 | `-SkipFrontend` | フロントエンドビルドをスキップ        | —          |
 | `-SkipPython`   | Python 環境構築をスキップ             | —          |
 
-出力先: `dist/tsf_closet_portable_v{Version}_{Provider}/`
+出力先: `dist/tsf_closet_v{Version}_{Provider}/`
 
 ### Linux
 
@@ -227,7 +227,7 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 
 `--provider` は `novelai` / `selfhost` / `openrouter` を指定できます。`--force`、`--no-archive`、`--skip-frontend`、`--skip-python` にも対応します。ビルドには Node.js / npm、curl、tar、bc などが必要です。
 
-出力先: `dist/tsf_closet_portable_v{Version}_{Provider}_linux/`（アーカイブは `.tar.gz`）。
+出力先: `dist/tsf_closet_v{Version}_{Provider}_linux/`（アーカイブは `.tar.gz`）。
 
 両 OS とも Python とビルド済みフロントエンドを同梱します。生成 API、セルフホスト用サーバー、音声合成エンジンは別途必要です。
 
