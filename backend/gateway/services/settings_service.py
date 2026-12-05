@@ -14,8 +14,8 @@ from ..consts.novelai_text_models import DEFAULT_NOVELAI_TEXT_MODEL
 from ..databases.base import async_session_factory
 from ..databases.models import User
 from .aux_text_routing import (
+    AUX_TEXT_PROVIDER_CHOICES,
     AUX_TEXT_PROVIDER_DEFAULT,
-    AUX_TEXT_PROVIDERS_SET_UP_IN_APP,
     normalize_aux_text_provider,
     set_aux_text_provider,
 )
@@ -30,7 +30,6 @@ from .novelai_generation_guard import (
     novelai_auto_generation_available,
     set_novelai_auto_generation,
 )
-from .providers import aux_text_provider_options
 from .secret_box import decrypt_secret, encrypt_secret, is_encrypted
 
 DEFAULT_USER_ID = "default-user"
@@ -283,15 +282,13 @@ class SettingsService:
             if aux_text_provider is not None:
                 if aux_text_provider == AUX_TEXT_PROVIDER_DEFAULT:
                     user.aux_text_provider = None
-                elif (
-                    aux_text_provider in AUX_TEXT_PROVIDERS_SET_UP_IN_APP
-                    or aux_text_provider in aux_text_provider_options()
-                ):
+                elif aux_text_provider in AUX_TEXT_PROVIDER_CHOICES:
+                    # 準備(設定ファイルへの記入や LM Studio の準備)が済む前でも選んでおける。
+                    # 済むまでは route_text_provider が回さず、補助も NovelAI で行う
                     user.aux_text_provider = aux_text_provider
                 else:
-                    # 設定の無い送り先は選ばせない(呼ぶと失敗するため)
                     raise ValueError(
-                        f"Aux text provider '{aux_text_provider}' is not configured."
+                        f"Unknown aux text provider '{aux_text_provider}'."
                     )
 
             # LM Studio のつなぎ先。場所か URL を変えたら、準備で決めたモデルは消す

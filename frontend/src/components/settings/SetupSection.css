@@ -1,0 +1,146 @@
+/* 「補助の文章生成」の、送り先ごとの「準備」の欄(畳める)。
+   枠と背景は音声合成の設定(.speech-settings__guide)と共通 */
+.setup-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.setup-section {
+  padding: 0;
+}
+
+.setup-section__summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.75rem 0.85rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.setup-section__summary::-webkit-details-marker {
+  display: none;
+}
+
+/* 開閉の印(右向き。開くと下向き) */
+.setup-section__summary::before {
+  content: "";
+  flex: none;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin: 0 0.15rem;
+  border: solid var(--text-muted, #aaa);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+.setup-section[open] > .setup-section__summary::before {
+  transform: rotate(45deg);
+}
+
+.setup-section__summary:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+
+.setup-section__title {
+  color: var(--text-color, #eee);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.setup-section__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  margin-left: auto;
+  color: var(--text-muted, #aaa);
+  font-size: 0.82rem;
+  text-align: right;
+}
+
+.setup-section[open] > .setup-section__summary .setup-section__status {
+  display: none;
+}
+
+.setup-section__dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--text-muted, #888);
+}
+
+.setup-section__status--ready .setup-section__dot {
+  background: #34d399;
+}
+
+.setup-section__status--error .setup-section__dot {
+  background: #f87171;
+}
+
+.setup-section__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+  padding: 0 0.85rem 0.85rem;
+}
+
+.setup-section__text {
+  margin: 0;
+  color: var(--text-muted, #aaa);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+/* 番号つきの手順 */
+.setup-section__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding-left: 1.3rem;
+  color: var(--text-muted, #aaa);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+.setup-section__steps > li {
+  min-width: 0;
+}
+
+.setup-section__link {
+  display: inline-block;
+  margin-top: 0.4rem;
+  text-decoration: none;
+}
+
+/* コピーして使うコマンドや設定の行 */
+.setup-command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.setup-command__text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--bg-color, #1a1a2e) 88%, #ffffff 12%);
+  color: var(--text-color, #eee);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  /* 設定の行は複数行で渡す */
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}

@@ -277,6 +277,56 @@ describe("LmStudioSetup", () => {
     expect(api.downloadLmStudioModel).not.toHaveBeenCalled();
   });
 
+  it("送り先に選んでいるあいだだけ開き、畳んだ行にも状態を出す", async () => {
+    queueStatuses(READY);
+    const { rerender } = render(
+      <LmStudioSetup selected={false} onChanged={vi.fn()} pollIntervalMs={0} />,
+    );
+
+    const title = await screen.findByText("LM Studio の準備");
+    const section = title.closest("details");
+    if (!section) throw new Error("section not found");
+    expect(section.open).toBe(false);
+    // 開かなくても、準備が済んでいることが分かる
+    await waitFor(() =>
+      expect(
+        within(section.querySelector("summary") as HTMLElement).getByText(
+          "利用できます",
+        ),
+      ).toBeTruthy(),
+    );
+
+    rerender(
+      <LmStudioSetup selected={true} onChanged={vi.fn()} pollIntervalMs={0} />,
+    );
+    await waitFor(() => expect(section.open).toBe(true));
+  });
+
+  it("速さの目安を参考値として載せ、既定のモデルに印を付ける", async () => {
+    queueStatuses(makeStatus());
+    renderSetup();
+
+    const summary = await screen.findByText("速さの目安（参考値）");
+    const details = summary.closest("details");
+    if (!details) throw new Error("speed guide not found");
+    // 開かなければ見えない(縦に長くしない)
+    expect(details.open).toBe(false);
+    expect(details.querySelectorAll("li")).toHaveLength(5);
+    expect(details.textContent).toContain(
+      "通常プレイで指示を送ってから絵が出るまで",
+    );
+    await waitFor(() =>
+      expect(
+        within(details).getAllByText(`モデル: ${GEMMA}（既定）`),
+      ).toHaveLength(4),
+    );
+    expect(within(details).getByText("モデル: google/gemma-3-1b")).toBeTruthy();
+    // ダウンロードに時間がかかることは、開かなくても見える手順に書く
+    expect(step(/モデルをダウンロードする/).textContent).toContain(
+      "1 時間以上かかることがあります",
+    );
+  });
+
   it("状態を読めなかったときは、やり直し方を案内し、確かめ直すと進める", async () => {
     api.getLmStudioStatus.mockRejectedValue(new Error("Failed to fetch"));
     renderSetup();
