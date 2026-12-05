@@ -236,7 +236,7 @@ export const settings = {
     "設定ファイルの OPENROUTER_LLM_MODEL のモデルで生成します。API 料金がかかり、料金の表示に加わります。モデルによっては成人向けの内容を断ることがあります。",
   auxTextProviderLmstudio: "LM Studio",
   auxTextProviderLmstudioDesc:
-    "この PC か、LAN 内の別の PC で動かす LM Studio で生成します。API 料金はかかりません。速さは PC の性能しだいです。下の「LM Studio の準備」を済ませると使われます。",
+    "この PC か、LAN 内の別の PC で動かす LM Studio で生成します。API 料金はかかりません。速さは PC の性能しだいです。モデルによっては、成人向けの内容を控えめに書いたり、断ったりすることがあります。下の「LM Studio の準備」を済ませると使われます。",
   auxTextProviderLmstudioNotReady:
     "LM Studio の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「準備する」を押してください。",
   auxTextProviderSelfhost: "自分のサーバー（LiteLLM）",
@@ -245,7 +245,7 @@ export const settings = {
   lmstudio: {
     title: "LM Studio の準備",
     intro:
-      "LM Studio は、自分の PC で文章生成のモデルを動かす無料のアプリです。下の手順のうち、ここでできるものは「準備する」がまとめて行います。",
+      "LM Studio は、自分の PC で文章生成のモデルを動かす無料のアプリです。下の手順のうち、ここでできるものは「準備する」ボタンでまとめて進められます。",
     location: "LM Studio を動かす場所",
     locationLocal: "この PC",
     locationLocalDesc: "TSF Closet と同じ PC で LM Studio を動かします。",
@@ -253,8 +253,8 @@ export const settings = {
     locationRemoteDesc:
       "家の中の別の PC で LM Studio を動かし、ネットワーク越しに使います。",
     model: "使うモデル",
-    modelIsRecommended: "おすすめのモデルです。",
-    modelRecommendedIs: "おすすめのモデルは {{name}} です。",
+    modelIsRecommended: "既定のモデルです。",
+    modelRecommendedIs: "既定のモデルは {{name}} です。",
     url: "別の PC の URL",
     urlPlaceholder: "http://192.168.1.20:1234",
     urlHint:
@@ -284,10 +284,10 @@ export const settings = {
     stepStateTodo: "まだ",
     stepInstallLocal: "LM Studio を入れて、1 回起動する",
     stepInstallLocalDesc:
-      "インストールして 1 回起動すると、ここから操作できるようになります。",
+      "インストールして 1 回起動すると、ここから操作できるようになります。起動したら「状態を確かめ直す」を押してください。",
     stepInstallRemote: "別の PC に LM Studio を入れて、1 回起動する",
     stepServerLocal: "LM Studio のサーバーを起動する",
-    stepServerLocalDesc: "「準備する」が起動します。",
+    stepServerLocalDesc: "「準備する」ボタンで起動できます。",
     stepServerRemote: "別の PC でサーバーを起動する",
     stepServerRemoteDesc:
       "別の PC のコマンドプロンプト（または PowerShell）で、次のコマンドを実行します。Windows のファイアウォールの確認が出たら、プライベート ネットワークを許可してください。",
@@ -299,7 +299,7 @@ export const settings = {
     stepConnectRemote: "URL とトークンを入力する",
     stepDownload: "モデルをダウンロードする",
     stepDownloadDesc:
-      "「準備する」がダウンロードします（おすすめのモデルは約 6.3 GB）。",
+      "「準備する」ボタンでダウンロードできます（既定のモデルは約 6.3 GB）。",
     stepDownloadProgress: "{{percent}}%（{{done}} / {{total}} GB）",
     stepDownloadPaused:
       "ダウンロードが一時停止しています。LM Studio で再開してください。",
@@ -326,7 +326,7 @@ export const settings = {
     bannerNeedsUrlDesc: "手順 4 の欄に入力して、「準備する」を押します。",
     bannerNotInstalled: "LM Studio が見つかりません",
     bannerNotInstalledDesc:
-      "LM Studio を入れて 1 回起動してから、「準備する」を押してください。",
+      "LM Studio を入れて 1 回起動してから、「状態を確かめ直す」を押してください。",
     bannerStopped: "LM Studio のサーバーが起動していません",
     bannerStoppedDesc: "「準備する」を押すと起動します。",
     bannerUnreachable: "別の PC の LM Studio に届きません",
@@ -343,6 +343,8 @@ export const settings = {
     bannerIncompleteDesc: "「準備する」を押すと、残りの手順を進めます。",
     bannerDownloading: "モデルをダウンロードしています",
     bannerFailed: "準備できませんでした",
+    bannerFailedHint:
+      "うまくいかないときは、「状態を確かめ直す」を押すか、ページを読み込み直してから試してみてください。",
     actionSaving: "入力を保存しています",
     actionChecking: "LM Studio の状態を確かめています",
     actionStarting: "LM Studio のサーバーを起動しています",

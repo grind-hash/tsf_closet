@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -47,6 +48,8 @@ vi.mock("./SettingsView", async () => {
 });
 
 const GEMMA = "google/gemma-4-e4b";
+const FAILED_HINT =
+  "「状態を確かめ直す」を押すか、ページを読み込み直してから試してみてください";
 const TOKEN = "sk-lm-secret-token";
 
 const GEMMA_MODEL = {
@@ -116,6 +119,15 @@ async function pressPrepare() {
     expect((button as HTMLButtonElement).disabled).toBe(false),
   );
   fireEvent.click(button);
+}
+
+/** 別のウィンドウからこの画面へ戻ってきたことにする(状態の読み直しが始まるまで待つ) */
+async function returnToWindow() {
+  const calls = api.getLmStudioStatus.mock.calls.length;
+  await waitFor(() => {
+    fireEvent.focus(window);
+    expect(api.getLmStudioStatus.mock.calls.length).toBeGreaterThan(calls);
+  });
 }
 
 beforeEach(async () => {
@@ -229,6 +241,8 @@ describe("LmStudioSetup", () => {
     expect(
       within(banner()).getByText(/LM Studio でエラーが起きました: .*HTTP 500/),
     ).toBeTruthy();
+    // やり直し方を添える
+    expect(banner().textContent).toContain(FAILED_HINT);
     // 起動済み・ダウンロード済みなので、その段は呼ばない。後ろの段にも進まない
     expect(api.startLmStudioServer).not.toHaveBeenCalled();
     expect(api.downloadLmStudioModel).not.toHaveBeenCalled();
@@ -261,6 +275,82 @@ describe("LmStudioSetup", () => {
       ),
     ).toBeTruthy();
     expect(api.downloadLmStudioModel).not.toHaveBeenCalled();
+  });
+
+  it("状態を読めなかったときは、やり直し方を案内し、確かめ直すと進める", async () => {
+    api.getLmStudioStatus.mockRejectedValue(new Error("Failed to fetch"));
+    renderSetup();
+
+    expect(
+      await within(banner()).findByText("準備できませんでした"),
+    ).toBeTruthy();
+    expect(banner().textContent).toContain(FAILED_HINT);
+
+    queueStatuses(makeStatus());
+    fireEvent.click(screen.getByRole("button", { name: "状態を確かめ直す" }));
+
+    expect(await within(banner()).findByText("準備の途中です")).toBeTruthy();
+    expect(banner().textContent).not.toContain(FAILED_HINT);
+  });
+
+  it("LM Studio を入れて画面へ戻ると、押さなくても表示が追いつく", async () => {
+    queueStatuses(makeStatus({ server: "unreachable", cli_found: false }));
+    api.startLmStudioServer.mockRejectedValue(
+      new ApiError("not found", 400, "lmstudio_cli_not_found"),
+    );
+    renderSetup();
+
+    expect(
+      await within(banner()).findByText("LM Studio が見つかりません"),
+    ).toBeTruthy();
+    // 入れ終わったあとに押すボタンを、手順と帯の両方で案内する
+    const install = step(/LM Studio を入れて、1 回起動する/);
+    expect(install.className).toContain("--todo");
+    expect(install.textContent).toContain("「状態を確かめ直す」");
+    expect(banner().textContent).toContain("「状態を確かめ直す」");
+
+    // 入れる前に押して、失敗の表示が出ている
+    await pressPrepare();
+    expect(
+      await within(banner()).findByText("準備できませんでした"),
+    ).toBeTruthy();
+
+    // LM Studio を入れて 1 回起動し、この画面へ戻ってきた
+    queueStatuses(makeStatus({ server: "unreachable" }));
+    await returnToWindow();
+
+    expect(
+      await within(banner()).findByText(
+        "LM Studio のサーバーが起動していません",
+      ),
+    ).toBeTruthy();
+    expect(step(/LM Studio を入れて、1 回起動する/).className).toContain(
+      "--done",
+    );
+  });
+
+  it("画面へ戻っても状態が変わっていなければ、失敗の表示を残す", async () => {
+    queueStatuses(
+      makeStatus({
+        models: [{ ...GEMMA_MODEL, loaded: false, context_length: null }],
+      }),
+    );
+    api.loadLmStudioModel.mockRejectedValue(
+      new ApiError("LM Studio returned HTTP 500", 400, "lmstudio_error"),
+    );
+    renderSetup();
+
+    await pressPrepare();
+    expect(
+      await within(banner()).findByText("準備できませんでした"),
+    ).toBeTruthy();
+
+    await returnToWindow();
+    // 読み直しの結果が画面へ反映されるまで待つ
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(within(banner()).getByText("準備できませんでした")).toBeTruthy();
   });
 
   it("ダウンロードが失敗したら、読み込みへ進まない", async () => {
@@ -518,9 +608,9 @@ describe("LmStudioSetup", () => {
       "使うモデル",
     )) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe(GEMMA));
-    expect(screen.getByText("おすすめのモデルです。")).toBeTruthy();
+    expect(screen.getByText("既定のモデルです。")).toBeTruthy();
     fireEvent.change(select, { target: { value: other.id } });
-    expect(screen.getByText(`おすすめのモデルは ${GEMMA} です。`)).toBeTruthy();
+    expect(screen.getByText(`既定のモデルは ${GEMMA} です。`)).toBeTruthy();
     await pressPrepare();
 
     await waitFor(() =>

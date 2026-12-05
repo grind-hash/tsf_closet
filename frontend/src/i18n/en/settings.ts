@@ -238,7 +238,7 @@ export const settings = {
     "Uses the OPENROUTER_LLM_MODEL model from the config file. API fees apply and are added to the cost display. Some models may decline adult content.",
   auxTextProviderLmstudio: "LM Studio",
   auxTextProviderLmstudioDesc:
-    "Generates with LM Studio running on this PC or on another PC on your local network. There are no API fees. Speed depends on the PC. It is used once you finish “Set up LM Studio” below.",
+    "Generates with LM Studio running on this PC or on another PC on your local network. There are no API fees. Speed depends on the PC. Some models may tone down or decline adult content. It is used once you finish “Set up LM Studio” below.",
   auxTextProviderLmstudioNotReady:
     "LM Studio is not set up yet, so auxiliary generation still runs on NovelAI. Press “Set up” below.",
   auxTextProviderSelfhost: "Your own server (LiteLLM)",
@@ -247,7 +247,7 @@ export const settings = {
   lmstudio: {
     title: "Set up LM Studio",
     intro:
-      "LM Studio is a free app that runs text generation models on your own PC. “Set up” does every step below that can be done from here.",
+      "LM Studio is a free app that runs text generation models on your own PC. Press “Set up” to do every step below that can be done from here.",
     location: "Where LM Studio runs",
     locationLocal: "This PC",
     locationLocalDesc: "LM Studio runs on the same PC as TSF Closet.",
@@ -255,8 +255,8 @@ export const settings = {
     locationRemoteDesc:
       "LM Studio runs on another PC at home and is used over the network.",
     model: "Model to use",
-    modelIsRecommended: "This is the recommended model.",
-    modelRecommendedIs: "The recommended model is {{name}}.",
+    modelIsRecommended: "This is the default model.",
+    modelRecommendedIs: "The default model is {{name}}.",
     url: "URL of the other PC",
     urlPlaceholder: "http://192.168.1.20:1234",
     urlHint:
@@ -286,10 +286,10 @@ export const settings = {
     stepStateTodo: "Not yet",
     stepInstallLocal: "Install LM Studio and start it once",
     stepInstallLocalDesc:
-      "After you install it and start it once, it can be controlled from here.",
+      "After you install it and start it once, it can be controlled from here. Once it has started, press “Check again”.",
     stepInstallRemote: "Install LM Studio on the other PC and start it once",
     stepServerLocal: "Start the LM Studio server",
-    stepServerLocalDesc: "“Set up” starts it.",
+    stepServerLocalDesc: "Press “Set up” to start it.",
     stepServerRemote: "Start the server on the other PC",
     stepServerRemoteDesc:
       "Run this command in Command Prompt (or PowerShell) on the other PC. If Windows Firewall asks, allow private networks.",
@@ -302,7 +302,7 @@ export const settings = {
     stepConnectRemote: "Enter the URL and the token",
     stepDownload: "Download the model",
     stepDownloadDesc:
-      "“Set up” downloads it (the recommended model is about 6.3 GB).",
+      "Press “Set up” to download it (the default model is about 6.3 GB).",
     stepDownloadProgress: "{{percent}}% ({{done}} / {{total}} GB)",
     stepDownloadPaused: "The download is paused. Resume it in LM Studio.",
     stepLoad: "Load the model",
@@ -328,7 +328,7 @@ export const settings = {
     bannerNeedsUrlDesc: "Enter it in step 4, then press “Set up”.",
     bannerNotInstalled: "LM Studio was not found",
     bannerNotInstalledDesc:
-      "Install LM Studio, start it once, then press “Set up”.",
+      "Install LM Studio, start it once, then press “Check again”.",
     bannerStopped: "The LM Studio server is not running",
     bannerStoppedDesc: "Press “Set up” to start it.",
     bannerUnreachable: "Cannot reach LM Studio on the other PC",
@@ -345,6 +345,8 @@ export const settings = {
     bannerIncompleteDesc: "Press “Set up” to do the remaining steps.",
     bannerDownloading: "Downloading the model",
     bannerFailed: "Setup failed",
+    bannerFailedHint:
+      "If it still does not work, press “Check again” or reload the page, then try again.",
     actionSaving: "Saving your input",
     actionChecking: "Checking LM Studio",
     actionStarting: "Starting the LM Studio server",

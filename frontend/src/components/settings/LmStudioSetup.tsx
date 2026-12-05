@@ -227,6 +227,27 @@ export default function LmStudioSetup({
     return () => window.clearTimeout(id);
   }, [busy, downloadActive, status, refresh, pollIntervalMs]);
 
+  // LM Studio を入れに別のウィンドウへ移って戻ったとき、押さなくても表示が追いつくよう読み直す
+  useEffect(() => {
+    if (busy) return;
+    const recheck = () => {
+      void refresh()
+        .then((next) => {
+          if (!mountedRef.current || !status) return;
+          // 状態が変わったら、前の失敗の表示は古いので消す
+          if (
+            next.cli_found !== status.cli_found ||
+            next.server !== status.server
+          ) {
+            setFailure(null);
+          }
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("focus", recheck);
+    return () => window.removeEventListener("focus", recheck);
+  }, [busy, status, refresh]);
+
   const errorText = (item: SetupFailure): string => {
     const key = `settings.lmstudio.errors.${item.code}`;
     return i18n.exists(key)
@@ -627,6 +648,8 @@ export default function LmStudioSetup({
   let bannerVariant: "busy" | "error" | "ready" | "idle" = "idle";
   let bannerTitle = t("settings.lmstudio.bannerChecking");
   let bannerSub = "";
+  // 失敗したときに、やり直し方を添える
+  let bannerHint = "";
   if (busy) {
     bannerVariant = "busy";
     bannerTitle = t("settings.lmstudio.bannerBusy");
@@ -640,10 +663,12 @@ export default function LmStudioSetup({
     bannerVariant = "error";
     bannerTitle = t("settings.lmstudio.bannerFailed");
     bannerSub = errorText(failure);
+    bannerHint = t("settings.lmstudio.bannerFailedHint");
   } else if (!status) {
     if (statusFailed) {
       bannerVariant = "error";
       bannerTitle = t("settings.lmstudio.bannerFailed");
+      bannerHint = t("settings.lmstudio.bannerFailedHint");
     }
   } else if (server === "not_configured") {
     bannerTitle = t("settings.lmstudio.bannerNeedsUrl");
@@ -768,6 +793,9 @@ export default function LmStudioSetup({
           <span className="speech-settings__banner-title">{bannerTitle}</span>
           {bannerSub && (
             <span className="speech-settings__banner-sub">{bannerSub}</span>
+          )}
+          {bannerHint && (
+            <span className="speech-settings__banner-sub">{bannerHint}</span>
           )}
         </span>
       </div>
