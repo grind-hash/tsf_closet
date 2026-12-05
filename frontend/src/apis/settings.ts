@@ -91,8 +91,10 @@ export interface UserSettingsResponse {
   novelai_auto_generation_available?: boolean;
   /** 補助の文章生成(計画・判定・タグ変換・要約など)の送り先。"default" は変えない */
   aux_text_provider?: AuxTextProvider;
-  /** 補助の文章生成の送り先として選べるプロバイダー(設定済みのもの)。読み取り専用 */
+  /** 補助の文章生成の送り先のうち、準備が済んでいて回せるプロバイダー。読み取り専用 */
   aux_text_provider_options?: string[];
+  /** 設定ファイルで準備する送り先(openrouter / selfhost)の、いまの設定(読み取り専用) */
+  aux_text_provider_details?: Record<string, AuxTextProviderDetails>;
   /** LM Studio を動かす場所。local は同じ PC、remote は LAN 内の別の PC */
   lmstudio_mode?: LmStudioMode;
   /** 「LAN 内の別の PC」のときのつなぎ先(http://ホスト:ポート) */
@@ -122,6 +124,12 @@ export type AuxTextProvider =
   | "openrouter"
   | "lmstudio"
   | "selfhost";
+
+/** 設定ファイルで準備する送り先の、いまの設定(表示用。API キーは含まない) */
+export interface AuxTextProviderDetails {
+  base_url?: string;
+  models?: string[];
+}
 
 export type LmStudioMode = "local" | "remote";
 

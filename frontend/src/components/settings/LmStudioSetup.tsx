@@ -1,5 +1,6 @@
 /**
- * 設定画面「補助の文章生成」の中の「LM Studio の準備」。
+ * 設定画面「補助の文章生成」の中の「LM Studio の準備」。送り先に LM Studio を
+ * 選んでいるあいだだけ開き、ほかは状態つきの 1 行に畳む(SetupSection)。
  *
  * LM Studio を動かす場所(この PC / LAN 内の別の PC)ごとに手順を出し、「準備する」が
  * ここからできる段(サーバーの起動・モデルのダウンロード・読み込み・確認の生成)を
@@ -33,12 +34,14 @@ import {
 import { useSettings } from "../../contexts/SettingsContext";
 import type { TranslationKey } from "../../i18n";
 import { ApiError } from "../../utils/http";
+import CommandLine from "./CommandLine";
 import SettingsChoice from "./SettingsChoice";
+import SetupSection from "./SetupSection";
 import "./SpeechSynthesisSettings.css";
 import "./LmStudioSetup.css";
 
 interface LmStudioSetupProps {
-  /** 送り先に LM Studio を選んでいるか(「利用できます」の補足に使う) */
+  /** 送り先に LM Studio を選んでいるか(欄を開くかどうかと、「利用できます」の補足に使う) */
   selected: boolean;
   /** 送り先として使えるかどうかが変わりうる保存のあとに呼ぶ */
   onChanged: () => void;
@@ -96,6 +99,47 @@ const SERVER_STOP_CODES: Record<Exclude<LmStudioServerState, "ok">, string> = {
   error: "lmstudio_unexpected",
 };
 
+/** 速さの目安として載せる実測(通常プレイで指示を送ってから絵が出るまで。参考値) */
+const SPEED_GUIDE: {
+  id: string;
+  model: string;
+  time: TranslationKey;
+  spec: TranslationKey;
+  note?: TranslationKey;
+}[] = [
+  {
+    id: "roomy",
+    model: "google/gemma-4-e4b",
+    time: "settings.lmstudio.speedGuideRoomyTime",
+    spec: "settings.lmstudio.speedGuideRoomySpec",
+  },
+  {
+    id: "gpu",
+    model: "google/gemma-4-e4b",
+    time: "settings.lmstudio.speedGuideGpuTime",
+    spec: "settings.lmstudio.speedGuideGpuSpec",
+  },
+  {
+    id: "cpu",
+    model: "google/gemma-4-e4b",
+    time: "settings.lmstudio.speedGuideCpuTime",
+    spec: "settings.lmstudio.speedGuideCpuSpec",
+  },
+  {
+    id: "igpu",
+    model: "google/gemma-4-e4b",
+    time: "settings.lmstudio.speedGuideIgpuTime",
+    spec: "settings.lmstudio.speedGuideIgpuSpec",
+  },
+  {
+    id: "small",
+    model: "google/gemma-3-1b",
+    time: "settings.lmstudio.speedGuideSmallTime",
+    spec: "settings.lmstudio.speedGuideSmallSpec",
+    note: "settings.lmstudio.speedGuideSmallNote",
+  },
+];
+
 /** コマンドに埋め込んでよいモデル名(カタログの識別子の形) */
 const SAFE_MODEL_ID = /^[\w.\-/:@]+$/;
 
@@ -114,45 +158,6 @@ function failureFrom(error: unknown): SetupFailure {
 
 function gigabytes(bytes: number): string {
   return (bytes / 1_000_000_000).toFixed(1);
-}
-
-function CommandLine({ command }: { command: string }) {
-  const { t } = useTranslation();
-  const codeRef = useRef<HTMLElement>(null);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    if (!copied) return;
-    const id = window.setTimeout(() => setCopied(false), 2000);
-    return () => window.clearTimeout(id);
-  }, [copied]);
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-    } catch {
-      // http で開いているなどでクリップボードへ書けないときは、選択だけしておく
-      // (そのままキーボードでコピーできる)
-      const node = codeRef.current;
-      if (node) window.getSelection()?.selectAllChildren(node);
-    }
-  };
-
-  return (
-    <div className="lmstudio-setup__command">
-      <code ref={codeRef} className="lmstudio-setup__command-text">
-        {command}
-      </code>
-      <button
-        type="button"
-        className="speech-settings__button"
-        onClick={() => void handleCopy()}
-      >
-        {t(copied ? "settings.lmstudio.copied" : "settings.lmstudio.copy")}
-      </button>
-    </div>
-  );
 }
 
 export default function LmStudioSetup({
@@ -746,11 +751,47 @@ export default function LmStudioSetup({
   };
 
   return (
-    <div className="lmstudio-setup speech-settings__guide">
-      <p className="speech-settings__guide-title">
-        {t("settings.lmstudio.title")}
-      </p>
+    <SetupSection
+      className="lmstudio-setup"
+      title={t("settings.lmstudio.title")}
+      status={bannerTitle}
+      variant={bannerVariant}
+      selected={selected}
+    >
       <p className="lmstudio-setup__text">{t("settings.lmstudio.intro")}</p>
+
+      <details className="speech-settings__details">
+        <summary className="speech-settings__details-summary">
+          {t("settings.lmstudio.speedGuideSummary")}
+        </summary>
+        <p className="lmstudio-setup__text">
+          {t("settings.lmstudio.speedGuideDesc")}
+        </p>
+        <ul className="lmstudio-setup__speed-list">
+          {SPEED_GUIDE.map((item) => (
+            <li key={item.id} className="lmstudio-setup__speed-item">
+              <span className="lmstudio-setup__speed-time">{t(item.time)}</span>
+              <span className="lmstudio-setup__speed-body">
+                <span className="lmstudio-setup__speed-model">
+                  {t(
+                    item.model === recommended
+                      ? "settings.lmstudio.speedGuideModelDefault"
+                      : "settings.lmstudio.speedGuideModel",
+                    { model: item.model },
+                  )}
+                </span>
+                <span className="lmstudio-setup__text">{t(item.spec)}</span>
+                {item.note && (
+                  <span className="lmstudio-setup__text">{t(item.note)}</span>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+        <p className="lmstudio-setup__text">
+          {t("settings.lmstudio.speedGuideOtherModel")}
+        </p>
+      </details>
 
       <div className="lmstudio-setup__field">
         <span className="lmstudio-setup__label">
@@ -933,6 +974,6 @@ export default function LmStudioSetup({
           <CommandLine key={command} command={command} />
         ))}
       </details>
-    </div>
+    </SetupSection>
   );
 }

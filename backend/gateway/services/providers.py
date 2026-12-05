@@ -104,7 +104,10 @@ def selfhost_text_configured() -> bool:
 
 
 def aux_text_provider_options() -> list[str]:
-    """補助の文章生成の送り先として選べるプロバイダー(設定済みのものだけ)。"""
+    """補助の文章生成の送り先のうち、準備が済んでいて回せるプロバイダー。
+
+    設定画面ではどの送り先も選べるが、ここに無いものは選んでいても回さない。
+    """
     options: list[str] = []
     if openrouter_text_configured():
         options.append(Provider.OPENROUTER.value)
@@ -114,6 +117,27 @@ def aux_text_provider_options() -> list[str]:
     if selfhost_text_configured():
         options.append(Provider.SELFHOST.value)
     return options
+
+
+def aux_text_provider_details() -> dict[str, dict[str, object]]:
+    """設定ファイルで準備する送り先の、いまの設定(設定画面の表示用)。
+
+    API キーは返さない。models は、その送り先で補助の生成に使うモデル名。
+    """
+    return {
+        Provider.OPENROUTER.value: {
+            "models": [settings.openrouter_llm_model],
+        },
+        Provider.SELFHOST.value: {
+            "base_url": settings.litellm_base_url,
+            # 汎用の文章生成(タグへの変換・要約など)と、判定・計画などで別のモデルを使う
+            "models": list(
+                dict.fromkeys(
+                    [settings.litellm_llm_model, settings.litellm_feeling_model]
+                )
+            ),
+        },
+    }
 
 
 def novelai_text_in_use() -> bool:

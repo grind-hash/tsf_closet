@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
@@ -57,11 +58,18 @@ beforeEach(async () => {
 
 afterEach(cleanup);
 
+/** 準備の欄(畳める)を、題から探す */
+function section(title: string): HTMLDetailsElement {
+  const found = screen.getByText(title).closest("details");
+  if (!found) throw new Error(`section not found: ${title}`);
+  return found;
+}
+
 describe("AuxTextProviderSetting", () => {
-  it("設定のある送り先だけを出し、選ぶと保存して料金の表示を出す", async () => {
+  it("準備の前でもどの送り先も選べ、選ぶと保存して料金の表示を出す", async () => {
     api.fetchUserSettings.mockResolvedValue({
       aux_text_provider: "default",
-      aux_text_provider_options: ["openrouter"],
+      aux_text_provider_options: [],
       novelai_text_in_use: true,
     });
     api.updateUserSettings.mockResolvedValue(undefined);
@@ -70,9 +78,11 @@ describe("AuxTextProviderSetting", () => {
     const openrouter = await screen.findByRole("radio", {
       name: "OpenRouter",
     });
+    // 設定ファイルに書く前でも、選択肢には出す(存在に気づけるように)
     expect(
-      screen.queryByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
-    ).toBeNull();
+      screen.getByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/準備が済んでいない/)).toBeNull();
     expect(
       (
         screen.getByRole("radio", {
@@ -90,6 +100,88 @@ describe("AuxTextProviderSetting", () => {
     expect(api.setShowCost).toHaveBeenCalledWith(true);
     // 止めるモードが変わるので、方針を読み直す
     expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();
+    // 準備が済むまでは NovelAI で行うと伝え、準備の欄へ案内する
+    expect(
+      screen.getByText(/OpenRouter の準備が済んでいないため/),
+    ).toBeTruthy();
+  });
+
+  it("選んでいる送り先の準備の欄だけを開き、ほかは状態つきで畳む", async () => {
+    api.fetchUserSettings.mockResolvedValue({
+      aux_text_provider: "openrouter",
+      aux_text_provider_options: ["openrouter"],
+      aux_text_provider_details: {
+        openrouter: { models: ["x-ai/grok-4.3"] },
+        selfhost: { base_url: "http://127.0.0.1:4000", models: ["a", "b"] },
+      },
+      novelai_text_in_use: true,
+    });
+    api.updateUserSettings.mockResolvedValue({});
+    render(<AuxTextProviderSetting />);
+
+    await screen.findByRole("radio", { name: "OpenRouter" });
+    const openrouter = section("OpenRouter の準備");
+    const selfhost = section("自分のサーバー（LiteLLM）の準備");
+    expect(openrouter.open).toBe(true);
+    expect(selfhost.open).toBe(false);
+    // 畳んだ行にも、開いた中の帯にも状態を出す
+    expect(within(openrouter).getAllByText("設定済み")).toHaveLength(2);
+    expect(within(openrouter).getByText("モデル: x-ai/grok-4.3")).toBeTruthy();
+    expect(within(selfhost).getAllByText("未設定")).toHaveLength(2);
+    expect(setup.props?.selected).toBe(false);
+
+    fireEvent.click(
+      screen.getByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
+    );
+
+    await waitFor(() => expect(selfhost.open).toBe(true));
+    expect(openrouter.open).toBe(false);
+    // 選んでいない送り先は、選ぶと使われると伝える
+    expect(
+      within(openrouter).getByText(
+        /モデル: x-ai\/grok-4\.3 上の送り先で「OpenRouter」を選ぶと/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("設定ファイルで準備する送り先は、書き足す内容と起動し直しを案内する", async () => {
+    api.fetchUserSettings.mockResolvedValue({
+      aux_text_provider: "default",
+      aux_text_provider_options: [],
+      novelai_text_in_use: true,
+    });
+    render(<AuxTextProviderSetting />);
+
+    await screen.findByRole("radio", { name: "OpenRouter" });
+    const openrouter = section("OpenRouter の準備");
+    expect(openrouter.querySelector("code")?.textContent).toBe(
+      [
+        "OPENROUTER_API_KEY=",
+        "OPENROUTER_LLM_MODEL=x-ai/grok-4.3",
+        "OPENROUTER_LLM_TIMEOUT=60",
+      ].join("\n"),
+    );
+    expect(openrouter.textContent).toContain("配布版は config.env");
+    expect(openrouter.textContent).toContain("TSF Closet を起動し直し");
+    expect(
+      within(openrouter)
+        .getByRole("link", { name: "OpenRouter の API キーのページを開く" })
+        .getAttribute("href"),
+    ).toBe("https://openrouter.ai/keys");
+
+    // 自分のサーバーは、汎用の文章生成のモデルも要る
+    const lines =
+      section("自分のサーバー（LiteLLM）の準備").querySelector("code")
+        ?.textContent ?? "";
+    for (const name of [
+      "LITELLM_BASE_URL=",
+      "LITELLM_API_KEY=",
+      "LITELLM_LLM_MODEL=",
+      "LITELLM_FEELING_MODEL=",
+      "LITELLM_REQUEST_TIMEOUT=",
+    ]) {
+      expect(lines).toContain(name);
+    }
   });
 
   it("LM Studio は設定が無くても選べ、準備が済むまでは NovelAI で行うと伝える", async () => {
@@ -102,8 +194,6 @@ describe("AuxTextProviderSetting", () => {
     render(<AuxTextProviderSetting />);
 
     const lmstudio = await screen.findByRole("radio", { name: "LM Studio" });
-    // 設定の無い送り先は出さない
-    expect(screen.queryByRole("radio", { name: "OpenRouter" })).toBeNull();
     expect(screen.getByTestId("lmstudio-setup")).toBeTruthy();
     expect(setup.props?.selected).toBe(false);
     expect(screen.queryByText(/準備が済んでいない/)).toBeNull();
@@ -143,7 +233,7 @@ describe("AuxTextProviderSetting", () => {
     expect(api.fetchUserSettings).toHaveBeenCalledTimes(2);
   });
 
-  it("設定の消えた送り先を選んでいるときと、効かない構成のときは理由を出す", async () => {
+  it("準備の済んでいない送り先を選んでいるときと、効かない構成のときは理由を出す", async () => {
     api.fetchUserSettings.mockResolvedValue({
       aux_text_provider: "openrouter",
       aux_text_provider_options: [],
@@ -151,7 +241,9 @@ describe("AuxTextProviderSetting", () => {
     });
     render(<AuxTextProviderSetting />);
 
-    expect(await screen.findByText(/送り先の設定が見つからない/)).toBeTruthy();
+    expect(
+      await screen.findByText(/OpenRouter の準備が済んでいないため/),
+    ).toBeTruthy();
     expect(screen.getByText(/この設定は効きません/)).toBeTruthy();
   });
 

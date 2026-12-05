@@ -192,9 +192,9 @@ async def test_setting_persists_and_applies(isolated_db) -> None:
     assert updated["aux_text_provider"] == "openrouter"
     assert routing.aux_text_provider_setting() == "openrouter"
 
-    # 設定の無い送り先は保存できない
+    # 選べない値は保存できない
     with pytest.raises(ValueError):
-        await settings_service.update_user_settings(aux_text_provider="selfhost")
+        await settings_service.update_user_settings(aux_text_provider="novelai")
     assert (await settings_service.get_user_settings())[
         "aux_text_provider"
     ] == "openrouter"
@@ -207,6 +207,52 @@ async def test_setting_persists_and_applies(isolated_db) -> None:
     updated = await settings_service.update_user_settings(aux_text_provider="default")
     assert updated["aux_text_provider"] == "default"
     assert routing.aux_text_provider_setting() is None
+
+
+@pytest.mark.parametrize("provider", ["openrouter", "selfhost"])
+async def test_config_file_providers_can_be_chosen_before_setup(
+    isolated_db, monkeypatch, provider: str
+) -> None:
+    """設定ファイルに書く前でも選んでおける。書くまでは補助も NovelAI で行う。"""
+    monkeypatch.setattr(providers.settings, "openrouter_api_key", "")
+    monkeypatch.delenv("LITELLM_BASE_URL", raising=False)
+    monkeypatch.setattr(providers.settings, "feeling_provider", "novelai")
+    assert provider not in providers.aux_text_provider_options()
+
+    updated = await settings_service.update_user_settings(aux_text_provider=provider)
+
+    assert updated["aux_text_provider"] == provider
+    assert routing.aux_text_provider_setting() == provider
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
+    # 回していないあいだは、NovelAI の文章の方針も「NovelAI のまま」と同じに扱う
+    assert providers.novelai_aux_text_limited() == _limited_with_default()
+
+
+def _limited_with_default() -> bool:
+    previous = routing.aux_text_provider_setting()
+    routing.set_aux_text_provider(None)
+    try:
+        return providers.novelai_aux_text_limited()
+    finally:
+        routing.set_aux_text_provider(previous)
+
+
+def test_details_show_models_without_the_api_key(monkeypatch) -> None:
+    monkeypatch.setattr(providers.settings, "openrouter_api_key", "sk-or-secret")
+    monkeypatch.setattr(providers.settings, "openrouter_llm_model", "x-ai/grok-4.3")
+    monkeypatch.setattr(providers.settings, "litellm_base_url", "http://127.0.0.1:4000")
+    monkeypatch.setattr(providers.settings, "litellm_llm_model", "model-a")
+    monkeypatch.setattr(providers.settings, "litellm_feeling_model", "model-a")
+
+    details = providers.aux_text_provider_details()
+
+    assert details["openrouter"] == {"models": ["x-ai/grok-4.3"]}
+    # 同じモデルは 1 つにまとめる
+    assert details["selfhost"] == {
+        "base_url": "http://127.0.0.1:4000",
+        "models": ["model-a"],
+    }
+    assert "sk-or-secret" not in str(details)
 
 
 async def test_lmstudio_can_be_chosen_before_setup(isolated_db) -> None:

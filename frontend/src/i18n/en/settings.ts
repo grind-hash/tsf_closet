@@ -235,7 +235,9 @@ export const settings = {
     "As before, auxiliary generation also runs on NovelAI.",
   auxTextProviderOpenrouter: "OpenRouter",
   auxTextProviderOpenrouterDesc:
-    "Uses the OPENROUTER_LLM_MODEL model from the config file. API fees apply and are added to the cost display. Some models may decline adult content.",
+    "Uses the OPENROUTER_LLM_MODEL model from the config file. API fees apply and are added to the cost display. Some models may decline adult content. It is used once you finish “Set up OpenRouter” below.",
+  auxTextProviderOpenrouterNotReady:
+    "OpenRouter is not set up yet, so auxiliary generation still runs on NovelAI. Follow the steps under “Set up OpenRouter” below.",
   auxTextProviderLmstudio: "LM Studio",
   auxTextProviderLmstudioDesc:
     "Generates with LM Studio running on this PC or on another PC on your local network. There are no API fees. Speed depends on the PC. Some models may tone down or decline adult content. It is used once you finish “Set up LM Studio” below.",
@@ -243,11 +245,66 @@ export const settings = {
     "LM Studio is not set up yet, so auxiliary generation still runs on NovelAI. Press “Set up” below.",
   auxTextProviderSelfhost: "Your own server (LiteLLM)",
   auxTextProviderSelfhostDesc:
-    "Uses the LITELLM_FEELING_MODEL model on the LITELLM_BASE_URL server from the config file.",
+    "Generates with the LiteLLM Proxy that you run yourself. It is used once you finish “Set up your own server (LiteLLM)” below.",
+  auxTextProviderSelfhostNotReady:
+    "Your own server (LiteLLM) is not set up yet, so auxiliary generation still runs on NovelAI. Follow the steps under “Set up your own server (LiteLLM)” below.",
+  configSetup: {
+    statusReady: "Configured",
+    statusUnset: "Not configured",
+    unsetDesc: "It becomes available once you finish the steps below.",
+    readyNotSelected:
+      "Choose “{{name}}” as the provider above to use it for auxiliary generation.",
+    models: "Model: {{models}}",
+    baseUrl: "Server: {{url}}",
+    fileStep:
+      "Add the following lines to the config file (.env; config.env in the portable build). If a line with the same name already exists, change that line instead.",
+    restartStep:
+      "Restart TSF Closet and reload this page. Setup is finished when the status above says “Configured”.",
+    openrouter: {
+      title: "Set up OpenRouter",
+      intro:
+        "OpenRouter is a service that gives access to models from many companies with one API key. API fees apply for what you use.",
+      keyStep: "Create an API key on OpenRouter.",
+      openKeyPage: "Open the OpenRouter API keys page",
+      editStep:
+        "Put the API key you created after OPENROUTER_API_KEY= in the lines you added.",
+      note: "The model name in OPENROUTER_LLM_MODEL is an example. You can change it to the name of any model on OpenRouter.",
+    },
+    selfhost: {
+      title: "Set up your own server (LiteLLM)",
+      intro: "For people who run a LiteLLM Proxy themselves.",
+      editStep:
+        "Change LITELLM_BASE_URL to the address of your LiteLLM Proxy, and the two model names to the names registered in your LiteLLM Proxy. If your LiteLLM Proxy has no API key, the LITELLM_API_KEY line is not needed.",
+      note: "Auxiliary generation uses both LITELLM_LLM_MODEL and LITELLM_FEELING_MODEL, depending on the kind of generation.",
+    },
+  },
   lmstudio: {
     title: "Set up LM Studio",
     intro:
       "LM Studio is a free app that runs text generation models on your own PC. Press “Set up” to do every step below that can be done from here.",
+    speedGuideSummary: "Speed guide (reference values)",
+    speedGuideDesc:
+      "Rough times from sending an instruction in Normal play until the picture appears. They change with the PC, the model and the length of the instruction.",
+    speedGuideModel: "Model: {{model}}",
+    speedGuideModelDefault: "Model: {{model}} (default)",
+    speedGuideRoomyTime: "~20 sec",
+    speedGuideRoomySpec:
+      "CPU Intel Core i9-12900K / 128 GB of memory (plenty free) / GPU RTX 3070",
+    speedGuideGpuTime: "~30 sec",
+    speedGuideGpuSpec:
+      "CPU Intel Core i9-12900K / 32 GB of memory / GPU RTX 3070",
+    speedGuideCpuTime: "~1 min",
+    speedGuideCpuSpec: "CPU Intel Core i9-12900K / 16 GB of memory / no GPU",
+    speedGuideIgpuTime: "~20 sec",
+    speedGuideIgpuSpec:
+      "CPU AMD Ryzen 7 7840HS / 32 GB of memory / GPU AMD Radeon 780M (integrated)",
+    speedGuideSmallTime: "~30 sec",
+    speedGuideSmallSpec:
+      "CPU Intel Core i3-5010U (2.10 GHz) / 16 GB of memory / no GPU",
+    speedGuideSmallNote:
+      "It is a small model, so the result follows the instruction less closely.",
+    speedGuideOtherModel:
+      "A model other than the default can be chosen under “Model to use” below once it has been downloaded in LM Studio.",
     location: "Where LM Studio runs",
     locationLocal: "This PC",
     locationLocalDesc: "LM Studio runs on the same PC as TSF Closet.",
@@ -302,7 +359,7 @@ export const settings = {
     stepConnectRemote: "Enter the URL and the token",
     stepDownload: "Download the model",
     stepDownloadDesc:
-      "Press “Set up” to download it (the default model is about 6.3 GB).",
+      "Press “Set up” to download it (the default model is about 6.3 GB; depending on the situation, it can take more than an hour).",
     stepDownloadProgress: "{{percent}}% ({{done}} / {{total}} GB)",
     stepDownloadPaused: "The download is paused. Resume it in LM Studio.",
     stepLoad: "Load the model",
@@ -388,8 +445,6 @@ export const settings = {
       unknown: "An error occurred: {{message}}",
     },
   },
-  auxTextProviderUnavailable:
-    "The chosen provider is no longer configured, so auxiliary generation runs on NovelAI.",
   auxTextProviderNotInUse:
     "With the current setup no text is generated with NovelAI, so this setting has no effect.",
   novelaiAutoGeneration: "Use the previous behavior with NovelAI",

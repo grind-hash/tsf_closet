@@ -63,8 +63,13 @@ class UserSettingsResponse(BaseModel):
     lmstudio_model: str = ""
     # 設定画面でトークンを入れてあるか。トークンの中身は返さない
     lmstudio_api_key_set: bool = False
-    # 補助の文章生成の送り先として選べるプロバイダー。環境変数由来の読み取り専用
+    # 補助の文章生成の送り先のうち、準備が済んでいて回せるプロバイダー(読み取り専用)。
+    # 無いものは選んでいても回さず、補助も NovelAI で行う
     aux_text_provider_options: list[str] = Field(default_factory=list)
+    # 設定ファイルで準備する送り先(openrouter / selfhost)の、いまのモデル名など(読み取り専用)
+    aux_text_provider_details: dict[str, dict[str, object]] = Field(
+        default_factory=dict
+    )
     # いまの構成で NovelAI へ文章生成を送ることがあるか(読み取り専用)。
     # False なら「補助の文章生成」は効かない
     novelai_text_in_use: bool = False

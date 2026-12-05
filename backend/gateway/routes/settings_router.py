@@ -11,6 +11,7 @@ from ..schemas.settings import (
 from ..services.lmstudio_config import LMStudioConfigError
 from ..services.novelai_generation_guard import novelai_auto_generation_available
 from ..services.providers import (
+    aux_text_provider_details,
     aux_text_provider_options,
     novelai_aux_text_limited,
     novelai_main_text_limited,
@@ -30,6 +31,7 @@ def _read_only_fields() -> dict[str, object]:
         "enable_prompt_preview": bool(app_settings.enable_prompt_preview),
         "novelai_auto_generation_available": novelai_auto_generation_available(),
         "aux_text_provider_options": aux_text_provider_options(),
+        "aux_text_provider_details": aux_text_provider_details(),
         "novelai_text_in_use": novelai_text_in_use(),
         "novelai_text_blocked_modes": novelai_text_blocked_modes(),
         "novelai_main_text_limited": novelai_main_text_limited(),

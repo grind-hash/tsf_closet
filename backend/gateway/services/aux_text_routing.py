@@ -21,9 +21,6 @@ from typing import ParamSpec, TypeVar
 # 設定で選べる送り先(Provider の値)。「変えない」は AUX_TEXT_PROVIDER_DEFAULT
 AUX_TEXT_PROVIDER_CHOICES: tuple[str, ...] = ("openrouter", "lmstudio", "selfhost")
 AUX_TEXT_PROVIDER_DEFAULT = "default"
-# 設定画面で準備する送り先。準備が済む前でも選んでおける(済むまでは回さない)。
-# ほかの送り先は、設定ファイルに設定があるときだけ選べる
-AUX_TEXT_PROVIDERS_SET_UP_IN_APP: tuple[str, ...] = ("lmstudio",)
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")

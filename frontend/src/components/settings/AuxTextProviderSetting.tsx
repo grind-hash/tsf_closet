@@ -1,25 +1,49 @@
 /**
  * 設定画面「補助の文章生成」。本文以外で NovelAI へ送っている文章生成
  * (計画・判定・画像用のタグへの変換・要約・JSON の修復など)の送り先を選ぶ。
- * OpenRouter と自分のサーバーは、サーバーに設定のあるときだけ選べる。LM Studio は
- * いつでも選べ、下の「LM Studio の準備」が済むと使われる。値はバックエンドの users に保存する。
+ * どの送り先も準備の前から選べ、準備が済むまでは補助の生成も NovelAI で行う。
+ * 準備の欄は送り先ごとに下へ並べ、選んでいる送り先の欄だけを開く(ほかは状態つきの
+ * 1 行に畳む)。値はバックエンドの users に保存する。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type AuxTextProvider,
+  type AuxTextProviderDetails,
   fetchUserSettings,
   updateUserSettings,
 } from "../../apis/settings";
 import { useSettings } from "../../contexts/SettingsContext";
+import type { TranslationKey } from "../../i18n";
+import ConfigFileSetup from "./ConfigFileSetup";
 import LmStudioSetup from "./LmStudioSetup";
 import SettingsChoice from "./SettingsChoice";
+import "./SetupSection.css";
 
 interface AuxTextProviderStatus {
   value: AuxTextProvider;
+  /** 準備が済んでいて回せる送り先 */
   options: AuxTextProvider[];
+  details: Record<string, AuxTextProviderDetails>;
   novelaiTextInUse: boolean;
 }
+
+const CHOICE_IDS: AuxTextProvider[] = [
+  "default",
+  "openrouter",
+  "lmstudio",
+  "selfhost",
+];
+
+/** 選んだ送り先の準備が済んでいないときの注記 */
+const NOT_READY_KEYS: Record<
+  Exclude<AuxTextProvider, "default">,
+  TranslationKey
+> = {
+  openrouter: "settings.auxTextProviderOpenrouterNotReady",
+  lmstudio: "settings.auxTextProviderLmstudioNotReady",
+  selfhost: "settings.auxTextProviderSelfhostNotReady",
+};
 
 function isAuxTextProvider(value: unknown): value is AuxTextProvider {
   return (
@@ -55,6 +79,7 @@ export default function AuxTextProviderSetting() {
         options: (settings.aux_text_provider_options ?? []).filter(
           isAuxTextProvider,
         ),
+        details: settings.aux_text_provider_details ?? {},
         novelaiTextInUse: settings.novelai_text_in_use ?? false,
       });
     } catch {
@@ -84,18 +109,6 @@ export default function AuxTextProviderSetting() {
     }
   };
 
-  // LM Studio は準備の前でも選べる。ほかは設定のあるもの(と、いま選んでいるもの)だけ
-  const choiceIds: AuxTextProvider[] = status
-    ? [
-        "default",
-        ...(["openrouter", "lmstudio", "selfhost"] as const).filter(
-          (id) =>
-            id === "lmstudio" ||
-            status.options.includes(id) ||
-            status.value === id,
-        ),
-      ]
-    : [];
   const labels: Record<
     AuxTextProvider,
     { label: string; description: string }
@@ -117,10 +130,12 @@ export default function AuxTextProviderSetting() {
       description: t("settings.auxTextProviderSelfhostDesc"),
     },
   };
-  const chosenUnavailable =
+  const notReadyKey =
     status !== null &&
     status.value !== "default" &&
-    !status.options.includes(status.value);
+    !status.options.includes(status.value)
+      ? NOT_READY_KEYS[status.value]
+      : null;
 
   return (
     <div className="settings-screen__item">
@@ -137,18 +152,12 @@ export default function AuxTextProviderSetting() {
           name="auxTextProvider"
           label={t("settings.auxTextProvider")}
           value={status.value}
-          options={choiceIds.map((id) => ({ id, ...labels[id] }))}
+          options={CHOICE_IDS.map((id) => ({ id, ...labels[id] }))}
           onChange={(next) => void handleChange(next)}
         />
       )}
-      {chosenUnavailable && (
-        <p className="settings-screen__item-note">
-          {t(
-            status?.value === "lmstudio"
-              ? "settings.auxTextProviderLmstudioNotReady"
-              : "settings.auxTextProviderUnavailable",
-          )}
-        </p>
+      {notReadyKey && (
+        <p className="settings-screen__item-note">{t(notReadyKey)}</p>
       )}
       {status && !status.novelaiTextInUse && (
         <p className="settings-screen__item-note">
@@ -156,10 +165,26 @@ export default function AuxTextProviderSetting() {
         </p>
       )}
       {status && (
-        <LmStudioSetup
-          selected={status.value === "lmstudio"}
-          onChanged={() => void load()}
-        />
+        <div className="setup-sections">
+          <ConfigFileSetup
+            provider="openrouter"
+            providerLabel={labels.openrouter.label}
+            selected={status.value === "openrouter"}
+            configured={status.options.includes("openrouter")}
+            details={status.details.openrouter}
+          />
+          <LmStudioSetup
+            selected={status.value === "lmstudio"}
+            onChanged={() => void load()}
+          />
+          <ConfigFileSetup
+            provider="selfhost"
+            providerLabel={labels.selfhost.label}
+            selected={status.value === "selfhost"}
+            configured={status.options.includes("selfhost")}
+            details={status.details.selfhost}
+          />
+        </div>
       )}
     </div>
   );

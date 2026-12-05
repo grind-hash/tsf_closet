@@ -233,7 +233,9 @@ export const settings = {
     "これまでどおり、補助の生成も NovelAI で行います。",
   auxTextProviderOpenrouter: "OpenRouter",
   auxTextProviderOpenrouterDesc:
-    "設定ファイルの OPENROUTER_LLM_MODEL のモデルで生成します。API 料金がかかり、料金の表示に加わります。モデルによっては成人向けの内容を断ることがあります。",
+    "設定ファイルの OPENROUTER_LLM_MODEL に書いたモデルで生成します。API 料金がかかり、料金の表示に加わります。モデルによっては成人向けの内容を断ることがあります。下の「OpenRouter の準備」を済ませると使われます。",
+  auxTextProviderOpenrouterNotReady:
+    "OpenRouter の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「OpenRouter の準備」の手順を行ってください。",
   auxTextProviderLmstudio: "LM Studio",
   auxTextProviderLmstudioDesc:
     "この PC か、LAN 内の別の PC で動かす LM Studio で生成します。API 料金はかかりません。速さは PC の性能しだいです。モデルによっては、成人向けの内容を控えめに書いたり、断ったりすることがあります。下の「LM Studio の準備」を済ませると使われます。",
@@ -241,11 +243,65 @@ export const settings = {
     "LM Studio の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「準備する」を押してください。",
   auxTextProviderSelfhost: "自分のサーバー（LiteLLM）",
   auxTextProviderSelfhostDesc:
-    "設定ファイルの LITELLM_BASE_URL のサーバーで、LITELLM_FEELING_MODEL のモデルを使って生成します。",
+    "自分で動かしている LiteLLM Proxy で生成します。下の「自分のサーバー（LiteLLM）の準備」を済ませると使われます。",
+  auxTextProviderSelfhostNotReady:
+    "自分のサーバー（LiteLLM）の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「自分のサーバー（LiteLLM）の準備」の手順を行ってください。",
+  configSetup: {
+    statusReady: "設定済み",
+    statusUnset: "未設定",
+    unsetDesc: "下の手順を済ませると使えるようになります。",
+    readyNotSelected:
+      "上の送り先で「{{name}}」を選ぶと、補助の生成に使われます。",
+    models: "モデル: {{models}}",
+    baseUrl: "つなぎ先: {{url}}",
+    fileStep:
+      "設定ファイル（.env。配布版は config.env）に次の内容を書き足します。同じ名前の行がすでにあるときは、その行を書き換えます。",
+    restartStep:
+      "TSF Closet を起動し直し、このページを読み込み直します。上の表示が「設定済み」になれば準備は完了です。",
+    openrouter: {
+      title: "OpenRouter の準備",
+      intro:
+        "OpenRouter は、いろいろな会社のモデルを 1 つの API キーで使えるサービスです。使った分だけ API 料金がかかります。",
+      keyStep: "OpenRouter で API キーを作ります。",
+      openKeyPage: "OpenRouter の API キーのページを開く",
+      editStep:
+        "書き足した OPENROUTER_API_KEY= の後ろに、作った API キーを入れます。",
+      note: "OPENROUTER_LLM_MODEL のモデル名は例です。OpenRouter にあるモデルの名前に書き換えられます。",
+    },
+    selfhost: {
+      title: "自分のサーバー（LiteLLM）の準備",
+      intro: "LiteLLM Proxy を自分で動かしている方向けです。",
+      editStep:
+        "LITELLM_BASE_URL を LiteLLM Proxy のアドレスに、2 つのモデル名を LiteLLM Proxy に登録している名前に書き換えます。LiteLLM Proxy に API キーを設定していないときは、LITELLM_API_KEY の行は要りません。",
+      note: "補助の生成では、LITELLM_LLM_MODEL と LITELLM_FEELING_MODEL の両方を、生成の種類によって使い分けます。",
+    },
+  },
   lmstudio: {
     title: "LM Studio の準備",
     intro:
       "LM Studio は、自分の PC で文章生成のモデルを動かす無料のアプリです。下の手順のうち、ここでできるものは「準備する」ボタンでまとめて進められます。",
+    speedGuideSummary: "速さの目安（参考値）",
+    speedGuideDesc:
+      "通常プレイで指示を送ってから絵が出るまでにかかった時間の目安です。PC の構成・モデル・指示の長さで変わります。",
+    speedGuideModel: "モデル: {{model}}",
+    speedGuideModelDefault: "モデル: {{model}}（既定）",
+    speedGuideRoomyTime: "約 20 秒",
+    speedGuideRoomySpec:
+      "CPU Intel Core i9-12900K／メモリ 128 GB（余裕のある状態）／GPU RTX 3070",
+    speedGuideGpuTime: "約 30 秒",
+    speedGuideGpuSpec: "CPU Intel Core i9-12900K／メモリ 32 GB／GPU RTX 3070",
+    speedGuideCpuTime: "約 1 分",
+    speedGuideCpuSpec: "CPU Intel Core i9-12900K／メモリ 16 GB／GPU なし",
+    speedGuideIgpuTime: "約 20 秒",
+    speedGuideIgpuSpec:
+      "CPU AMD Ryzen 7 7840HS／メモリ 32 GB／GPU AMD Radeon 780M（内蔵）",
+    speedGuideSmallTime: "約 30 秒",
+    speedGuideSmallSpec:
+      "CPU Intel Core i3-5010U（2.10 GHz）／メモリ 16 GB／GPU なし",
+    speedGuideSmallNote:
+      "小さいモデルのため、指示した内容に沿いにくくなります。",
+    speedGuideOtherModel:
+      "既定以外のモデルは、LM Studio でダウンロードしておくと、下の「使うモデル」で選べます。",
     location: "LM Studio を動かす場所",
     locationLocal: "この PC",
     locationLocalDesc: "TSF Closet と同じ PC で LM Studio を動かします。",
@@ -299,7 +355,7 @@ export const settings = {
     stepConnectRemote: "URL とトークンを入力する",
     stepDownload: "モデルをダウンロードする",
     stepDownloadDesc:
-      "「準備する」ボタンでダウンロードできます（既定のモデルは約 6.3 GB）。",
+      "「準備する」ボタンでダウンロードできます（既定のモデルは約 6.3 GB。状況により 1 時間以上かかることがあります）。",
     stepDownloadProgress: "{{percent}}%（{{done}} / {{total}} GB）",
     stepDownloadPaused:
       "ダウンロードが一時停止しています。LM Studio で再開してください。",
@@ -385,8 +441,6 @@ export const settings = {
       unknown: "エラーが起きました: {{message}}",
     },
   },
-  auxTextProviderUnavailable:
-    "選んでいる送り先の設定が見つからないため、補助の生成も NovelAI で行っています。",
   auxTextProviderNotInUse:
     "いまの構成では NovelAI で文章を生成していないため、この設定は効きません。",
   novelaiAutoGeneration: "NovelAI でも以前の動きを使う",

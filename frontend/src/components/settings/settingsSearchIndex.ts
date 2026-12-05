@@ -125,6 +125,8 @@ export const SETTINGS_ITEMS = [
       "settings.auxTextProviderLmstudio",
       "settings.auxTextProviderLmstudioDesc",
       "settings.auxTextProviderSelfhost",
+      "settings.configSetup.openrouter.title",
+      "settings.configSetup.selfhost.title",
       "settings.lmstudio.title",
       "settings.lmstudio.locationLocal",
       "settings.lmstudio.locationRemote",
