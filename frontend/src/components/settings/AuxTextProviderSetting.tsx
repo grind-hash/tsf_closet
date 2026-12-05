@@ -1,9 +1,9 @@
 /**
  * 設定画面「補助の文章生成」。本文以外で NovelAI へ送っている文章生成
  * (計画・判定・画像用のタグへの変換・要約・JSON の修復など)の送り先を選ぶ。
- * どの送り先も準備の前から選べ、準備が済むまでは補助の生成も NovelAI で行う。
- * 準備の欄は送り先ごとに下へ並べ、選んでいる送り先の欄だけを開く(ほかは状態つきの
- * 1 行に畳む)。値はバックエンドの users に保存する。
+ * 送り先は一覧から選ぶ。どの送り先も準備の前から選べ、準備が済むまでは補助の生成も
+ * NovelAI で行う。準備の欄は送り先の行の中に置き、選んでいる送り先の欄だけを開く
+ * (ほかは状態つきの 1 行に畳む)。値はバックエンドの users に保存する。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,8 +17,7 @@ import { useSettings } from "../../contexts/SettingsContext";
 import type { TranslationKey } from "../../i18n";
 import ConfigFileSetup from "./ConfigFileSetup";
 import LmStudioSetup from "./LmStudioSetup";
-import SettingsChoice from "./SettingsChoice";
-import "./SetupSection.css";
+import SetupSection, { type SetupChoice } from "./SetupSection";
 
 interface AuxTextProviderStatus {
   value: AuxTextProvider;
@@ -27,13 +26,6 @@ interface AuxTextProviderStatus {
   details: Record<string, AuxTextProviderDetails>;
   novelaiTextInUse: boolean;
 }
-
-const CHOICE_IDS: AuxTextProvider[] = [
-  "default",
-  "openrouter",
-  "lmstudio",
-  "selfhost",
-];
 
 /** 選んだ送り先の準備が済んでいないときの注記 */
 const NOT_READY_KEYS: Record<
@@ -130,6 +122,13 @@ export default function AuxTextProviderSetting() {
       description: t("settings.auxTextProviderSelfhostDesc"),
     },
   };
+  const choiceFor = (id: AuxTextProvider): SetupChoice => ({
+    name: "auxTextProvider",
+    value: id,
+    ...labels[id],
+    selected: status?.value === id,
+    onSelect: () => void handleChange(id),
+  });
   const notReadyKey =
     status !== null &&
     status.value !== "default" &&
@@ -147,15 +146,6 @@ export default function AuxTextProviderSetting() {
           {t("settings.auxTextProviderDesc")}
         </span>
       </div>
-      {status && (
-        <SettingsChoice
-          name="auxTextProvider"
-          label={t("settings.auxTextProvider")}
-          value={status.value}
-          options={CHOICE_IDS.map((id) => ({ id, ...labels[id] }))}
-          onChange={(next) => void handleChange(next)}
-        />
-      )}
       {notReadyKey && (
         <p className="settings-screen__item-note">{t(notReadyKey)}</p>
       )}
@@ -165,22 +155,25 @@ export default function AuxTextProviderSetting() {
         </p>
       )}
       {status && (
-        <div className="setup-sections">
+        <div
+          className="setup-sections"
+          role="radiogroup"
+          aria-label={t("settings.auxTextProvider")}
+        >
+          <SetupSection choice={choiceFor("default")} />
           <ConfigFileSetup
             provider="openrouter"
-            providerLabel={labels.openrouter.label}
-            selected={status.value === "openrouter"}
+            choice={choiceFor("openrouter")}
             configured={status.options.includes("openrouter")}
             details={status.details.openrouter}
           />
           <LmStudioSetup
-            selected={status.value === "lmstudio"}
+            choice={choiceFor("lmstudio")}
             onChanged={() => void load()}
           />
           <ConfigFileSetup
             provider="selfhost"
-            providerLabel={labels.selfhost.label}
-            selected={status.value === "selfhost"}
+            choice={choiceFor("selfhost")}
             configured={status.options.includes("selfhost")}
             details={status.details.selfhost}
           />

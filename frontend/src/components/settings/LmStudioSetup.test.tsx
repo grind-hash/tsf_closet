@@ -13,6 +13,7 @@ import type { LmStudioStatus } from "../../apis/lmstudio";
 import i18n from "../../i18n";
 import { ApiError } from "../../utils/http";
 import LmStudioSetup from "./LmStudioSetup";
+import type { SetupChoice } from "./SetupSection";
 
 const api = vi.hoisted(() => ({
   getLmStudioStatus: vi.fn(),
@@ -91,11 +92,23 @@ function queueStatuses(...statuses: LmStudioStatus[]) {
   );
 }
 
+/** 一覧の行としての送り先(選択の受け渡し) */
+function choiceOf(selected: boolean): SetupChoice {
+  return {
+    name: "auxTextProvider",
+    value: "lmstudio",
+    label: "LM Studio",
+    description: "自分の PC で動かす LM Studio で生成します。",
+    selected,
+    onSelect: vi.fn(),
+  };
+}
+
 function renderSetup(selected = true) {
   const onChanged = vi.fn();
   render(
     <LmStudioSetup
-      selected={selected}
+      choice={choiceOf(selected)}
       onChanged={onChanged}
       pollIntervalMs={0}
     />,
@@ -280,26 +293,38 @@ describe("LmStudioSetup", () => {
   it("送り先に選んでいるあいだだけ開き、畳んだ行にも状態を出す", async () => {
     queueStatuses(READY);
     const { rerender } = render(
-      <LmStudioSetup selected={false} onChanged={vi.fn()} pollIntervalMs={0} />,
+      <LmStudioSetup
+        choice={choiceOf(false)}
+        onChanged={vi.fn()}
+        pollIntervalMs={0}
+      />,
     );
 
-    const title = await screen.findByText("LM Studio の準備");
-    const section = title.closest("details");
-    if (!section) throw new Error("section not found");
-    expect(section.open).toBe(false);
     // 開かなくても、準備が済んでいることが分かる
-    await waitFor(() =>
-      expect(
-        within(section.querySelector("summary") as HTMLElement).getByText(
-          "利用できます",
-        ),
-      ).toBeTruthy(),
-    );
+    const toggle = await screen.findByRole("button", {
+      name: "LM Studio の準備: 利用できます",
+    });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(within(toggle).getByText("利用できます")).toBeTruthy();
+    expect(
+      (screen.getByRole("radio", { name: "LM Studio" }) as HTMLInputElement)
+        .checked,
+    ).toBe(false);
 
     rerender(
-      <LmStudioSetup selected={true} onChanged={vi.fn()} pollIntervalMs={0} />,
+      <LmStudioSetup
+        choice={choiceOf(true)}
+        onChanged={vi.fn()}
+        pollIntervalMs={0}
+      />,
     );
-    await waitFor(() => expect(section.open).toBe(true));
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-expanded")).toBe("true"),
+    );
+    expect(
+      (screen.getByRole("radio", { name: "LM Studio" }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
   });
 
   it("速さの目安を参考値として載せ、既定のモデルに印を付ける", async () => {
@@ -606,9 +631,15 @@ describe("LmStudioSetup", () => {
     queueStatuses(READY);
     renderSetup(false);
 
+    // 選んでいない行は畳まれているので、右端から準備の欄を開く
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "LM Studio の準備: 利用できます",
+      }),
+    );
     expect(
       await within(banner()).findByText(
-        /「LM Studio」を選ぶと、補助の生成に使われます/,
+        /この送り先を選ぶと、補助の生成に使われます。/,
       ),
     ).toBeTruthy();
   });

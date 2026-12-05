@@ -235,17 +235,17 @@ export const settings = {
     "As before, auxiliary generation also runs on NovelAI.",
   auxTextProviderOpenrouter: "OpenRouter",
   auxTextProviderOpenrouterDesc:
-    "Uses the OPENROUTER_LLM_MODEL model from the config file. API fees apply and are added to the cost display. Some models may decline adult content. It is used once you finish “Set up OpenRouter” below.",
+    "Generates with a model on OpenRouter. API fees apply for what you use.",
   auxTextProviderOpenrouterNotReady:
     "OpenRouter is not set up yet, so auxiliary generation still runs on NovelAI. Follow the steps under “Set up OpenRouter” below.",
   auxTextProviderLmstudio: "LM Studio",
   auxTextProviderLmstudioDesc:
-    "Generates with LM Studio running on this PC or on another PC on your local network. There are no API fees. Speed depends on the PC. Some models may tone down or decline adult content. It is used once you finish “Set up LM Studio” below.",
+    "Generates with LM Studio running on your own PC. There are no API fees.",
   auxTextProviderLmstudioNotReady:
     "LM Studio is not set up yet, so auxiliary generation still runs on NovelAI. Press “Set up” below.",
   auxTextProviderSelfhost: "Your own server (LiteLLM)",
   auxTextProviderSelfhostDesc:
-    "Generates with the LiteLLM Proxy that you run yourself. It is used once you finish “Set up your own server (LiteLLM)” below.",
+    "Generates with the LiteLLM Proxy that you run yourself.",
   auxTextProviderSelfhostNotReady:
     "Your own server (LiteLLM) is not set up yet, so auxiliary generation still runs on NovelAI. Follow the steps under “Set up your own server (LiteLLM)” below.",
   configSetup: {
@@ -253,7 +253,7 @@ export const settings = {
     statusUnset: "Not configured",
     unsetDesc: "It becomes available once you finish the steps below.",
     readyNotSelected:
-      "Choose “{{name}}” as the provider above to use it for auxiliary generation.",
+      "Choose this provider to use it for auxiliary generation.",
     models: "Model: {{models}}",
     baseUrl: "Server: {{url}}",
     fileStep:
@@ -263,7 +263,7 @@ export const settings = {
     openrouter: {
       title: "Set up OpenRouter",
       intro:
-        "OpenRouter is a service that gives access to models from many companies with one API key. API fees apply for what you use.",
+        "OpenRouter is a service that gives access to models from many companies with one API key. It generates with the OPENROUTER_LLM_MODEL model from the config file. API fees apply for what you use and are added to the cost display. Some models may decline adult content.",
       keyStep: "Create an API key on OpenRouter.",
       openKeyPage: "Open the OpenRouter API keys page",
       editStep:
@@ -281,7 +281,7 @@ export const settings = {
   lmstudio: {
     title: "Set up LM Studio",
     intro:
-      "LM Studio is a free app that runs text generation models on your own PC. Press “Set up” to do every step below that can be done from here.",
+      "LM Studio is a free app that runs text generation models on your own PC. Speed depends on the PC. Some models may tone down or decline adult content. Press “Set up” to do every step below that can be done from here.",
     speedGuideSummary: "Speed guide (reference values)",
     speedGuideDesc:
       "Rough times from sending an instruction in Normal play until the picture appears. They change with the PC, the model and the length of the instruction.",
@@ -380,7 +380,7 @@ export const settings = {
     bannerReadyDesc: "{{model}} (context length {{length}})",
     bannerReadyDescNoLength: "{{model}}",
     bannerReadyNotSelected:
-      "Choose “LM Studio” as the provider above to use it for auxiliary generation.",
+      "Choose this provider to use it for auxiliary generation.",
     bannerNeedsUrl: "Enter the URL of the other PC",
     bannerNeedsUrlDesc: "Enter it in step 4, then press “Set up”.",
     bannerNotInstalled: "LM Studio was not found",

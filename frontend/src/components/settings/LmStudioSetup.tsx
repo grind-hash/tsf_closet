@@ -1,6 +1,6 @@
 /**
  * 設定画面「補助の文章生成」の中の「LM Studio の準備」。送り先に LM Studio を
- * 選んでいるあいだだけ開き、ほかは状態つきの 1 行に畳む(SetupSection)。
+ * 送り先の一覧の 1 行として出し、選んでいるあいだだけ準備の欄を開く(SetupSection)。
  *
  * LM Studio を動かす場所(この PC / LAN 内の別の PC)ごとに手順を出し、「準備する」が
  * ここからできる段(サーバーの起動・モデルのダウンロード・読み込み・確認の生成)を
@@ -36,13 +36,13 @@ import type { TranslationKey } from "../../i18n";
 import { ApiError } from "../../utils/http";
 import CommandLine from "./CommandLine";
 import SettingsChoice from "./SettingsChoice";
-import SetupSection from "./SetupSection";
+import SetupSection, { type SetupChoice } from "./SetupSection";
 import "./SpeechSynthesisSettings.css";
 import "./LmStudioSetup.css";
 
 interface LmStudioSetupProps {
-  /** 送り先に LM Studio を選んでいるか(欄を開くかどうかと、「利用できます」の補足に使う) */
-  selected: boolean;
+  /** 一覧の行としての送り先(選んでいるかは、欄を開くかどうかと「利用できます」の補足に使う) */
+  choice: SetupChoice;
   /** 送り先として使えるかどうかが変わりうる保存のあとに呼ぶ */
   onChanged: () => void;
   /** ダウンロード中に状態を読み直す間隔(ミリ秒) */
@@ -161,7 +161,7 @@ function gigabytes(bytes: number): string {
 }
 
 export default function LmStudioSetup({
-  selected,
+  choice,
   onChanged,
   pollIntervalMs = 2000,
 }: LmStudioSetupProps) {
@@ -713,7 +713,7 @@ export default function LmStudioSetup({
         : t("settings.lmstudio.bannerReadyDescNoLength", {
             model: chosenModel,
           }),
-      selected ? "" : t("settings.lmstudio.bannerReadyNotSelected"),
+      choice.selected ? "" : t("settings.lmstudio.bannerReadyNotSelected"),
     ]
       .filter(Boolean)
       .join(" ");
@@ -753,10 +753,10 @@ export default function LmStudioSetup({
   return (
     <SetupSection
       className="lmstudio-setup"
-      title={t("settings.lmstudio.title")}
+      choice={choice}
+      setupTitle={t("settings.lmstudio.title")}
       status={bannerTitle}
       variant={bannerVariant}
-      selected={selected}
     >
       <p className="lmstudio-setup__text">{t("settings.lmstudio.intro")}</p>
 

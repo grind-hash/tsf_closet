@@ -8,7 +8,7 @@
 import { useTranslation } from "react-i18next";
 import type { AuxTextProviderDetails } from "../../apis/settings";
 import CommandLine from "./CommandLine";
-import SetupSection from "./SetupSection";
+import SetupSection, { type SetupChoice } from "./SetupSection";
 
 export type ConfigFileProvider = "openrouter" | "selfhost";
 
@@ -32,10 +32,8 @@ const OPENROUTER_KEYS_URL = "https://openrouter.ai/keys";
 
 interface ConfigFileSetupProps {
   provider: ConfigFileProvider;
-  /** 送り先の選択肢での名前(「選ぶと使われる」の補足に使う) */
-  providerLabel: string;
-  /** 送り先に選んでいるか(欄を開くかどうかに使う) */
-  selected: boolean;
+  /** 一覧の行としての送り先(選んでいるあいだは準備の欄を開く) */
+  choice: SetupChoice;
   /** サーバーの設定ファイルに設定があるか */
   configured: boolean;
   details?: AuxTextProviderDetails;
@@ -43,8 +41,7 @@ interface ConfigFileSetupProps {
 
 export default function ConfigFileSetup({
   provider,
-  providerLabel,
-  selected,
+  choice,
   configured,
   details,
 }: ConfigFileSetupProps) {
@@ -62,9 +59,7 @@ export default function ConfigFileSetup({
     models.length > 0
       ? t("settings.configSetup.models", { models: models.join("・") })
       : "",
-    selected
-      ? ""
-      : t("settings.configSetup.readyNotSelected", { name: providerLabel }),
+    choice.selected ? "" : t("settings.configSetup.readyNotSelected"),
   ]
     .filter(Boolean)
     .join(" ");
@@ -72,10 +67,10 @@ export default function ConfigFileSetup({
 
   return (
     <SetupSection
-      title={t(`settings.configSetup.${provider}.title` as const)}
+      choice={choice}
+      setupTitle={t(`settings.configSetup.${provider}.title` as const)}
       status={statusText}
       variant={variant}
-      selected={selected}
     >
       <p className="setup-section__text">
         {t(`settings.configSetup.${provider}.intro` as const)}

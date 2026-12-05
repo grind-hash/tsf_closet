@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import i18n from "../../i18n";
 import AuxTextProviderSetting from "./AuxTextProviderSetting";
+import type { SetupChoice } from "./SetupSection";
 
 const api = vi.hoisted(() => ({
   fetchUserSettings: vi.fn(),
@@ -31,21 +32,31 @@ vi.mock("../../contexts/SettingsContext", () => ({
   }),
 }));
 
-vi.mock("./SettingsView", async () => {
-  const { createContext } = await import("react");
-  return { SettingsViewContext: createContext({ mode: "v2" }) };
-});
-
-// 準備の部品は LmStudioSetup.test.tsx で確かめる。ここでは受け渡しだけを見る
+// 準備の部品は LmStudioSetup.test.tsx で確かめる。ここでは一覧の行と受け渡しだけを見る
+interface LmStudioSetupProps {
+  choice: SetupChoice;
+  onChanged: () => void;
+}
 const setup = vi.hoisted(() => ({
-  props: null as { selected: boolean; onChanged: () => void } | null,
+  props: null as LmStudioSetupProps | null,
 }));
-vi.mock("./LmStudioSetup", () => ({
-  default: (props: { selected: boolean; onChanged: () => void }) => {
-    setup.props = props;
-    return <div data-testid="lmstudio-setup" />;
-  },
-}));
+vi.mock("./LmStudioSetup", async () => {
+  const { default: SetupSection } = await import("./SetupSection");
+  return {
+    default: (props: LmStudioSetupProps) => {
+      setup.props = props;
+      return (
+        <SetupSection
+          choice={props.choice}
+          setupTitle="LM Studio の準備"
+          status="確認中"
+        >
+          <div data-testid="lmstudio-setup" />
+        </SetupSection>
+      );
+    },
+  };
+});
 
 beforeEach(async () => {
   await i18n.changeLanguage("ja");
@@ -58,11 +69,28 @@ beforeEach(async () => {
 
 afterEach(cleanup);
 
-/** 準備の欄(畳める)を、題から探す */
-function section(title: string): HTMLDetailsElement {
-  const found = screen.getByText(title).closest("details");
+/** 送り先の行を、準備の欄の見出しから探す */
+function section(title: string): HTMLElement {
+  const found = screen
+    .getByRole("button", { name: new RegExp(`^${escapeRegExp(title)}`) })
+    .closest<HTMLElement>(".setup-section");
   if (!found) throw new Error(`section not found: ${title}`);
   return found;
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** 行の右端の、準備の欄の開閉 */
+function toggle(row: HTMLElement): HTMLElement {
+  const found = row.querySelector<HTMLElement>(".setup-section__toggle");
+  if (!found) throw new Error("toggle not found");
+  return found;
+}
+
+function isOpen(row: HTMLElement): boolean {
+  return toggle(row).getAttribute("aria-expanded") === "true";
 }
 
 describe("AuxTextProviderSetting", () => {
@@ -78,6 +106,23 @@ describe("AuxTextProviderSetting", () => {
     const openrouter = await screen.findByRole("radio", {
       name: "OpenRouter",
     });
+    // 送り先は 1 つの一覧から選ぶ
+    expect(
+      within(
+        screen.getByRole("radiogroup", { name: "補助の文章生成" }),
+      ).getAllByRole("radio"),
+    ).toHaveLength(4);
+    // 行には短い説明を付ける(読み上げの名前は送り先の名前だけ)
+    expect(openrouter.getAttribute("aria-describedby")).toBe(
+      screen.getByText(/使った分だけ API 料金がかかります。$/).id,
+    );
+    // 準備の要らない送り先には、準備の欄を出さない
+    expect(
+      screen
+        .getByRole("radio", { name: "NovelAI のまま" })
+        .closest(".setup-section")
+        ?.querySelector(".setup-section__toggle"),
+    ).toBeNull();
     // 設定ファイルに書く前でも、選択肢には出す(存在に気づけるように)
     expect(
       screen.getByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
@@ -122,26 +167,68 @@ describe("AuxTextProviderSetting", () => {
     await screen.findByRole("radio", { name: "OpenRouter" });
     const openrouter = section("OpenRouter の準備");
     const selfhost = section("自分のサーバー（LiteLLM）の準備");
-    expect(openrouter.open).toBe(true);
-    expect(selfhost.open).toBe(false);
+    expect(isOpen(openrouter)).toBe(true);
+    expect(isOpen(selfhost)).toBe(false);
+    // 選んでいる行は見分けられるようにする
+    expect(openrouter.classList.contains("is-selected")).toBe(true);
+    expect(selfhost.classList.contains("is-selected")).toBe(false);
     // 畳んだ行にも、開いた中の帯にも状態を出す
     expect(within(openrouter).getAllByText("設定済み")).toHaveLength(2);
     expect(within(openrouter).getByText("モデル: x-ai/grok-4.3")).toBeTruthy();
     expect(within(selfhost).getAllByText("未設定")).toHaveLength(2);
-    expect(setup.props?.selected).toBe(false);
+    // 畳んだ行の開閉は、読み上げでも状態が分かる
+    expect(toggle(selfhost).getAttribute("aria-label")).toBe(
+      "自分のサーバー（LiteLLM）の準備: 未設定",
+    );
+    expect(setup.props?.choice.selected).toBe(false);
 
     fireEvent.click(
       screen.getByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
     );
 
-    await waitFor(() => expect(selfhost.open).toBe(true));
-    expect(openrouter.open).toBe(false);
+    await waitFor(() => expect(isOpen(selfhost)).toBe(true));
+    expect(isOpen(openrouter)).toBe(false);
     // 選んでいない送り先は、選ぶと使われると伝える
     expect(
       within(openrouter).getByText(
-        /モデル: x-ai\/grok-4\.3 上の送り先で「OpenRouter」を選ぶと/,
+        /モデル: x-ai\/grok-4\.3 この送り先を選ぶと、補助の生成に使われます。/,
       ),
     ).toBeTruthy();
+  });
+
+  it("畳んだ行の準備の欄は、送り先を変えずに開け閉めできる", async () => {
+    api.fetchUserSettings.mockResolvedValue({
+      aux_text_provider: "default",
+      aux_text_provider_options: [],
+      novelai_text_in_use: true,
+    });
+    render(<AuxTextProviderSetting />);
+
+    await screen.findByRole("radio", { name: "OpenRouter" });
+    const openrouter = section("OpenRouter の準備");
+    const body = openrouter.querySelector<HTMLElement>(".setup-section__body");
+    expect(body?.hidden).toBe(true);
+
+    fireEvent.click(toggle(openrouter));
+    expect(isOpen(openrouter)).toBe(true);
+    expect(body?.hidden).toBe(false);
+    // 開いた欄には見出しが付く
+    expect(
+      within(openrouter).getByRole("group", { name: "OpenRouter の準備" }),
+    ).toBeTruthy();
+
+    fireEvent.click(toggle(openrouter));
+    expect(isOpen(openrouter)).toBe(false);
+    expect(body?.hidden).toBe(true);
+    // 開け閉めでは送り先を保存しない
+    expect(api.updateUserSettings).not.toHaveBeenCalled();
+    expect(
+      (
+        screen.getByRole("radio", {
+          name: "NovelAI のまま",
+        }) as HTMLInputElement
+      ).checked,
+    ).toBe(true);
   });
 
   it("設定ファイルで準備する送り先は、書き足す内容と起動し直しを案内する", async () => {
@@ -163,6 +250,11 @@ describe("AuxTextProviderSetting", () => {
     );
     expect(openrouter.textContent).toContain("配布版は config.env");
     expect(openrouter.textContent).toContain("TSF Closet を起動し直し");
+    // 行の説明から外した注意は、準備の欄の中で伝える
+    expect(openrouter.textContent).toContain(
+      "モデルによっては、成人向けの内容を断ることがあります。",
+    );
+    fireEvent.click(toggle(openrouter));
     expect(
       within(openrouter)
         .getByRole("link", { name: "OpenRouter の API キーのページを開く" })
@@ -195,7 +287,7 @@ describe("AuxTextProviderSetting", () => {
 
     const lmstudio = await screen.findByRole("radio", { name: "LM Studio" });
     expect(screen.getByTestId("lmstudio-setup")).toBeTruthy();
-    expect(setup.props?.selected).toBe(false);
+    expect(setup.props?.choice.selected).toBe(false);
     expect(screen.queryByText(/準備が済んでいない/)).toBeNull();
 
     fireEvent.click(lmstudio);
@@ -205,7 +297,7 @@ describe("AuxTextProviderSetting", () => {
       }),
     );
     expect(screen.getByText(/準備が済んでいない/)).toBeTruthy();
-    expect(setup.props?.selected).toBe(true);
+    expect(setup.props?.choice.selected).toBe(true);
     // 無料なので料金の表示は出さない
     expect(api.setShowCost).not.toHaveBeenCalled();
     expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();

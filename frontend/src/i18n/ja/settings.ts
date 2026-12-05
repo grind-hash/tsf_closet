@@ -233,25 +233,24 @@ export const settings = {
     "これまでどおり、補助の生成も NovelAI で行います。",
   auxTextProviderOpenrouter: "OpenRouter",
   auxTextProviderOpenrouterDesc:
-    "設定ファイルの OPENROUTER_LLM_MODEL に書いたモデルで生成します。API 料金がかかり、料金の表示に加わります。モデルによっては成人向けの内容を断ることがあります。下の「OpenRouter の準備」を済ませると使われます。",
+    "OpenRouter のモデルで生成します。使った分だけ API 料金がかかります。",
   auxTextProviderOpenrouterNotReady:
     "OpenRouter の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「OpenRouter の準備」の手順を行ってください。",
   auxTextProviderLmstudio: "LM Studio",
   auxTextProviderLmstudioDesc:
-    "この PC か、LAN 内の別の PC で動かす LM Studio で生成します。API 料金はかかりません。速さは PC の性能しだいです。モデルによっては、成人向けの内容を控えめに書いたり、断ったりすることがあります。下の「LM Studio の準備」を済ませると使われます。",
+    "自分の PC で動かす LM Studio で生成します。API 料金はかかりません。",
   auxTextProviderLmstudioNotReady:
     "LM Studio の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「準備する」を押してください。",
   auxTextProviderSelfhost: "自分のサーバー（LiteLLM）",
   auxTextProviderSelfhostDesc:
-    "自分で動かしている LiteLLM Proxy で生成します。下の「自分のサーバー（LiteLLM）の準備」を済ませると使われます。",
+    "自分で動かしている LiteLLM Proxy で生成します。",
   auxTextProviderSelfhostNotReady:
     "自分のサーバー（LiteLLM）の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「自分のサーバー（LiteLLM）の準備」の手順を行ってください。",
   configSetup: {
     statusReady: "設定済み",
     statusUnset: "未設定",
     unsetDesc: "下の手順を済ませると使えるようになります。",
-    readyNotSelected:
-      "上の送り先で「{{name}}」を選ぶと、補助の生成に使われます。",
+    readyNotSelected: "この送り先を選ぶと、補助の生成に使われます。",
     models: "モデル: {{models}}",
     baseUrl: "つなぎ先: {{url}}",
     fileStep:
@@ -261,7 +260,7 @@ export const settings = {
     openrouter: {
       title: "OpenRouter の準備",
       intro:
-        "OpenRouter は、いろいろな会社のモデルを 1 つの API キーで使えるサービスです。使った分だけ API 料金がかかります。",
+        "OpenRouter は、いろいろな会社のモデルを 1 つの API キーで使えるサービスです。設定ファイルの OPENROUTER_LLM_MODEL に書いたモデルで生成します。使った分だけ API 料金がかかり、料金の表示に加わります。モデルによっては、成人向けの内容を断ることがあります。",
       keyStep: "OpenRouter で API キーを作ります。",
       openKeyPage: "OpenRouter の API キーのページを開く",
       editStep:
@@ -279,7 +278,7 @@ export const settings = {
   lmstudio: {
     title: "LM Studio の準備",
     intro:
-      "LM Studio は、自分の PC で文章生成のモデルを動かす無料のアプリです。下の手順のうち、ここでできるものは「準備する」ボタンでまとめて進められます。",
+      "LM Studio は、自分の PC で文章生成のモデルを動かす無料のアプリです。速さは PC の性能しだいです。モデルによっては、成人向けの内容を控えめに書いたり、断ったりすることがあります。下の手順のうち、ここでできるものは「準備する」ボタンでまとめて進められます。",
     speedGuideSummary: "速さの目安（参考値）",
     speedGuideDesc:
       "通常プレイで指示を送ってから絵が出るまでにかかった時間の目安です。PC の構成・モデル・指示の長さで変わります。",
@@ -376,8 +375,7 @@ export const settings = {
     bannerReady: "利用できます",
     bannerReadyDesc: "{{model}}（コンテキスト長 {{length}}）",
     bannerReadyDescNoLength: "{{model}}",
-    bannerReadyNotSelected:
-      "上の送り先で「LM Studio」を選ぶと、補助の生成に使われます。",
+    bannerReadyNotSelected: "この送り先を選ぶと、補助の生成に使われます。",
     bannerNeedsUrl: "別の PC の URL を入力してください",
     bannerNeedsUrlDesc: "手順 4 の欄に入力して、「準備する」を押します。",
     bannerNotInstalled: "LM Studio が見つかりません",
