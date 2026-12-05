@@ -21,6 +21,7 @@ from gateway.consts.session_request import (
 from gateway.models import PersistedHistory
 from gateway.services import game_service as gs_module
 from gateway.services.llm_json import SECTION_MARKER
+from gateway.services.play_memory_service import play_memory_service
 from tests.unit.test_play_with_stream_characterization import (
     SESSION_ID,
     FakeSessionStore,
@@ -108,6 +109,10 @@ def _novelai_harness(monkeypatch, store: PendingStore | None = None, **kwargs: A
         gs_module.session_request_service,
         "get_request_view",
         AsyncMock(return_value={"wish": REQUEST["wish"]}),
+    )
+    # プレイメモの読み出しも DB を読むので差し替える
+    monkeypatch.setattr(
+        play_memory_service, "build_context", AsyncMock(return_value="")
     )
     return harness
 

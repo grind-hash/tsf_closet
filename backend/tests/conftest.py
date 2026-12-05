@@ -115,6 +115,39 @@ def isolated_db(
     sync_engine.dispose()
 
 
+_DEFAULT_DATABASE_REFUSED = (
+    "テストが既定の DB (settings.database_path) へ接続しようとした。"
+    "DB を使うテストは isolated_db を使い、使わないテストは読み出し元を差し替える"
+)
+
+
+def _refuse_sync_connection(*_args: object, **_kwargs: object) -> None:
+    raise RuntimeError(_DEFAULT_DATABASE_REFUSED)
+
+
+async def _refuse_async_connection(*_args: object, **_kwargs: object) -> None:
+    raise RuntimeError(_DEFAULT_DATABASE_REFUSED)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _refuse_default_database() -> None:
+    """既定の session factory を、接続しようとすると失敗する engine へ向ける。
+
+    差し替え忘れた読み出しは、開発機では実 DB (data/database.sqlite) に届いて通り、
+    DB の無い CI でだけ ``no such table`` で落ちる。どの環境でも同じように失敗させ、
+    実 DB にも触れさせない。factory は同じオブジェクトのまま向き先だけを変えるので、
+    ``isolated_db`` の差し替え(同一性で探す)はそのまま効く。
+    """
+    db_base.async_session_factory.configure(
+        bind=create_async_engine(
+            "sqlite+aiosqlite://", async_creator=_refuse_async_connection
+        )
+    )
+    db_base.sync_session_factory.configure(
+        bind=create_engine("sqlite://", creator=_refuse_sync_connection)
+    )
+
+
 @pytest.fixture(autouse=True)
 def _skip_novelai_image_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
     """単体テストはリクエストの外からサービスを呼ぶため、NovelAI 画像・文章生成の枠の確認を外す。

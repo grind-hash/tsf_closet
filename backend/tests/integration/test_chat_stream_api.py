@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -13,6 +14,7 @@ from gateway.routes.game_router import router
 from tests.support.stubs import StubSessionStore
 
 conversation_module = importlib.import_module("gateway.services.conversation_service")
+play_memory_module = importlib.import_module("gateway.services.play_memory_service")
 
 
 def _events(body: str) -> list[dict]:
@@ -104,6 +106,12 @@ def test_chat_stream_keeps_the_reply_without_a_retry_under_the_limit(
     # (作り直しは同じ操作の中の 2 回目の生成になる)。届いた返事をそのまま使う
     store = StubSessionStore(language="en")
     retried: list[str] = []
+    # プレイメモの読み出しは DB を読むので差し替える(ここで見るのは更新を送らないこと)
+    monkeypatch.setattr(
+        play_memory_module.play_memory_service,
+        "build_context",
+        AsyncMock(return_value=""),
+    )
     with _client(
         monkeypatch,
         store=store,
