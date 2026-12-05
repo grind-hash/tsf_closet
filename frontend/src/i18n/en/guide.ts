@@ -26,6 +26,19 @@ export const guide = {
           "With V5, precise references are not sent on turns that use inpainting (a mask).",
         ],
       },
+      {
+        heading: "When NovelAI makes every text",
+        items: [
+          'When both the image prompt and the feelings are written by NovelAI text generation ("Auxiliary text generation" is "Keep NovelAI"), each action runs text generation only once, to follow NovelAI’s API usage policy.',
+          'Sending an instruction makes the image prompt and draws the image, then an "Ask how they feel" button appears in the chat. Pressing it writes the feelings once. Bloom, shame and adaptation, achievements and endings are decided when the image is drawn.',
+          'You can move on to the next instruction without pressing "Ask how they feel". Only the latest turn can wait: once you send the next instruction, the feelings for the earlier turn can no longer be written. The button stays after reloading the page.',
+          'In request mode the button reads "Show it and ask for a reaction", and pressing it returns the score and the reaction in one text generation. If you move on without pressing it, that turn is not scored (it still uses a turn).',
+          "The cross-dressing, gender change and reality alteration achievements, and the check on whether clothes match the gender, are decided by fixed rules without text generation. Depending on the wording, an achievement may not be awarded.",
+          "Action instructions go ahead without making a summary of the previous situation.",
+          'The automatic memory of Play Memory is not updated after each turn. Pressing "Regenerate Automatic Memory" in the right panel takes in the first 30 interactions, and "Take in the rest" adds 30 more each time.',
+          'Choosing a provider other than NovelAI under "Auxiliary text generation" brings back making the image and the feelings together from one instruction, and updating the automatic memory after each turn.',
+        ],
+      },
     ],
   },
   gallery: {
@@ -62,6 +75,28 @@ export const guide = {
     title: "Settings",
     desc: "Change the difficulty, NSFW, language, image and text providers, read-aloud and more.",
     note: 'The "Preference Memory", which summarizes your tastes from past play, is also generated and edited in the settings screen.',
+    details: [
+      {
+        heading: "Drawing with NovelAI",
+        items: [
+          "With NovelAI, each press of Draw draws exactly one image, following NovelAI's API usage policy (Dollhouse, Character Chat, Salon Management and so on).",
+        ],
+      },
+      {
+        heading: "Generating text with NovelAI",
+        items: [
+          "To follow NovelAI’s API usage policy, NovelAI text generation runs only once per action. Normal play, Character Chat, TSF Scenario, Salon Management and Dollhouse work with NovelAI alone (see the entry of each mode for details).",
+          'Only Preference Memory generation is turned off, because it generates text many times in a row. It becomes available when you choose a provider other than NovelAI under "Auxiliary text generation".',
+          'The rest is written when you press a button: the feelings in normal play with "Ask how they feel", appearance tags for a change of clothes in Character Chat with "Draw new look", the conversation summary with "Remember the talk so far", and the image tags in TSF Scenario with "Read the scene and draw".',
+          'In Salon Management, the request is written with "Hear the request", and the reaction and satisfaction for a styling turn with "Show the customer".',
+          'In Dollhouse, "Advance the day" writes the events of the day in one generation, the reactions after a transformation are written with "Watch the reactions", and the call to the writer with "Watch the confrontation".',
+          'Choosing a provider other than NovelAI (OpenRouter, LM Studio or your own server) under "Auxiliary text generation" ("Using NovelAI" in Settings) sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
+          'LM Studio is a free app that runs text generation models on your own PC. Under "Set up LM Studio" in the settings screen, choose where it runs (this PC or another PC on the LAN) and press "Set up": it starts the server, downloads and loads the model, then runs a test generation. For another PC, run the command shown on screen on that PC, then enter the URL and the API token.',
+          "LM Studio has no API fees, but its speed depends on the PC. It cannot be used until setup is finished or while LM Studio is stopped (auxiliary generation then fails and is not sent to NovelAI instead). With NSFW mode on, its image-tag instructions (Normal play, Salon, chat outfit changes, TSF Scenario scenes, Dollhouse) also ask for adult content as written, not softened (never for minors).",
+          "OpenRouter and your own server (LiteLLM) can be chosen only when OPENROUTER_API_KEY or LITELLM_BASE_URL is set in the config file. OpenRouter charges API fees, which are added to the cost display.",
+        ],
+      },
+    ],
   },
   adventure: {
     title: "TSF Scenario",
@@ -80,6 +115,24 @@ export const guide = {
         items: [
           'With NovelAI, turn on "Use precise character reference" on the setup screen or in the image settings to keep the face consistent using the starting image and portraits. Each reference costs 5 extra Anlas. Available with V4.5 and V5 (except economy mode).',
           "With V5, turns where the outfit changes reference the face and hair without carrying over the old clothes, and turns where the outfit stays reference the clothes too.",
+        ],
+      },
+      {
+        heading: "Drawing images",
+        items: [
+          'With NovelAI, turns and the opening do not draw images by themselves. A button such as "Draw: background (3 left)" appears at the top right of the message window, and each press draws one image in the order background, protagonist sprite, partner sprite, scene (NovelAI requires a person to start each generation).',
+          'You can go on to the next turn without drawing; the undrawn images are then replaced by those of the new turn. Only the images turned on with the "draw every turn" settings are queued. The precise reference Anlas confirmation appears when you press the draw button instead of when you send a turn.',
+        ],
+      },
+      {
+        heading: "When NovelAI makes every text",
+        items: [
+          'When NovelAI writes both the story and the auxiliary text ("Auxiliary text generation" set to "Keep NovelAI"), each action runs text generation only once, to follow NovelAI’s API usage policy. A turn writes the story and its outcome (choices, clues, affection and so on) together in one generation.',
+          'Image tags are not made during the turn. Press "Read the scene and draw" at the top right of the message window to read the scene and draw one image with that press. The number of images is decided at that point, and each later press of Draw makes one more. If the scene has not changed, there may be nothing to draw.',
+          'The story of turns you played without drawing is read together the next time you press "Read the scene and draw" (up to the last three turns).',
+          'A dating sim starts in two steps. Starting from the setup screen makes the partner setup and shows an introduction on the play screen. Press "Start the story" to write the first scene.',
+          "Regenerating choices is tried only once. A turn whose outcome could not be read continues with the default choices (free input still works).",
+          "Even when images are not drawn by NovelAI, this setup draws them one per press of Draw, because making the image tags uses NovelAI text generation.",
         ],
       },
     ],
@@ -158,6 +211,27 @@ export const guide = {
     desc: "Talk one-on-one with a character outside the TSF scenario. The guide character Serena remembers your tastes and past play and looks things up when you ask about recent sessions, tendencies or what changed in recent app updates. You can also bring back a character from a past session with the feelings they had at that point, choose the appearance from past images, and ask for a change of clothes to redraw the portrait.",
     note: 'Each reply first decides what to look up, so replies take a little longer than a plain chat. Asking for a change of clothes also runs image generation. Optionally, turning on "Let Serena check the weather" and "Let Serena search the web" in the settings screen lets her look up the weather and recent topics on the web (requires server-side setup).',
     open: "Open Character Chat",
+    details: [
+      {
+        heading: "Portrait",
+        items: [
+          'Asking for a change of clothes changes the portrait. With NovelAI it is not drawn automatically: a "Draw new look" button appears under the portrait and draws one image when pressed (NovelAI\'s policy requires a human action for every generation).',
+          'Even with "Generate a portrait" on, NovelAI does not draw automatically when you open the room or choose a different look; press "Draw new look" to draw it.',
+          "With NovelAI, expression variants are drawn one expression at a time.",
+        ],
+      },
+      {
+        heading: "When NovelAI makes every text",
+        items: [
+          'When auxiliary text generation also goes to NovelAI ("Auxiliary text generation" is "Keep NovelAI"), each message runs text generation only once, for the reply, to follow NovelAI’s API usage policy.',
+          "What to look up is chosen by fixed rules from the words of your message (recent play, tendencies, tastes, app updates, the weather and so on). Looking into one particular session in detail and web search are not done.",
+          'When you ask for a change of clothes, "Draw new look" appears under the portrait after the reply. Pressing it makes appearance tags from your request and draws one image (one text generation and one image). Until then the request stays under "Outfit request" in the right panel.',
+          'The conversation summary is not made automatically. When messages pile up, "Remember the talk so far" appears above the input box, and pressing it makes the summary once.',
+          '"Ask for a recommended play" makes the reply and the suggestion in one text generation. If the suggestion cannot be read, only the reply is shown.',
+          'Choosing a provider other than NovelAI under "Auxiliary text generation" brings back the lookup decision, web search and automatic summaries.',
+        ],
+      },
+    ],
   },
   salon: {
     title: "Salon Management",
@@ -180,6 +254,7 @@ export const guide = {
           "A perfect finish (satisfaction 100) doubles the course price, and granting the wish of a regular who came back in your look adds a regular’s fee.",
           "You can send home a customer you have not styled yet (reputation −3). You can close the week while serving; a styled customer is checked out at the current satisfaction.",
           "In adult styling, all characters are adults aged 18 or over. If a customer's profile or arrival look suggests a child, the visit uses an all-ages request; if the styled look or wish does, the reveal shows no dream.",
+          'With NovelAI, the dream scene at the reveal is not drawn automatically; it is drawn when you press "Draw the dream" (you can also check out without it).',
         ],
       },
       {
@@ -188,6 +263,17 @@ export const guide = {
           "The ⚙ on the serving screen changes the direct prompt, negative prompt, i2i strength, and the image and text models (shared with the right panel in normal play).",
           '"Select area" next to the styling instruction lets you paint or pick a mask for the part to restyle (NovelAI only; the area is kept while you serve that customer).',
           'While styling, "Compare" at the top right of the message window shows the look side by side with the previous one or the look on arrival.',
+        ],
+      },
+      {
+        heading: "When NovelAI writes the text",
+        items: [
+          "When the customer’s words (the request, answers, reactions and reviews) are written by NovelAI, each action runs NovelAI text generation only once, to follow NovelAI’s API usage policy.",
+          'Opening the serving screen does not write the request. Press "Hear the request" to ask for the customer’s wish once. If it fails, press again to ask once more (an adult styling request changes its content when asked again, and ends up as an all-ages request). You can send the customer home before hearing the request.',
+          'When images are also drawn with NovelAI and "Auxiliary text generation" is "Keep NovelAI", a styling turn takes two actions: "Style" draws the image, and "Show the customer" gives the reaction and satisfaction. Until you show the look, you cannot style again or move on to the reveal. The button stays after reloading the page.',
+          "If you close the week with a styling turn that was not shown, that turn is not scored and the customer is checked out at the current satisfaction.",
+          'The dream scene at the reveal is drawn with "Draw the dream". When "Auxiliary text generation" is "Keep NovelAI", the text of the dream is separate from the image and is written when you press "Hear about the dream" (you can also check out without it).',
+          "Answers to questions and the review at checkout are one text generation per action, as before.",
         ],
       },
     ],
@@ -213,7 +299,7 @@ export const guide = {
           "Besides the 5 residents of Stardust House, you can bring in characters you made on the Characters screen (those with a portrait) or residents you write yourself.",
           "For NovelAI portraits with transparent backgrounds, we recommend NAI Diffusion V5 (Curated in all-ages mode, Full in NSFW mode). Select it in your world’s Settings tab. Generation counts toward your V5 usage limit.",
           'Open "Advanced settings" on the creation screen to use random residents and an experiment theme. "Random residents" puts together residents with different names, personalities and looks (regenerate any one with "Regenerate"; uses text generation).',
-          'With "Also generate portraits and dress looks after creating" (on by default), random residents get their portrait and dress look one resident at a time during the opening (two images each). If it is off, "Generate looks for residents without a portrait" on the Residents tab draws them later.',
+          'With "Also generate portraits and dress looks after creating" (on by default), random residents get their portrait and dress look one resident at a time during the opening (two images each). If it is off, "Generate looks for residents without a portrait" on the Residents tab draws them later. With NovelAI, press Draw once per image after the opening.',
           "Pick an experiment theme (keep the swap going, a week of the dress rule, grow the strangeness to a confrontation, transformation experiment, free experiment, or write your own) and its progress appears in the recap. A theme you write also gently shapes events and conversations.",
           '"You and the residents" (also on the Settings tab): with Familiar face (default) they know you, and a look you give them in chat raises their feelings toward you if they wanted it, or lowers them if not. With Unseen presence you are a mysterious voice and an invisible hand; as world strangeness grows they look for you, and after the confrontation it works like Familiar face.',
           'Right after you create a world, an opening introduces its residents and "You and the residents" (click to advance; Skip or Esc closes it). Your first world also gets an explanation of rules, getting involved and how a day goes. Replay it with "Replay the opening" on the Settings tab.',
@@ -266,6 +352,7 @@ export const guide = {
           "With NAI Diffusion V5, looks are generated with a transparent background; with other settings (V4.5 or other providers) they are generated on white and made transparent when shown.",
           'Rule looks, the combined look and the memo look can be redrawn for chosen residents only with "Choose residents to redraw" (handy when just one portrait came out unlike a portrait, so you need not redraw everyone).',
           "While an event, a transformation, looks or a scene picture is being generated, the bar at the top shows the progress (visible whichever tab is open).",
+          'With NovelAI, one action draws one image (NovelAI\'s policy requires a human action for every generation). Batch generation, saving the world memo, "Change portraits too" on an event and asking for a transformation in chat do not draw right away: the "Draw one at a time" dialog opens and draws one resident each time you press Draw. You can also close it without drawing.',
         ],
       },
       {
@@ -310,17 +397,26 @@ export const guide = {
         ],
       },
       {
-        heading: "BGM",
+        heading: "World strangeness, records and BGM",
         items: [
+          'In worlds that use "world strangeness" (on by default, also on the Settings tab), rule switches and transformations make residents notice the rewrites (stillness → stirring → probing); at 80 they call out to the writer once (Unseen presence worlds only, which also get investigations). A transformation in chat adds only a little once they know you. The top bar shows the stage and value.',
+          "What you observe in the dollhouse (days, events, rules, transformations, dresses, swaps, strangeness and more, 17 records) is counted across all worlds and recorded under Dollhouse on the Achievements screen.",
           "Use ♪ in the top bar or in the scene’s message window to turn the BGM on or off and change the volume (separate from the TSF scenario and salon settings; off at first).",
           "The garden’s own track plays normally; while an event is shown, the track chosen to fit the scene when the event was made plays instead (a story’s climax or the confrontation with the writer tends to get a special track).",
         ],
       },
       {
-        heading: "World strangeness and records",
+        heading: "Generating text with NovelAI only",
         items: [
-          'In worlds that use "world strangeness" (on by default, also on the Settings tab), rule switches and transformations make residents notice the rewrites (stillness → stirring → probing); at 80 they call out to the writer once (Unseen presence worlds only, which also get investigations). A transformation in chat adds only a little once they know you. The top bar shows the stage and value.',
-          "What you observe in the dollhouse (days, events, rules, transformations, dresses, swaps, strangeness and more, 17 records) is counted across all worlds and recorded under Dollhouse on the Achievements screen.",
+          'When both the events and the auxiliary text generation run on NovelAI ("Auxiliary text generation" left on NovelAI), text generation runs only once per action, following NovelAI’s API usage policy.',
+          '"Advance the day" writes the three events of the day in one text generation. An event that could not be read becomes a short stock event, and nothing is rewritten. On days that bring in news, the search words are picked from a fixed list of topics.',
+          "Chat writes the reply together with the judgement of affinity, invitations and transformation requests in one generation. If the judgement cannot be read, only the reply is used and affinity does not move. Chat does not search the web.",
+          'A transformation, and a rewrite that also changes the look, take two actions. The first draws the new look; pressing "Watch the reactions" under the stage (under the reply inside a chat) writes the reactions of the people around once. You can go on without pressing it, but it is gone once the day advances. A rewrite that does not change the look finishes in one action.',
+          'When world strangeness reaches 80, the event where the residents call out to the writer does not happen inside that action. "The residents are starting to notice that something is off about their world" appears under the stage, and pressing "Watch the confrontation" makes it happen. You can also advance the day without pressing it.',
+          'An ordered event and its continuation are written once. The "Change portraits too" and "Also draw the scene picture" switches are not carried out in the same action even when they are on: open the scene of the event, then press "Change portraits too" or "Draw this scene" at the top right of the message window.',
+          'Saving the world memo does not judge right away whether it changes how residents look. Press "Check whether it changes looks" under the memo to judge it. A random resident whose look tags could not be made gets the default tags for their gender (you can fix them by editing the resident).',
+          "Even when images are not drawn with NovelAI, pictures are drawn one at a time with Draw in this setup (making the image tags is a NovelAI text generation).",
+          'If you choose a provider other than NovelAI under "Auxiliary text generation", the reactions to a transformation, the judgements in chat, web search and portrait changes run in one action as before. The text of events stays on NovelAI, so writing the day in one generation and "Watch the confrontation" stay the same.',
         ],
       },
     ],
@@ -334,7 +430,7 @@ export const guide = {
   playMemory: {
     title: "Play Memory",
     desc: "Automatically summarizes the course of each play and feeds it into later generation. Settings you want to keep can be written as a user memo.",
-    note: "When enabled, an auto memo is generated per response, so completion may take longer.",
+    note: 'When enabled, an auto memo is generated per response, so completion may take longer. When NovelAI makes every text, it is not updated after each turn; press "Regenerate Automatic Memory" and "Take in the rest" to take in 30 interactions at a time.',
     enabledHint:
       'A "Play Memory" panel appears on the right side of normal play',
   },

@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useChat } from "../contexts/ChatContext";
 import { useGame } from "../contexts/GameContext";
 import type { ChatMessage, InstructionType } from "../types";
+import { FEELING_PREFIX, feelingMessageId } from "../utils/feelingPending";
 import { stripHintMarkers } from "../utils/hintMarkers";
 
 /**
@@ -48,14 +49,27 @@ export function useRestoredChatMessages(isNewGameRoute: boolean) {
         // US2: Attach surroundings image to the character's feeling text message
         if (h.feelingText && h.feelingText !== "(画質改善)") {
           allMessages.push({
-            id: `feeling-${h.id}`,
+            id: feelingMessageId(h.id),
             sessionId: sessionId,
             role: "system",
-            content: `💭 ${stripHintMarkers(h.feelingText)}`,
+            content: `${FEELING_PREFIX}${stripHintMarkers(h.feelingText)}`,
             createdAt: h.timestamp,
             isFeelingText: true,
             relatedHistoryId: h.id,
             surroundingsImageUrl: h.surroundingsImageUrl,
+          });
+        } else if (h.textPending) {
+          // 本文をまだ書いていない手番: 押すと本文を書くボタンを心境の場所に置く
+          allMessages.push({
+            id: feelingMessageId(h.id),
+            sessionId: sessionId,
+            role: "system",
+            content: "",
+            createdAt: h.timestamp,
+            isFeelingText: true,
+            relatedHistoryId: h.id,
+            surroundingsImageUrl: h.surroundingsImageUrl,
+            feelingPending: h.textPending,
           });
         }
       }

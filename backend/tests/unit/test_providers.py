@@ -63,6 +63,21 @@ def test_jev_is_not_part_of_the_generation_provider_axis() -> None:
     assert normalize_provider("jev") is Provider.SELFHOST
 
 
+def test_lmstudio_is_not_a_main_provider(monkeypatch) -> None:
+    # LM Studio は補助の文章生成の送り先にだけ使う。環境変数では選べない
+    assert Provider.LMSTUDIO == "lmstudio"
+    assert "lmstudio" not in KNOWN_PROVIDERS
+    assert normalize_provider("lmstudio") is Provider.SELFHOST
+    assert normalize_provider(Provider.LMSTUDIO) is Provider.SELFHOST
+
+    monkeypatch.setattr(settings, "feeling_provider", "lmstudio")
+    monkeypatch.setattr(settings, "image_provider", "lmstudio")
+    monkeypatch.setattr(settings, "image_description_provider", "lmstudio")
+    assert resolve_text_provider() is Provider.SELFHOST
+    assert resolve_image_provider() is Provider.SELFHOST
+    assert resolve_image_description_provider() is Provider.SELFHOST
+
+
 def test_decision_transport_normalizes_and_defaults_to_off(monkeypatch) -> None:
     monkeypatch.setattr(settings, "jev_provider", " OpenRouter ")
     assert resolve_decision_transport() is DecisionTransport.OPENROUTER

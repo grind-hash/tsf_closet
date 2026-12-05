@@ -2,12 +2,12 @@
  * サロン経営モード API
  *
  * 接客の手番は通常の /game/play/stream と依頼の API で進め、ここでは開店・予約・
- * 接客の開始・会計・週の締めを扱う。数値はすべてバックエンドが決める。
+ * 接客の開始・依頼を聞く・会計・週の締めを扱う。数値はすべてバックエンドが決める。
  */
 
 import type { SessionRequestView } from "../types";
 import { API_BASE } from "../utils/api";
-import { jsonInit, requestJson } from "../utils/http";
+import { extractErrorMessage, jsonInit, requestJson } from "../utils/http";
 
 export type SalonDifficulty = "easy" | "normal" | "hard";
 /** 1 期の長さ(short=4 週 / standard=12 週) */
@@ -135,9 +135,50 @@ export interface SalonRun {
 
 export interface SalonVisitStart {
   session_id: string;
+  /** 依頼をまだ聞いていなければ null */
   request: SessionRequestView | null;
   run: SalonRun;
   cost_usd: number | null;
+}
+
+/**
+ * 成人向けの依頼を作れなかったあとに試す段階
+ * (self=願いの動機を変えた成人向け / all_ages=全年齢)。最初の段階は指定しない。
+ */
+export type SalonRequestStage = "self" | "all_ages";
+
+export interface SalonVisitRequest {
+  request: SessionRequestView;
+  run: SalonRun;
+  cost_usd: number | null;
+}
+
+/**
+ * 依頼を聞けなかったときのエラー。
+ * nextStage があれば、次の操作ではその段階で聞き直す(null なら同じ段階をもう一度試す)。
+ */
+export class SalonRequestError extends Error {
+  readonly nextStage: SalonRequestStage | null;
+
+  constructor(message: string, nextStage: SalonRequestStage | null) {
+    super(message);
+    this.name = "SalonRequestError";
+    this.nextStage = nextStage;
+  }
+}
+
+const REQUEST_STAGES: readonly string[] = ["self", "all_ages"];
+
+function nextStageOf(payload: unknown): SalonRequestStage | null {
+  if (!payload || typeof payload !== "object" || !("detail" in payload)) {
+    return null;
+  }
+  const detail = (payload as { detail: unknown }).detail;
+  if (!detail || typeof detail !== "object") return null;
+  const stage = (detail as { next_stage?: unknown }).next_stage;
+  return typeof stage === "string" && REQUEST_STAGES.includes(stage)
+    ? (stage as SalonRequestStage)
+    : null;
 }
 
 export interface SalonExtraTurn {
@@ -253,6 +294,30 @@ export function startSalonVisit(
     jsonInit("POST", { language }),
     { fallbackMessage: "接客を始められませんでした" },
   );
+}
+
+/**
+ * 接客中のお客様の依頼を聞く(依頼の生成を 1 回だけ試す)。
+ * 失敗は SalonRequestError で、次に試す段階があれば nextStage に入る。
+ */
+export async function requestSalonVisit(
+  runId: string,
+  visitId: string,
+  language: string,
+  stage: SalonRequestStage | null = null,
+): Promise<SalonVisitRequest> {
+  const response = await fetch(
+    `${BASE}/${runId}/visits/${visitId}/request`,
+    jsonInit("POST", { language, stage }),
+  );
+  if (!response.ok) {
+    const payload: unknown = await response.json().catch(() => null);
+    throw new SalonRequestError(
+      extractErrorMessage(payload, "依頼を伺えませんでした"),
+      nextStageOf(payload),
+    );
+  }
+  return (await response.json()) as SalonVisitRequest;
 }
 
 export function checkoutSalonVisit(

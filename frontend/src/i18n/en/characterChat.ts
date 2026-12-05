@@ -113,6 +113,19 @@ export const characterChat = {
       "The chosen 3D model has been deleted, so the selection went back to automatic.",
     appearanceTagsOnly:
       'Only the appearance tags were updated. The displayed model does not change. Use "Redraw portrait" in the Appearance menu to draw the portrait.',
+    portraitPendingNotice:
+      'The portrait has not been drawn yet. Press "Draw new look" on the stage to draw one image.',
+    portraitPendingLabel:
+      "The portrait for the new look has not been drawn yet",
+    changeQueuedNotice:
+      'The portrait has not changed yet. Press "Draw new look" on the stage to make appearance tags from the request and draw one image.',
+    changeQueuedModelNotice:
+      'A model is displayed, so the look does not change. Press "Redraw portrait" in the Appearance menu to make appearance tags from the request and draw one image.',
+    changeTagsBusy: "Turning the request into appearance tags...",
+    pendingChangeTitle: "Outfit request (not drawn yet)",
+    pendingChangeHint:
+      'Press "Draw new look" or "Redraw portrait" to make appearance tags from this request and draw.',
+    drawPendingPortrait: "Draw new look",
     changeAppearance: "Change appearance",
     appearancePickerTitle: "Choose an image for the appearance",
     regeneratePortrait: "Redraw portrait",
@@ -162,6 +175,8 @@ export const characterChat = {
     expressionVariantsGenerate: "Draw the chosen expressions ({{count}})",
     expressionVariantsCost:
       "Generates one image per expression (this takes a while). Redraw the variants after redrawing the portrait.",
+    expressionVariantsOnePerClick:
+      "Draws one expression at a time (one image per press). Redraw the variants after redrawing the portrait.",
     expressionAnlasBody:
       "The expression variants will be drawn with a precise reference. Each reference costs extra Anlas. Continue?",
     gestureHeading: "Gesture",
@@ -188,6 +203,15 @@ export const characterChat = {
     appearanceTags: "Appearance tags",
     summaryTitle: "Conversation summary",
     summaryEmpty: "A summary appears here as the conversation goes on.",
+    summarize: "Remember the talk so far",
+    summarizeHint:
+      "Adds the messages not yet summarized to the conversation summary (runs text generation once).",
+    summaryDone: "The conversation so far was remembered",
+    summaryDoneHint:
+      'You can read it under "Conversation summary" in the right panel.',
+    summaryDoneMore:
+      "Some messages are still not summarized. Press again to add the rest.",
+    summaryEmptyResult: "No summary text came back. Please try again.",
     sound: "Sound settings",
     voiceEnable: "Read replies aloud",
     voiceEnableHint: "Reads each reply with AivisSpeech once it is complete.",
@@ -230,6 +254,7 @@ export const characterChat = {
       app_updates: "release notes",
     },
     appearanceChanged: "Appearance changed",
+    appearanceChangeQueued: "Outfit request received",
   },
   input: {
     placeholder: "Say something to {{name}}",
@@ -265,6 +290,8 @@ export const characterChat = {
     openSettings: "Open settings",
     summary: "Conversation summary",
     summaryHint: "Updated automatically every several messages.",
+    summaryHintManual:
+      'When messages pile up, "Remember the talk so far" appears above the input box. Press it to update.',
     session: "Session overview",
     sessionHint:
       "The state of the session when the character was created (it does not follow later progress).",
@@ -335,5 +362,6 @@ export const characterChat = {
     deleteFailed: "Could not delete the conversation",
     linkFailed: "Could not change the character settings",
     expressionFailed: "Could not draw the expression portraits",
+    summaryFailed: "Could not make the conversation summary",
   },
 };

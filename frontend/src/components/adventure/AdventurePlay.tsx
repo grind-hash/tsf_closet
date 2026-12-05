@@ -52,6 +52,7 @@ import {
 import MainLayout from "../layout/MainLayout";
 import AnlasConfirmDialog from "../ui/AnlasConfirmDialog";
 import AdventureAttributeModal from "./AdventureAttributeModal";
+import AdventureDrawOnClickNotice from "./AdventureDrawOnClickNotice";
 import AdventureFramePreviewModal from "./AdventureFramePreviewModal";
 import AdventureGiftShopModal from "./AdventureGiftShopModal";
 import AdventureHud, { type AdventureHudPanel } from "./AdventureHud";
@@ -930,19 +931,45 @@ export default function AdventurePlay({ runId }: { runId: string }) {
         onClose={() => setSpeechModalOpen(false)}
       />
 
+      <AdventureDrawOnClickNotice />
       {/* Anlas cost confirmation dialog (romance with precise references) */}
       <AnlasConfirmDialog
         open={pendingAnlasTurn !== null}
-        body={t("adventure.anlasWarnBody", {
-          estimate: formatAnlasEstimate(
-            t,
-            estimateAdventureAnlas({
-              kind: "turn",
-              preset: activeRun?.preset ?? "romance",
-              enableCompositeScene: activeRun?.enable_composite_scene ?? false,
-            }),
-          ),
-        })}
+        body={
+          pendingAnlasTurn?.drawStep
+            ? t(
+                pendingAnlasTurn.drawUnread
+                  ? "adventure.anlasWarnDrawUnreadBody"
+                  : "adventure.anlasWarnDrawBody",
+                {
+                  step: t(
+                    `adventure.drawPending.steps.${pendingAnlasTurn.drawStep}`,
+                  ),
+                  estimate: formatAnlasEstimate(
+                    t,
+                    estimateAdventureAnlas({
+                      kind: "draw",
+                      preset: activeRun?.preset ?? "romance",
+                      enableCompositeScene:
+                        activeRun?.enable_composite_scene ?? false,
+                      step: pendingAnlasTurn.drawStep,
+                      stepUndecided: pendingAnlasTurn.drawUnread,
+                    }),
+                  ),
+                },
+              )
+            : t("adventure.anlasWarnBody", {
+                estimate: formatAnlasEstimate(
+                  t,
+                  estimateAdventureAnlas({
+                    kind: "turn",
+                    preset: activeRun?.preset ?? "romance",
+                    enableCompositeScene:
+                      activeRun?.enable_composite_scene ?? false,
+                  }),
+                ),
+              })
+        }
         onConfirm={confirmPendingAnlasTurn}
         onCancel={handleAnlasCancel}
       />

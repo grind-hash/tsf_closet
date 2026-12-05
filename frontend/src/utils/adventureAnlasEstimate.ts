@@ -1,4 +1,7 @@
-import type { AdventurePreset } from "../apis/adventure";
+import type {
+  AdventurePendingImageStep,
+  AdventurePreset,
+} from "../apis/adventure";
 import { ANLAS_PER_PRECISE_REFERENCE } from "./preciseReferences";
 
 /** NovelAI character reference 1指定あたりの追加Anlas消費量（V4.5・V5 共通） */
@@ -19,17 +22,29 @@ export interface AdventureAnlasEstimate {
  * - 主人公立ち絵: 1
  * - 攻略対象立ち絵 (romanceのみ。ターン中は非合成時のみ、開始時は常に生成): 1
  * - 合成シーン (合成ON時): 1 + romanceで攻略対象が場面に登場するターンのみ+1
+ *
+ * kind "draw" は NovelAI で 1 枚ずつ描くときの 1 枚分(step で決まる)。
+ * stepUndecided は、場面を読み取るまで最初に描く絵が決まらないとき
+ * (背景なら 0、合成シーンなら romance で最大 2)。
  */
 export function estimateAdventureAnlas(params: {
-  kind: "turn" | "start";
+  kind: "turn" | "start" | "draw";
   preset: AdventurePreset;
   enableCompositeScene: boolean;
+  step?: AdventurePendingImageStep;
+  stepUndecided?: boolean;
 }): AdventureAnlasEstimate {
-  const { kind, preset, enableCompositeScene } = params;
+  const { kind, preset, enableCompositeScene, step, stepUndecided } = params;
   const isRomance = preset === "romance";
   let minRefs: number;
   let maxRefs: number;
-  if (enableCompositeScene) {
+  if (kind === "draw" && stepUndecided) {
+    minRefs = 0;
+    maxRefs = enableCompositeScene && isRomance ? 2 : 1;
+  } else if (kind === "draw") {
+    minRefs = step === "background" ? 0 : 1;
+    maxRefs = step === "composite" && isRomance ? 2 : minRefs;
+  } else if (enableCompositeScene) {
     minRefs = 2;
     maxRefs = isRomance ? 3 : 2;
     if (kind === "start" && isRomance) {

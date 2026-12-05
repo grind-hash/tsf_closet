@@ -44,6 +44,7 @@ from ..consts.salon import (
 )
 from ..databases.base import async_session_factory
 from ..databases.models import SalonRun, SalonVisit
+from ..models import PENDING_TEXT_REQUEST
 from .achievement_service import achievement_service
 from .achievements import (
     ACHIEVEMENTS,
@@ -80,7 +81,11 @@ from .salon_rules import (
     week_summary,
 )
 from .session import DEFAULT_USER_ID, session_store
-from .session_branch_service import SessionBranchError, branch_session_from_history
+from .session_branch_service import (
+    BRANCH_INSTRUCTION_TYPE,
+    SessionBranchError,
+    branch_session_from_history,
+)
 from .session_request_service import (
     SessionRequestError,
     experience_bonus,
@@ -94,11 +99,17 @@ logger = logging.getLogger(__name__)
 
 
 class SalonError(Exception):
-    """サロンの操作を受け付けられないときの例外。"""
+    """サロンの操作を受け付けられないときの例外。
 
-    def __init__(self, code: str, message: str) -> None:
+    next_stage は、依頼づくりに失敗したときに次の操作で試す段階(REQUEST_STAGES)。
+    """
+
+    def __init__(
+        self, code: str, message: str, *, next_stage: str | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
+        self.next_stage = next_stage
 
 
 async def _customer_pool(db: Any) -> list[Customer]:
@@ -538,9 +549,11 @@ class SalonService:
     async def start_visit(
         self, run_id: str, visit_id: str, *, language: str
     ) -> dict[str, Any]:
-        """接客を始める。依頼付きのセッションを作り、来店に紐づける。
+        """接客を始める。お客様のセッションを作り、来店に紐づける。
 
-        接客中の来店なら、作り直さずにそのセッションを返す(画面から離れて戻ったとき)。
+        依頼はここでは作らない(request_visit)。文章の生成を呼ばないので、画面を開いた
+        だけで始めてよい。接客中の来店なら、作り直さずにそのセッションを返す
+        (画面から離れて戻ったとき)。依頼をまだ聞いていなければ request は None。
         """
         async with async_session_factory() as db:
             run, visits = await self._load(db, run_id)
@@ -567,35 +580,18 @@ class SalonService:
                     "serving_other", "先に、接客中のお客様の会計を済ませてください"
                 )
             customer = visit.customer_source, visit.customer_id
-            state = _load_state(run)
-            difficulty = state.get("difficulty", SALON_DEFAULT_DIFFICULTY)
-            sensitive_setting = bool(state.get("sensitive", False))
-            desired_body = _desired_body(state)
+            sensitive_setting = bool(_load_state(run).get("sensitive", False))
             start_history_id = visit.start_history_id
-            previous = next(
-                (
-                    item
-                    for item in visits
-                    if start_history_id and item.kept_history_id == start_history_id
-                ),
-                None,
-            )
-            previous_visit_info = (
-                (previous.session_id, previous.review) if previous else (None, None)
-            )
 
         # 過激施術は NSFW モード(成人向けの元スイッチ)が ON のときだけ効く
         user_settings = await session_store.get_user_settings()
         adult = sensitive_setting and bool(user_settings.get("nsfw_mode"))
         try:
             session = None
-            previous_visit = None
             if start_history_id:
                 session = await self._branch_kept_look(start_history_id, language)
             if session is not None:
-                previous_visit = await self._previous_visit_context(
-                    *previous_visit_info
-                )
+                pass
             elif customer[0] == "template":
                 session, _, _ = await game_service.start_session(
                     character_id=customer[1],
@@ -621,18 +617,7 @@ class SalonService:
                     nsfw_mode=adult,
                     self_mode=False,
                 )
-            request, cost_usd = await session_request_service.create_request(
-                session.id,
-                language=language,
-                turn_limit=SALON_TURN_LIMIT,
-                question_limit=SALON_QUESTION_LIMIT,
-                emphasize_hints=difficulty in SALON_HINT_EMPHASIS_DIFFICULTIES,
-                clue_level=SALON_CLUE_LEVELS.get(difficulty),
-                previous_visit=previous_visit,
-                sensitive=adult,
-                target_body=None if desired_body == "any" else desired_body,
-            )
-        except (GameServiceError, SessionRequestError) as error:
+        except GameServiceError as error:
             raise SalonError("start_failed", str(error)) from error
 
         async with async_session_factory() as db:
@@ -648,10 +633,83 @@ class SalonService:
             await db.commit()
             return {
                 "session_id": session.id,
-                "request": request,
+                "request": None,
                 "run": _serialize_run(run, visits),
-                "cost_usd": cost_usd or None,
+                "cost_usd": None,
             }
+
+    async def request_visit(
+        self,
+        run_id: str,
+        visit_id: str,
+        *,
+        language: str,
+        stage: str | None = None,
+    ) -> dict[str, Any]:
+        """接客中のお客様の依頼を聞く(施術3手・質問2回の依頼を作る)。
+
+        依頼の生成は 1 回の操作として呼ぶ。すでに依頼があれば作り直さずに返す。
+        生成に失敗すると SalonError(request_failed)を送出し、次に試す段階があれば
+        next_stage に入れる(呼び出し側は次の操作で stage に渡す)。失敗しても来店は
+        接客中のまま残り、同じセッションで聞き直せる。
+        """
+        async with async_session_factory() as db:
+            run, visits = await self._load(db, run_id)
+            self._require_active(run)
+            visit = self._find_visit(visits, visit_id)
+            if visit.status != "serving" or not visit.session_id:
+                raise SalonError("not_serving", "接客中のお客様ではありません")
+            session_id = visit.session_id
+            state = _load_state(run)
+            difficulty = state.get("difficulty", SALON_DEFAULT_DIFFICULTY)
+            sensitive_setting = bool(state.get("sensitive", False))
+            desired_body = _desired_body(state)
+            start_history_id = visit.start_history_id
+            previous = next(
+                (
+                    item
+                    for item in visits
+                    if start_history_id and item.kept_history_id == start_history_id
+                ),
+                None,
+            )
+            previous_visit_info = (
+                (previous.session_id, previous.review) if previous else (None, None)
+            )
+            serialized = _serialize_run(run, visits)
+
+        existing = await session_request_service.get_request_view(session_id)
+        if existing is not None:
+            return {"request": existing, "run": serialized, "cost_usd": None}
+
+        # 過激施術は NSFW モード(成人向けの元スイッチ)が ON のときだけ効く
+        user_settings = await session_store.get_user_settings()
+        adult = sensitive_setting and bool(user_settings.get("nsfw_mode"))
+        # 前回の姿のまま来たお客様には、前回の願いと口コミを渡す。前回の姿から
+        # 始められなかった来店(元の姿のセッション)は、初めての依頼として聞く
+        previous_visit = (
+            await self._previous_visit_context(*previous_visit_info)
+            if start_history_id and await self._started_from_kept_look(session_id)
+            else None
+        )
+        try:
+            request, cost_usd = await session_request_service.create_request(
+                session_id,
+                language=language,
+                turn_limit=SALON_TURN_LIMIT,
+                question_limit=SALON_QUESTION_LIMIT,
+                emphasize_hints=difficulty in SALON_HINT_EMPHASIS_DIFFICULTIES,
+                clue_level=SALON_CLUE_LEVELS.get(difficulty),
+                previous_visit=previous_visit,
+                sensitive=adult,
+                target_body=None if desired_body == "any" else desired_body,
+                stage=stage,
+            )
+        except SessionRequestError as error:
+            raise SalonError(
+                "request_failed", str(error), next_stage=error.next_stage
+            ) from error
+        return {"request": request, "run": serialized, "cost_usd": cost_usd or None}
 
     @staticmethod
     async def _branch_kept_look(history_id: str, language: str) -> Any | None:
@@ -673,6 +731,12 @@ class SalonService:
         return await session_store.get_session_by_id(branched.session_id)
 
     @staticmethod
+    async def _started_from_kept_look(session_id: str) -> bool:
+        """接客のセッションが、前回持ち帰った姿から分岐して作られたか。"""
+        history = await session_store.get_history(session_id)
+        return bool(history) and history[0].instruction_type == BRANCH_INSTRUCTION_TYPE
+
+    @staticmethod
     async def _previous_visit_context(
         session_id: str | None, review: str | None
     ) -> dict[str, Any]:
@@ -683,9 +747,18 @@ class SalonService:
         return {"wish": (request or {}).get("wish") or "", "review": review or ""}
 
     async def checkout_visit(
-        self, run_id: str, visit_id: str, *, language: str
+        self,
+        run_id: str,
+        visit_id: str,
+        *,
+        language: str,
+        allow_unshown: bool = False,
     ) -> dict[str, Any]:
-        """会計する。土台の満足度から支払と評判を決め、口コミを書いてもらう。"""
+        """会計する。土台の満足度から支払と評判を決め、口コミを書いてもらう。
+
+        施術した姿をまだお客様に見せていない(採点と反応を待っている)間は、会計を
+        受け付けない。allow_unshown は週の締めの片付け用で、いまの満足度のまま会計する。
+        """
         async with async_session_factory() as db:
             run, visits = await self._load(db, run_id)
             self._require_active(run)
@@ -703,6 +776,12 @@ class SalonService:
         # お披露目の体験の場面は施術ではない(依頼の評価が付かない最後の手番)
         styled = await session_store.get_latest_evaluated_history(session_id)
         latest = await session_store.get_latest_history(session_id)
+        if (
+            not allow_unshown
+            and latest is not None
+            and latest.text_pending_kind == PENDING_TEXT_REQUEST
+        ):
+            raise SalonError("not_shown", "先に、施術した姿をお客様に見せてください")
         sensitive = bool(request.get("sensitive"))
         experienced = (
             sensitive
@@ -938,7 +1017,9 @@ class SalonService:
             if await self._is_unstyled(session_id):
                 await self.decline_visit(run_id, visit_id)
             else:
-                await self.checkout_visit(run_id, visit_id, language=language)
+                await self.checkout_visit(
+                    run_id, visit_id, language=language, allow_unshown=True
+                )
 
     async def close_week(self, run_id: str, *, language: str = "ja") -> dict[str, Any]:
         """週を締め、{run, achievements} を返す。

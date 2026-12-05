@@ -10,7 +10,10 @@ import pytest
 from sqlalchemy import update
 
 from gateway.consts.sensitive_desires import SENSITIVE_DESIRES
-from gateway.consts.session_request import REQUEST_FULFILL_THRESHOLD
+from gateway.consts.session_request import (
+    REQUEST_EVALUATION_PENDING,
+    REQUEST_FULFILL_THRESHOLD,
+)
 from gateway.databases.models import History as HistoryORM
 from gateway.databases.models import Session as SessionORM
 from gateway.databases.models import SessionCharacter, User
@@ -23,7 +26,10 @@ from gateway.services.achievements import (
 )
 from gateway.services.prompts import build_request_feeling_prompt
 from gateway.services.session import DEFAULT_USER_ID, session_store
-from gateway.services.session_request_prompts import build_request_generation_prompt
+from gateway.services.session_request_prompts import (
+    build_request_generation_prompt,
+    build_request_reaction_prompt,
+)
 from gateway.services.session_request_service import (
     GeneratedRequest,
     GeneratedSensitiveRequest,
@@ -1476,3 +1482,125 @@ def test_all_ages_request_prompt_carries_the_target_body() -> None:
     assert "turned into the other sex" in system
     assert "target_body" not in json.loads(plain_user)
     assert "target_body is given" not in plain_system
+
+
+# ---------------------------------------------------------------------------
+# 1 回の操作で NovelAI の文章生成は 1 回まで(本文が制限つきで NovelAI へ向かう構成)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_create_request_tries_one_stage_per_action_under_the_limit(
+    isolated_db, monkeypatch, novelai_only
+) -> None:
+    await _seed_session(isolated_db.async_factory)
+    _crush_generation(monkeypatch)
+    wrong = {
+        **_CRUSH_GENERATED,
+        "desire_id": "yuri_fingering",
+        "wish": "可愛い女の子にして、好きな彼に指で愛されたい",
+        "experience": "夢の中の寝室で、ユウは顔の見えない彼に指で愛される",
+    }
+    prompts = _fake_generation_with_prompts(
+        monkeypatch,
+        [json.dumps(wrong), "応じられません", json.dumps(_GENERATED)],
+    )
+
+    # 1 回目: 呼び方だけが合わない。修復もやり直しもせず、次の段階を返す
+    with pytest.raises(SessionRequestError) as first:
+        await session_request_service.create_request(
+            "s1", language="ja", sensitive=True
+        )
+    assert first.value.code == "generation_failed"
+    assert first.value.next_stage == "self"
+    assert len(prompts) == 1
+    assert await session_store.get_session_request("s1") is None
+
+    # 2 回目: 動機を自分の憧れに変えて 1 回。応じなければ次は全年齢
+    with pytest.raises(SessionRequestError) as second:
+        await session_request_service.create_request(
+            "s1", language="ja", sensitive=True, stage="self"
+        )
+    assert second.value.next_stage == "all_ages"
+    assert len(prompts) == 2
+    assert json.loads(prompts[1][1])["motive"] == "self"
+
+    # 3 回目: 全年齢で 1 回
+    view, _ = await session_request_service.create_request(
+        "s1", language="ja", sensitive=True, stage="all_ages"
+    )
+    assert len(prompts) == 3
+    assert view["sensitive"] is False
+    assert view["sensitive_fallback_reason"] == "generation_failed"
+    assert view["wish"] == _GENERATED["wish"]
+
+
+@pytest.mark.asyncio
+async def test_create_request_reports_failure_without_a_stage_for_all_ages(
+    isolated_db, monkeypatch, novelai_only
+) -> None:
+    await _seed_session(isolated_db.async_factory)
+    prompts = _fake_generation_with_prompts(
+        monkeypatch, ["JSON ではない返事", json.dumps(_GENERATED)]
+    )
+
+    with pytest.raises(SessionRequestError) as failed:
+        await session_request_service.create_request("s1", language="ja")
+    # 全年齢の依頼は段階が無い(同じ操作をもう一度試すだけ)
+    assert failed.value.next_stage is None
+    assert len(prompts) == 1
+
+    view, _ = await session_request_service.create_request("s1", language="ja")
+    assert view["wish"] == _GENERATED["wish"]
+    assert view["sensitive_fallback"] is False
+
+
+def test_reaction_prompt_asks_for_scoring_then_the_marker_then_the_reaction() -> None:
+    system, user = build_request_reaction_prompt(
+        feeling_system="FEELING SYSTEM",
+        feeling_user="FEELING USER",
+        marker="<<<DATA>>>",
+        wish=_REQUEST["wish"],
+        preferences=_REQUEST["preferences"],
+        current_look="1girl, pale blue dress",
+        instruction="淡い青のドレス",
+        language="ja",
+        questions=[{"question": "好きな色は？", "answer": "春の空みたいな色"}],
+        emphasize_hints=True,
+        previous_fit="partial",
+        previous_met_count=1,
+    )
+
+    # 心境のプロンプトはそのまま先頭に残す
+    assert system.startswith("FEELING SYSTEM")
+    assert user.startswith("FEELING USER")
+    # 出力の順序は 採点の JSON → 区切り → 反応
+    assert system.index('"fit"') < system.index("<<<DATA>>>")
+    assert "met_preferences lists the preferences" in system
+    assert '"reflected_answers"' in system
+    # ほのめかす好みは、本人の判定で満たしていない最初の 1 つ
+    assert "met_preferences に入れなかった最初の1つだけ" in user
+    assert "〔" in user and "〕" in user
+    assert "願いに少し近づいた姿" in user
+    assert "春の空みたいな色" in user
+    payload = json.loads(user.split("request_judging:\n", 1)[1])
+    assert payload["current_look"] == "1girl, pale blue dress"
+    assert [item["id"] for item in payload["preferences"]] == [
+        item["id"] for item in _REQUEST["preferences"]
+    ]
+
+
+def test_unshown_turns_count_as_used_but_not_scored() -> None:
+    evaluations = [
+        {"satisfaction": 40, "fit": "partial", "met_preference_ids": []},
+        dict(REQUEST_EVALUATION_PENDING),
+    ]
+    view = public_request_view(
+        {**_REQUEST, "turn_limit": 3}, evaluations, can_regenerate=False
+    )
+
+    # 採点待ちの手番は手数に数えるが、満足度はまだ前の手番のまま
+    assert view["turns_used"] == 2
+    assert view["turns_remaining"] == 1
+    assert view["evaluated_turns"] == 1
+    assert view["satisfaction"] == 40

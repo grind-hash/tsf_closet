@@ -15,6 +15,8 @@ const ACTIVITY_LABEL_KEYS = {
   look: "hakoniwa.activity.look",
   memoPlanning: "hakoniwa.activity.memoPlanning",
   scene: "hakoniwa.activity.scene",
+  confrontation: "hakoniwa.activity.confrontation",
+  reaction: "hakoniwa.activity.reaction",
 } as const;
 
 /**

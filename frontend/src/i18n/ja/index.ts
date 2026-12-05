@@ -26,6 +26,7 @@ import { imagePreview } from "./imagePreview";
 import { inpaint } from "./inpaint";
 import { layout } from "./layout";
 import { menu } from "./menu";
+import { novelaiTextPolicy } from "./novelaiTextPolicy";
 import { novelaiWarning } from "./novelaiWarning";
 import { promptExpander } from "./promptExpander";
 import { rightPanel } from "./rightPanel";
@@ -56,6 +57,7 @@ export const ja = {
   achievements,
   endings,
   novelaiWarning,
+  novelaiTextPolicy,
   appLoading,
   consentDeclined,
   apiKeyConsent,

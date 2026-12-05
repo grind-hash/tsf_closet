@@ -1,6 +1,13 @@
 export const settings = {
   title: "設定",
   gameSection: "ゲーム設定",
+  novelaiSection: "NovelAI の利用",
+  novelaiSectionNote:
+    "NovelAI を使うときは、NovelAI の API 利用方針に合わせて、1回の操作につき絵は1枚・文章の生成は1回までにしています。補助の文章生成を NovelAI 以外へ回すと、文章の流れは以前に近い形で遊べます。",
+  novelaiPreviousBehaviorOn: "以前の動き ON",
+  novelaiNotInUse:
+    "いまの構成では NovelAI を使っていないため、この設定は効きません。",
+  openNovelaiSettings: "設定の「NovelAI の利用」を開く",
   difficulty: "難易度",
   easy: "イージー",
   easyDesc: "変身の効果が緩やか",
@@ -115,6 +122,8 @@ export const settings = {
     "キャラチャットで最近の出来事や現実の話題を聞かれたときだけ、セレナがWeb検索（Tavily）で調べて答えます。送るのは話題のキーワードだけで、会話の文章は送りません。性的に露骨な内容など、Tavilyの利用規約に反するおそれのある検索はしません（セレナがその旨を伝えます）。ONにするときに利用条件への同意を確認します。検索1回につきTavilyのクレジットを1消費します。",
   characterChatWebSearchUnavailable:
     "サーバーに TAVILY_API_KEY が設定されていないため、ONにしても検索は行われません。.env（配布版は config.env）に設定してサーバーを再起動してください。",
+  characterChatWebSearchNovelaiOnly:
+    "いまの設定では、ONにしても検索は行われません。検索するかどうかと検索語は返事とは別の文章生成で決めており、NovelAI では1回の操作につき文章生成を1回までにしているためです。「補助の文章生成」で NovelAI 以外の送り先を選ぶと検索できます。",
   characterChatWebSearchTerms: {
     title: "Web検索機能の利用について",
     summary: [
@@ -216,9 +225,186 @@ export const settings = {
     "セッションごとの経緯とユーザーメモを以後の生成へ反映します。",
   experimentalPlayMemoryWarning:
     "プレイメモを有効にすると、チャットごとに自動メモを生成するため、従来より完了まで5秒以上長くかかる場合があります。",
+  auxTextProvider: "補助の文章生成",
+  auxTextProviderDesc:
+    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。NovelAI で文章を生成しているときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで好みメモリの生成を止めています。通常プレイ・キャラチャット・TSFシナリオ・サロン経営・箱庭は止めず、1回の操作で文章生成が1回になる流れ（心境や会話の要約をボタンで作る、TSFシナリオの絵は「絵を描く」の最初の1回で場面を読み取る、サロン経営の施術は「お客様に見せる」で反応を受け取る、箱庭の変身への反応は「反応を見る」で作る）に変わります。",
+  auxTextProviderDefault: "NovelAI のまま",
+  auxTextProviderDefaultDesc:
+    "これまでどおり、補助の生成も NovelAI で行います。",
+  auxTextProviderOpenrouter: "OpenRouter",
+  auxTextProviderOpenrouterDesc:
+    "設定ファイルの OPENROUTER_LLM_MODEL のモデルで生成します。API 料金がかかり、料金の表示に加わります。モデルによっては成人向けの内容を断ることがあります。",
+  auxTextProviderLmstudio: "LM Studio",
+  auxTextProviderLmstudioDesc:
+    "この PC か、LAN 内の別の PC で動かす LM Studio で生成します。API 料金はかかりません。速さは PC の性能しだいです。下の「LM Studio の準備」を済ませると使われます。",
+  auxTextProviderLmstudioNotReady:
+    "LM Studio の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「準備する」を押してください。",
+  auxTextProviderSelfhost: "自分のサーバー（LiteLLM）",
+  auxTextProviderSelfhostDesc:
+    "設定ファイルの LITELLM_BASE_URL のサーバーで、LITELLM_FEELING_MODEL のモデルを使って生成します。",
+  lmstudio: {
+    title: "LM Studio の準備",
+    intro:
+      "LM Studio は、自分の PC で文章生成のモデルを動かす無料のアプリです。下の手順のうち、ここでできるものは「準備する」がまとめて行います。",
+    location: "LM Studio を動かす場所",
+    locationLocal: "この PC",
+    locationLocalDesc: "TSF Closet と同じ PC で LM Studio を動かします。",
+    locationRemote: "LAN 内の別の PC",
+    locationRemoteDesc:
+      "家の中の別の PC で LM Studio を動かし、ネットワーク越しに使います。",
+    model: "使うモデル",
+    modelIsRecommended: "おすすめのモデルです。",
+    modelRecommendedIs: "おすすめのモデルは {{name}} です。",
+    url: "別の PC の URL",
+    urlPlaceholder: "http://192.168.1.20:1234",
+    urlHint:
+      "別の PC の IP アドレスとポート番号を入力します。IP アドレスは、別の PC のコマンドプロンプトで ipconfig を実行すると「IPv4 アドレス」に出ます。",
+    token: "API トークン",
+    tokenPlaceholder: "sk-lm-…",
+    tokenPlaceholderSet: "変えるときだけ入力",
+    tokenSet: "設定済み",
+    tokenUnset: "未設定",
+    tokenFromEnv: "設定ファイルの LMSTUDIO_API_KEY を使用中",
+    tokenHint:
+      "保存したトークンは画面に表示されません。「準備する」を押したときにも保存されます。",
+    tokenSave: "トークンを保存",
+    tokenClear: "トークンを消す",
+    localAuthSummary: "LM Studio で認証をオンにしている場合",
+    localAuthHint:
+      "LM Studio の Developer → Local Server → Server Settings で「Require Authentication」をオンにしているときだけ、「Manage Tokens」で作ったトークンを入力します。",
+    prepare: "準備する",
+    processing: "準備しています…",
+    refresh: "状態を確かめ直す",
+    copy: "コピー",
+    copied: "コピーしました",
+    openDownloadPage: "LM Studio の入手先を開く",
+    stepsTitle: "手順",
+    stepStateDone: "済み",
+    stepStateActive: "実行中",
+    stepStateTodo: "まだ",
+    stepInstallLocal: "LM Studio を入れて、1 回起動する",
+    stepInstallLocalDesc:
+      "インストールして 1 回起動すると、ここから操作できるようになります。",
+    stepInstallRemote: "別の PC に LM Studio を入れて、1 回起動する",
+    stepServerLocal: "LM Studio のサーバーを起動する",
+    stepServerLocalDesc: "「準備する」が起動します。",
+    stepServerRemote: "別の PC でサーバーを起動する",
+    stepServerRemoteDesc:
+      "別の PC のコマンドプロンプト（または PowerShell）で、次のコマンドを実行します。Windows のファイアウォールの確認が出たら、プライベート ネットワークを許可してください。",
+    stepAuthRemote: "別の PC で認証をオンにして、トークンを作る（おすすめ）",
+    stepAuthRemoteDesc:
+      "別の PC の LM Studio で Developer → Local Server → Server Settings を開き、「Require Authentication」をオンにします。続けて「Manage Tokens」→「Create new token」でトークンを作り、コピーします。",
+    stepAuthRemoteNote:
+      "認証をオフのままでも使えますが、同じネットワークにいる人なら誰でもその LM Studio を使えます。",
+    stepConnectRemote: "URL とトークンを入力する",
+    stepDownload: "モデルをダウンロードする",
+    stepDownloadDesc:
+      "「準備する」がダウンロードします（おすすめのモデルは約 6.3 GB）。",
+    stepDownloadProgress: "{{percent}}%（{{done}} / {{total}} GB）",
+    stepDownloadPaused:
+      "ダウンロードが一時停止しています。LM Studio で再開してください。",
+    stepLoad: "モデルを読み込む",
+    stepLoadDesc:
+      "長いプロンプトが入るよう、コンテキスト長 {{length}} で読み込みます。",
+    stepLoadReduced:
+      "コンテキスト長 {{length}} で読み込んでいます。メモリが足りないと短くなり、長いプロンプトが入りきらないことがあります。",
+    stepTest: "確認の生成をする",
+    stepTestDesc: "短い文章を 1 回生成して、使えることを確かめます。",
+    manualSummary: "うまくいかないとき（手で実行するコマンド）",
+    manualLocalDesc:
+      "コマンドプロンプト（または PowerShell）で、上から順に実行します。終わったら「状態を確かめ直す」を押してください。",
+    manualRemoteDesc:
+      "別の PC のコマンドプロンプト（または PowerShell）で、上から順に実行します。終わったら「状態を確かめ直す」を押してください。",
+    bannerChecking: "状態を確かめています",
+    bannerBusy: "準備しています",
+    bannerReady: "利用できます",
+    bannerReadyDesc: "{{model}}（コンテキスト長 {{length}}）",
+    bannerReadyDescNoLength: "{{model}}",
+    bannerReadyNotSelected:
+      "上の送り先で「LM Studio」を選ぶと、補助の生成に使われます。",
+    bannerNeedsUrl: "別の PC の URL を入力してください",
+    bannerNeedsUrlDesc: "手順 4 の欄に入力して、「準備する」を押します。",
+    bannerNotInstalled: "LM Studio が見つかりません",
+    bannerNotInstalledDesc:
+      "LM Studio を入れて 1 回起動してから、「準備する」を押してください。",
+    bannerStopped: "LM Studio のサーバーが起動していません",
+    bannerStoppedDesc: "「準備する」を押すと起動します。",
+    bannerUnreachable: "別の PC の LM Studio に届きません",
+    bannerUnreachableDesc:
+      "別の PC でサーバーを起動しているか、URL が合っているかを確かめてください。",
+    bannerUnauthorized: "認証が必要です",
+    bannerUnauthorizedNoToken:
+      "LM Studio で認証がオンになっています。API トークンを入力してください。",
+    bannerUnauthorizedWrongToken:
+      "API トークンが違います。LM Studio で作ったトークンを入れ直してください。",
+    bannerUnexpected: "LM Studio から想定外の応答がありました",
+    bannerUnexpectedDesc: "つなぎ先が LM Studio のサーバーか確かめてください。",
+    bannerIncomplete: "準備の途中です",
+    bannerIncompleteDesc: "「準備する」を押すと、残りの手順を進めます。",
+    bannerDownloading: "モデルをダウンロードしています",
+    bannerFailed: "準備できませんでした",
+    actionSaving: "入力を保存しています",
+    actionChecking: "LM Studio の状態を確かめています",
+    actionStarting: "LM Studio のサーバーを起動しています",
+    actionDownloading: "モデルをダウンロードしています",
+    actionLoading: "モデルを読み込んでいます（1 分ほどかかることがあります）",
+    actionTesting: "確認の生成をしています",
+    errors: {
+      lmstudio_url_invalid:
+        "URL の形が正しくありません。http://192.168.1.20:1234 のように入力してください。",
+      lmstudio_url_not_local:
+        "LAN 内のアドレスだけを指定できます（インターネット上のサーバーは指定できません）。",
+      lmstudio_url_unspecified:
+        "0.0.0.0 は待ち受け用のアドレスです。別の PC の IP アドレスを入力してください。",
+      lmstudio_not_configured: "別の PC の URL が入力されていません。",
+      lmstudio_unreachable:
+        "LM Studio のサーバーに届きませんでした。サーバーが起動しているか確かめてください。",
+      lmstudio_timeout: "LM Studio からの応答が時間内に返りませんでした。",
+      lmstudio_unauthorized: "API トークンが違うか、入力されていません。",
+      lmstudio_model_not_found:
+        "モデルが見つかりませんでした。モデルの名前を確かめてください。",
+      lmstudio_model_not_downloaded: "モデルがまだダウンロードされていません。",
+      lmstudio_empty_response:
+        "モデルから空の応答が返りました。もう一度試すか、別のモデルを選んでください。",
+      lmstudio_cli_not_found:
+        "LM Studio が見つかりません。LM Studio を入れて 1 回起動してください。",
+      lmstudio_start_failed:
+        "サーバーを起動できませんでした。LM Studio を開いてから、もう一度お試しください。",
+      lmstudio_not_local: "サーバーの起動は「この PC」のときだけ行えます。",
+      lmstudio_download_failed:
+        "ダウンロードに失敗しました。空き容量とネットワークを確かめて、もう一度お試しください。",
+      lmstudio_download_paused:
+        "ダウンロードが一時停止しています。LM Studio で再開してから、もう一度「準備する」を押してください。",
+      lmstudio_download_unsupported:
+        "この LM Studio はここからのダウンロードに対応していません。LM Studio でモデルをダウンロードしてから、もう一度お試しください。",
+      lmstudio_unexpected:
+        "LM Studio から想定外の応答がありました。つなぎ先が LM Studio のサーバーか確かめてください。",
+      lmstudio_error: "LM Studio でエラーが起きました: {{message}}",
+      unknown: "エラーが起きました: {{message}}",
+    },
+  },
+  auxTextProviderUnavailable:
+    "選んでいる送り先の設定が見つからないため、補助の生成も NovelAI で行っています。",
+  auxTextProviderNotInUse:
+    "いまの構成では NovelAI で文章を生成していないため、この設定は効きません。",
+  novelaiAutoGeneration: "NovelAI でも以前の動きを使う",
+  novelaiAutoGenerationChip: "要注意",
+  novelaiAutoGenerationCaution:
+    "ON にすると、NovelAI のアカウントが利用停止などの対象になるおそれがあります。",
+  novelaiAutoGenerationDesc:
+    "NovelAI を使っているときは、NovelAI の API 利用方針に合わせて、絵は「描く」を1回押すごとに1枚だけ描き、NovelAI の文章生成は1回の操作につき1回だけ行います（好みメモリの生成は止めます）。ON にすると、以前のバージョンと同じく、場面に応じた自動の生成やまとめての生成も行い、好みメモリの生成も使えます。",
+  novelaiAutoGenerationWarning:
+    "NovelAI の API 利用方針では、生成のたびに人が操作して始めることが求められています。ON にしたときの動きはこの方針に沿わないものを含むため、NovelAI のアカウントが利用停止などの対象になるおそれがあります。",
+  novelaiAutoGenerationDisclaimer:
+    "この設定を ON にして利用したことで生じた損害等について、TSF Closet および作者は一切の責任を負いません。",
+  novelaiAutoGenerationConfirmTitle: "以前の動きに戻しますか？",
+  novelaiAutoGenerationConfirmBody:
+    "内容を確かめたうえで、ご自身の判断で選んでください。設定はいつでも OFF に戻せます。",
+  novelaiAutoGenerationConfirm: "ON にする",
+  novelaiAutoGenerationCancel: "やめる",
   experimentalSurroundings: "周囲状況画像の生成",
   experimentalSurroundingsDesc:
-    "行動指示の後に周囲の状況を描写した画像を追加生成します。Opusプランでない場合は追加の Anlas を消費します。",
+    "行動指示の後に周囲の状況を描写した画像を追加生成します。現在は停止中です（NovelAI の方針で、1回の操作で描くのは1枚までのため）。",
   experimentalSurroundingsPeople: "周囲画像に通行人を含める",
   experimentalSurroundingsPeopleDesc:
     "周囲状況画像にリアクションする通行人（2‐3人）を描写します。",
@@ -390,6 +576,11 @@ export const settings = {
     error: "プレイメモの操作に失敗しました",
     updateWarning:
       "今回の結果は保存されましたが、自動メモを更新できませんでした。",
+    manualOnlyNote:
+      "NovelAI がすべての文章を作る構成では、自動メモは手番ごとには更新されません。「自動メモを再生成」を押すと、最初のやり取りから30件ぶんを取り込みます。",
+    continue: "続きを取り込む（残り{{count}}件）",
+    continueNote:
+      "1回押すごとに、次の30件ぶんをいまの自動メモへ足します。「自動メモを再生成」は最初から作り直します。",
   },
   live2d: {
     sectionTitle: "Live2D モデル",

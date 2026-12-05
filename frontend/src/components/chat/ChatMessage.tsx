@@ -16,6 +16,7 @@ import { useGame } from "../../contexts/GameContext";
 import { useSettings } from "../../contexts/SettingsContext";
 import type { ChatMessage } from "../../types";
 import { FavoritePromptSaveButton } from "../favoritePrompts/FavoritePromptButtons";
+import { FeelingPendingAction } from "./FeelingPendingAction";
 import "./ChatMessage.css";
 
 interface ChatMessageProps {
@@ -53,6 +54,8 @@ const ChatMessageItem = forwardRef<HTMLDivElement, ChatMessageProps>(
     const [downloadBusy, setDownloadBusy] = useState(false);
     const copyTimerRef = useRef<ReturnType<typeof setTimeout>>(null);
     const isUser = message.role === "user";
+    // 本文を待っているだけのメッセージには、コピーや読み上げの対象がまだ無い
+    const isEmptyPending = Boolean(message.feelingPending) && !message.content;
 
     const handleCopy = useCallback(() => {
       navigator.clipboard.writeText(message.content).then(() => {
@@ -232,7 +235,7 @@ const ChatMessageItem = forwardRef<HTMLDivElement, ChatMessageProps>(
         </div>
 
         {/* ホバー時アクションバー (Discord/Slack 風) */}
-        <div className="chat-message__actions">
+        <div className="chat-message__actions" hidden={isEmptyPending}>
           <button
             type="button"
             className={`chat-message__action-btn${
@@ -400,12 +403,17 @@ const ChatMessageItem = forwardRef<HTMLDivElement, ChatMessageProps>(
         </div>
 
         {/* コンテンツ */}
-        <div className="chat-message__content">
-          {message.content}
-          {message.isStreaming && (
-            <span className="chat-message__cursor">▌</span>
-          )}
-        </div>
+        {!isEmptyPending && (
+          <div className="chat-message__content">
+            {message.content}
+            {message.isStreaming && (
+              <span className="chat-message__cursor">▌</span>
+            )}
+          </div>
+        )}
+
+        {/* 本文をまだ書いていない手番: 押すと本文を書く */}
+        {message.feelingPending && <FeelingPendingAction message={message} />}
 
         {/* 添付画像 */}
         {message.attachedImageUrl && (

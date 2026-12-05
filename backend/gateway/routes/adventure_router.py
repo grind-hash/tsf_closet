@@ -139,6 +139,15 @@ async def delete_run(run_id: str) -> None:
         raise _http_error(error) from error
 
 
+@router.post("/runs/{run_id}/opening")
+async def start_opening(run_id: str) -> dict:
+    """生成待ちの開幕を作って物語を始める(恋愛シミュレーションの 2 回目の操作)。"""
+    try:
+        return await adventure_service.start_opening(run_id)
+    except AdventureError as error:
+        raise _http_error(error) from error
+
+
 @router.post("/runs/{run_id}/choices/regenerate")
 async def regenerate_choices(run_id: str) -> dict:
     try:
@@ -224,6 +233,7 @@ async def pay_reality_cost(run_id: str, cost_id: str) -> dict:
 
 @router.post("/runs/{run_id}/turns/stream")
 async def play_turn(run_id: str, request: AdventureTurnRequest) -> EventSourceResponse:
+
     async def event_generator() -> AsyncGenerator[dict, None]:
         try:
             async for event in adventure_service.stream_turn(
@@ -281,7 +291,27 @@ async def regenerate_image(
                 "event": "status",
                 "data": json.dumps({"phase": "image_generation"}, ensure_ascii=False),
             }
-            if options.target == "portrait":
+            if options.target == "next":
+                drawn = await adventure_service.draw_pending_image(run_id)
+                cost_usd = drawn.pop("cost_usd", None)
+                if drawn["image_url"] is not None:
+                    yield {
+                        "event": drawn["event"],
+                        "data": json.dumps(
+                            {
+                                "image_url": drawn["image_url"],
+                                "turn_id": drawn["turn_id"],
+                            },
+                            ensure_ascii=False,
+                        ),
+                    }
+                yield {
+                    "event": "images_pending",
+                    "data": json.dumps(
+                        {"steps": drawn["remaining"]}, ensure_ascii=False
+                    ),
+                }
+            elif options.target == "portrait":
                 portrait = await adventure_service.generate_portrait(
                     run_id,
                     redraw_from_reference=options.redraw_from_reference,

@@ -85,6 +85,30 @@ export interface UserSettingsResponse {
   tts_output_format?: "wav";
   /** プロンプト生成時の履歴遡及件数 (5..20, default 10) */
   history_lookback_count?: number;
+  /** NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか(default false) */
+  novelai_auto_generation?: boolean;
+  /** 設定「NovelAI でも以前の動きを使う」を画面に出すか。配布するものでは false。読み取り専用 */
+  novelai_auto_generation_available?: boolean;
+  /** 補助の文章生成(計画・判定・タグ変換・要約など)の送り先。"default" は変えない */
+  aux_text_provider?: AuxTextProvider;
+  /** 補助の文章生成の送り先として選べるプロバイダー(設定済みのもの)。読み取り専用 */
+  aux_text_provider_options?: string[];
+  /** LM Studio を動かす場所。local は同じ PC、remote は LAN 内の別の PC */
+  lmstudio_mode?: LmStudioMode;
+  /** 「LAN 内の別の PC」のときのつなぎ先(http://ホスト:ポート) */
+  lmstudio_base_url?: string;
+  /** 準備で決めたモデル。空なら準備が済んでいない */
+  lmstudio_model?: string;
+  /** API トークンを保存しているか(中身は返らない)。読み取り専用 */
+  lmstudio_api_key_set?: boolean;
+  /** いまの構成で NovelAI へ文章生成を送ることがあるか。読み取り専用 */
+  novelai_text_in_use?: boolean;
+  /** いまの設定で止めるモード(1 回の操作で NovelAI の文章生成を何回も送るもの)。読み取り専用 */
+  novelai_text_blocked_modes?: string[];
+  /** 本文の生成が NovelAI へ向かい、1 回の操作で 1 回までに制限されるか。読み取り専用 */
+  novelai_main_text_limited?: boolean;
+  /** 補助の生成も NovelAI へ向かい、本文と合わせて 1 回までに制限されるか。読み取り専用 */
+  novelai_aux_text_limited?: boolean;
   /** ENABLE_PROMPT_PREVIEW。読み取り専用(PUT では送らない) */
   enable_prompt_preview?: boolean;
   /** サーバーに TAVILY_API_KEY があるか(キャラチャットの Web 検索)。読み取り専用 */
@@ -93,17 +117,29 @@ export interface UserSettingsResponse {
   weather_configured?: boolean;
 }
 
+export type AuxTextProvider =
+  | "default"
+  | "openrouter"
+  | "lmstudio"
+  | "selfhost";
+
+export type LmStudioMode = "local" | "remote";
+
 /** PUT /api/settings/user に送る差分（未指定の項目は据え置き） */
-export type UserSettingsUpdate = Partial<UserSettingsResponse>;
+export type UserSettingsUpdate = Partial<UserSettingsResponse> & {
+  /** LM Studio の API トークン(送るだけ。空文字で消す) */
+  lmstudio_api_key?: string;
+};
 
 export async function fetchUserSettings(): Promise<UserSettingsResponse> {
   return requestJson<UserSettingsResponse>(`${API_BASE}/settings/user`);
 }
 
+/** 保存し、保存後の設定を返す */
 export async function updateUserSettings(
   update: UserSettingsUpdate,
-): Promise<void> {
-  await requestJson<unknown>(
+): Promise<UserSettingsResponse> {
+  return requestJson<UserSettingsResponse>(
     `${API_BASE}/settings/user`,
     jsonInit("PUT", update),
   );

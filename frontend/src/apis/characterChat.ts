@@ -60,6 +60,13 @@ export interface CharacterChatAppearance {
   description: string;
   /** scene = 素材からコピーした場面画像(素通し)、standing = 生成した立ち絵(白抜き対象) */
   portrait_kind: "scene" | "standing";
+  /** 外見タグを変えたが、立ち絵はまだ描いていない(「新しい姿を描く」で描く) */
+  portrait_pending?: boolean;
+  /**
+   * 会話で受け入れたが、まだ外見タグへ写していない着替えの依頼(無ければ空)。
+   * 「新しい姿を描く」を押したときに外見タグへ写して描く
+   */
+  pending_change_request?: string;
   source: CharacterChatAppearanceSource;
 }
 
@@ -225,6 +232,8 @@ export interface CharacterChatThread {
   /** 2D 立ち絵の表情差分({表情: API_BASE 付き URL})。いまの立ち絵から作った分だけ */
   expression_portraits?: Record<string, string>;
   summary_text: string | null;
+  /** 要約していない発言がたまっている(「ここまでの会話を覚えてもらう」を出す目安) */
+  summary_due?: boolean;
   message_count: number;
   last_message: {
     role: "user" | "character";
@@ -258,8 +267,22 @@ export type CharacterChatPhase =
   | "portrait"
   | "memory";
 
+/**
+ * 立ち絵の描き直しの進み具合。tags = 会話で頼まれた着替えを外見タグにしている
+ * (描く前。貯めた依頼があるときだけ)
+ */
+export type CharacterChatPortraitPhase = "tags" | "portrait";
+
+export type CharacterChatAppearanceUpdateReason =
+  | "avatar"
+  | "manual_draw"
+  | "change_requested";
+
 export type CharacterChatStreamEvent =
-  | { type: "status"; data: { phase: CharacterChatPhase } }
+  | {
+      type: "status";
+      data: { phase: CharacterChatPhase | CharacterChatPortraitPhase };
+    }
   | { type: "chat_chunk"; data: { chunk: string } }
   | {
       type: "chat_done";
@@ -270,6 +293,8 @@ export type CharacterChatStreamEvent =
           id: string;
           message_count: number;
           updated_at: string | null;
+          /** 要約を自動で作らない構成で、要約していない発言がたまっている */
+          summary_due?: boolean;
         };
       };
     }
@@ -278,11 +303,17 @@ export type CharacterChatStreamEvent =
       data: { image_url: string; appearance: CharacterChatAppearance };
     }
   | {
-      /** 3D モデル表示中の着替え: 立ち絵は描かず外見タグだけ更新した */
+      /**
+       * 着替え: 立ち絵は描いていない。avatar は 3D モデル表示中に外見タグだけ更新、
+       * manual_draw は NovelAI 利用時に外見タグだけ更新(生成ごとに人の操作が要るため
+       * 会話の判断では描かない)、change_requested は依頼を貯めただけ(外見タグも
+       * 「新しい姿を描く」を押したときに作る)
+       */
       type: "appearance_updated";
       data: {
         appearance: CharacterChatAppearance;
         portrait_url: string | null;
+        reason: CharacterChatAppearanceUpdateReason;
       };
     }
   | { type: "portrait_error"; data: { code: string; message: string } }
@@ -582,12 +613,18 @@ async function readSse(
       const payload = parsed as {
         appearance: CharacterChatAppearance;
         portrait_url: string | null;
+        reason?: string;
       };
       onEvent({
         type: "appearance_updated",
         data: {
           appearance: payload.appearance,
           portrait_url: characterChatImageUrl(payload.portrait_url),
+          reason:
+            payload.reason === "manual_draw" ||
+            payload.reason === "change_requested"
+              ? payload.reason
+              : "avatar",
         },
       });
       continue;
@@ -644,6 +681,24 @@ export interface AppGuideFeature {
   /** 「くわしく見る」の細かい仕様(無ければ空) */
   details: AppGuideDetail[];
   available: boolean | null;
+}
+
+export interface CharacterChatSummaryResult {
+  /** 要約を作り直したか(要約する発言が無いときは false) */
+  updated: boolean;
+  summary_text: string | null;
+  summary_due: boolean;
+  cost_usd: number;
+}
+
+/** ここまでの会話の要約を 1 回作る(要約を自動で作らない構成で、ボタンから呼ぶ) */
+export async function summarizeCharacterChatThread(
+  threadId: string,
+): Promise<CharacterChatSummaryResult> {
+  return requestJson<CharacterChatSummaryResult>(
+    `${BASE}/threads/${encodeURIComponent(threadId)}/summary`,
+    { method: "POST" },
+  );
 }
 
 /** 発言を送り、判定 → (調べ物) → 返答チャンク → 確定 → (立ち絵) → (要約) → cost → complete を受ける */

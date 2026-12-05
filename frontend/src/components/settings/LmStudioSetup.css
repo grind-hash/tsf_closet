@@ -1,0 +1,220 @@
+/* 「補助の文章生成」の中の「LM Studio の準備」。
+   ボタン・状態の帯・スピナーは音声合成の設定(SpeechSynthesisSettings.css)と共通 */
+.lmstudio-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-top: 0.75rem;
+}
+
+.lmstudio-setup > .speech-settings__guide-title {
+  margin: 0;
+}
+
+.lmstudio-setup__text {
+  margin: 0;
+  color: var(--text-muted, #aaa);
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
+
+.lmstudio-setup__field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.lmstudio-setup__field > .speech-settings__input {
+  width: 100%;
+  max-width: 420px;
+}
+
+.lmstudio-setup__field > .lmstudio-setup__inline,
+.lmstudio-setup__field > .settings-screen__radio-group {
+  width: 100%;
+}
+
+.lmstudio-setup__field > .settings-screen__select-wrapper {
+  max-width: 100%;
+}
+
+.lmstudio-setup__field .speech-settings__input {
+  box-sizing: border-box;
+}
+
+.lmstudio-setup__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  color: var(--text-color, #eee);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+/* トークンの有無(中身は出さない) */
+.lmstudio-setup__state {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--border-color, #333);
+  border-radius: 999px;
+  color: var(--text-muted, #aaa);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.lmstudio-setup__inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.lmstudio-setup__inline > .speech-settings__input {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
+  max-width: 18rem;
+}
+
+.lmstudio-setup__steps-title {
+  margin: 0;
+  color: var(--text-color, #eee);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.lmstudio-setup__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lmstudio-setup__step {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+  column-gap: 0.65rem;
+  align-items: start;
+}
+
+.lmstudio-setup__step-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 1px solid var(--border-color, #333);
+  border-radius: 50%;
+  color: var(--text-muted, #aaa);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.lmstudio-setup__step--done .lmstudio-setup__step-mark {
+  border-color: #34d399;
+  background: color-mix(in oklab, #34d399 18%, transparent);
+}
+
+.lmstudio-setup__step--active .lmstudio-setup__step-mark {
+  border-color: #60a5fa;
+}
+
+/* 済みの印(文字を使わず、枠線で描く) */
+.lmstudio-setup__check {
+  width: 0.3rem;
+  height: 0.6rem;
+  margin-top: -0.15rem;
+  border: solid #34d399;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.lmstudio-setup__step-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.45rem;
+  min-width: 0;
+  padding-top: 0.15rem;
+}
+
+.lmstudio-setup__step-body > .lmstudio-setup__field,
+.lmstudio-setup__step-body > .lmstudio-setup__command {
+  width: 100%;
+}
+
+.lmstudio-setup__step-title {
+  /* 読み上げ用のラベル(__sr-only)の基準。基準が無いとページ全体に対して置かれ、
+     設定欄のスクロール枠に切り取られずにページの高さを押し広げる */
+  position: relative;
+  margin: 0;
+  color: var(--text-color, #eee);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.lmstudio-setup__step--done .lmstudio-setup__step-title {
+  color: var(--text-muted, #aaa);
+}
+
+.lmstudio-setup__progress {
+  margin: 0;
+  color: var(--text-color, #eee);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lmstudio-setup__link {
+  display: inline-block;
+  text-decoration: none;
+}
+
+/* コピーして実行するコマンド */
+.lmstudio-setup__command {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.lmstudio-setup__command-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  background: color-mix(in oklab, var(--bg-color, #1a1a2e) 88%, #ffffff 12%);
+  color: var(--text-color, #eee);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  word-break: break-all;
+  user-select: all;
+}
+
+.lmstudio-setup__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.lmstudio-setup .speech-settings__details {
+  margin-top: 0;
+}
+
+.lmstudio-setup .speech-settings__details[open] > .lmstudio-setup__text,
+.lmstudio-setup .speech-settings__details[open] > .lmstudio-setup__field {
+  margin-top: 0.4rem;
+}
+
+.lmstudio-setup__sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}

@@ -247,6 +247,13 @@ export const salon = {
     experienceFailed:
       "Could not draw the dream. Try again, or check out as is.",
     experienceRetry: "Draw the dream again",
+    experienceReady:
+      "You are using NovelAI, so the dream scene is drawn when you press Draw the dream. You can also check out without it.",
+    experienceDraw: "Draw the dream",
+    experienceAsk: "Hear about the dream",
+    experienceAskHint:
+      "The dream scene is drawn. Press Hear about the dream to write what happens in it. You can also check out without it.",
+    experienceAsking: "Hearing about the dream…",
     sensitiveFallback:
       "An adult request could not be written for this customer, so this visit uses an all-ages request.",
     sensitiveFallbackMinor:
@@ -296,6 +303,22 @@ export const salon = {
     logExperience: "Dream",
     close: "Close",
     preparing: "Welcoming the customer…",
+    requestWaiting:
+      "The customer has arrived. Press Hear the request to ask for their wish today.",
+    askRequest: "Hear the request",
+    askingRequest: "Hearing the customer’s wish…",
+    requestRetry: {
+      same: "Press again to ask once more.",
+      self: "Press again to ask once more with a different wish.",
+      all_ages:
+        "Press again to ask once more, this time as an all-ages request.",
+    },
+    unshown:
+      "The styling is done. The customer has not looked in the mirror yet.",
+    show: "Show the customer",
+    showing: "The customer is looking in the mirror…",
+    showHint:
+      "Showing the look gives you the customer’s reaction and satisfaction. Until then, you cannot style again or move on to the reveal.",
     notFound: "This booking was not found",
     closed: "This visit is already over",
   },

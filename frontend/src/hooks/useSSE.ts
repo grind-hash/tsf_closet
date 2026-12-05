@@ -25,7 +25,12 @@ export interface UseSSEOptions {
   onCritical?: (data: SSECriticalData) => void;
   onEnding?: (data: SSEEndingData) => void;
   onAchievement?: (data: SSEAchievementData) => void;
-  onComplete?: (historyId: string | null, transformationCount: number) => void;
+  /** textPending: 本文を別の操作で書く手番なら、その種類("feeling" / "request") */
+  onComplete?: (
+    historyId: string | null,
+    transformationCount: number,
+    textPending?: string | null,
+  ) => void;
   onCost?: (cost: number) => void;
   onAnlas?: (balance: AnlasBalance) => void;
   onRealityAttributeAdded?: (data: {
@@ -37,7 +42,8 @@ export interface UseSSEOptions {
     request: SessionRequestView;
     newly_fulfilled: boolean;
   }) => void;
-  onError?: (message: string) => void;
+  /** code: サーバーが付けたエラーの種類(text_not_pending など)。無いこともある */
+  onError?: (message: string, code?: string) => void;
 }
 
 export interface UseSSEReturn {
@@ -124,6 +130,7 @@ export function useSSE(options: UseSSEOptions): UseSSEReturn {
               options.onComplete(
                 data.history_id ?? null,
                 data.transformation_count,
+                data.text_pending ?? null,
               );
             }
             break;
@@ -169,7 +176,10 @@ export function useSSE(options: UseSSEOptions): UseSSEReturn {
           case "error":
             errorHandledRef.current = true;
             if (options.onError) {
-              options.onError(data.message || "エラーが発生しました");
+              options.onError(
+                data.message || "エラーが発生しました",
+                typeof data.code === "string" ? data.code : undefined,
+              );
             }
             break;
         }

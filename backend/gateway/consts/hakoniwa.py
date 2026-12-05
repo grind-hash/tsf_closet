@@ -63,6 +63,47 @@ HAKONIWA_PERSONALITY_PROMPT_MAX = 120
 HAKONIWA_CUSTOM_RULE_PROMPT_MAX = 120
 HAKONIWA_TRANSFORM_DESC_PROMPT_MAX = 60
 HAKONIWA_RECENT_EVENTS_CONTEXT = 6
+
+# 1日の出来事に現実の話題を混ぜるときの、検索する話題の一覧。検索語を LLM に
+# 作らせない構成(補助の生成を送れないとき)で、ここから選んで年月を添える
+HAKONIWA_NEWS_TOPICS = {
+    "ja": (
+        "話題の映画",
+        "新作アニメ 話題",
+        "新作ゲーム 話題",
+        "話題の本 ベストセラー",
+        "音楽 新曲 話題",
+        "季節のスイーツ 新商品",
+        "家庭料理 人気レシピ",
+        "季節の行事 イベント",
+        "天体ショー 見ごろ",
+        "科学 新発見 ニュース",
+        "宇宙開発 ニュース",
+        "動物園 水族館 話題",
+        "スポーツ 話題の試合",
+        "旅行 人気の観光地",
+        "暮らしの新製品 話題",
+        "ファッション 流行",
+    ),
+    "en": (
+        "popular new movies",
+        "new anime releases",
+        "new video game releases",
+        "bestselling books",
+        "new music releases",
+        "seasonal desserts trends",
+        "popular home cooking recipes",
+        "seasonal events and festivals",
+        "astronomy events to watch",
+        "science discoveries news",
+        "space exploration news",
+        "zoo and aquarium news",
+        "sports highlights",
+        "popular travel destinations",
+        "new everyday gadgets",
+        "fashion trends",
+    ),
+}
 HAKONIWA_RECENT_NARRATION_SNIPPET = 40
 
 # 出来事の台詞量: 主役人数 -> (最少, 最多)

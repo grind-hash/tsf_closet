@@ -28,8 +28,11 @@ from gateway.services.character_chat_prompts import (
     lookup_block,
     memory_block,
     origin_lore_block,
+    pending_change_block,
     planner_system_prompt,
     planner_user_prompt,
+    play_proposal_inline_blocks,
+    play_proposal_system_prompt,
     real_world_block,
     reply_system_prompt,
     session_persona_block,
@@ -714,6 +717,29 @@ def test_appearance_change_prompts_require_english_tags() -> None:
     assert "translate garment names" in retry
 
 
+def test_appearance_change_prompts_take_the_described_look_only_when_given() -> None:
+    # 既定(判定 LLM が先に着替えを決める流れ)の指示と入力は変えない
+    assert "character_description" not in appearance_change_system_prompt("ja")
+    plain = appearance_change_user_prompt(
+        identity_tags="1girl, solo", clothing_tags="red dress", request="着替えて"
+    )
+    assert "character_description" not in plain
+
+    # 返答を先に作る流れでは、キャラが口にした説明を添えて細部をそろえさせる
+    system = appearance_change_system_prompt("ja", with_character_description=True)
+    assert "character_description is what the character said" in system
+    assert "do not contradict the request" in system
+    described = json.loads(
+        appearance_change_user_prompt(
+            identity_tags="1girl, solo",
+            clothing_tags="red dress",
+            request="制服に着替えて",
+            character_description="紺のブレザーに着替えました。",
+        )
+    )
+    assert described["character_description"] == "紺のブレザーに着替えました。"
+
+
 def test_reply_system_prompt_appends_avatar_header_instruction() -> None:
     kwargs = dict(
         name="セレナ",
@@ -741,6 +767,119 @@ def test_reply_system_prompt_appends_avatar_header_instruction() -> None:
     en = reply_system_prompt("en", **en_kwargs, header_instruction="HEADER")
     assert en.endswith("HEADER")
     assert "Start with the header line described at the end, then reply" in en
+
+
+def _reply_kwargs() -> dict:
+    return dict(
+        name="セレナ",
+        pronoun="私",
+        persona_block=base_persona_block("ja"),
+        memory_block_text="",
+        summary_text=None,
+        lookup_block_text="",
+        appearance_description="1girl, silver hair, white dress",
+        appearance_change_request=None,
+    )
+
+
+def test_reply_system_prompt_names_a_change_only_header_plainly() -> None:
+    # 着替えの印だけのヘッダは、表情ヘッダとは呼ばない
+    prompt = reply_system_prompt(
+        "ja",
+        **_reply_kwargs(),
+        header_instruction="[change=<yes|no>] HEADER",
+        expression_header=False,
+    )
+    assert "末尾で指定するヘッダ行を 1 行目に置き、2 行目から「セレナ」として" in prompt
+    assert "表情ヘッダ行" not in prompt
+
+
+def test_pending_change_block_tells_the_character_to_talk_as_changed() -> None:
+    assert pending_change_block(None, "ja") == ""
+    assert pending_change_block("  ", "en") == ""
+    block = pending_change_block("メイド服に着替えて", "ja")
+    assert block.startswith("[着替えた後の姿]\n相手の依頼: メイド服に着替えて")
+    assert "すでにその姿になっています" in block
+    english = pending_change_block("put on a maid dress", "en")
+    assert english.startswith(
+        "[Your look after changing]\nThe user asked: put on a maid dress"
+    )
+
+    # 保存してある姿の説明より後ろに置き、依頼の姿を優先させる
+    prompt = reply_system_prompt("ja", **_reply_kwargs(), pending_change_text=block)
+    assert prompt.index("[あなたの今の姿]") < prompt.index("[着替えた後の姿]")
+    assert prompt.index("[着替えた後の姿]") < prompt.index("会話のルール")
+
+    adventure = adventure_persona_prompt(
+        "ja",
+        partner_name="ミオ",
+        player_name="ユウ",
+        speech_rule="",
+        header_instruction="",
+        context={},
+        memory_block_text="",
+        summary_text=None,
+        lookup_block_text="",
+        chat_appearance_description="",
+        appearance_change_request=None,
+        pending_change_text=block,
+    )
+    assert "[着替えた後の姿]\n相手の依頼: メイド服に着替えて" in adventure
+
+
+def test_play_proposal_inline_blocks_ask_for_the_reply_then_the_data() -> None:
+    characters = [{"ref": "template:char1", "name": "カナタ"}]
+    materials, output_format = play_proposal_inline_blocks(
+        "ja",
+        nsfw_mode=False,
+        characters=characters,
+        self_profile=None,
+        play_records="",
+    )
+    assert materials.startswith("[Recommended play: materials]")
+    assert '"ref": "template:char1"' in materials
+    assert '"play_records": "(no records)"' in materials
+    assert '"self_mode_available": false' in materials
+    # 返答 → 区切りの行 → JSON の順で書かせる
+    assert "a new line containing only <<<DATA>>>" in output_format
+    assert output_format.index("Your spoken reply") < output_format.index("<<<DATA>>>")
+    assert '"character_ref": "<a ref copied from characters>"' in output_format
+    assert "- self_mode: always false" in output_format
+    assert "Keep everything non-explicit" in output_format
+    assert "Write title, reason and instruction in Japanese." in output_format
+
+    with_profile, with_profile_format = play_proposal_inline_blocks(
+        "en",
+        nsfw_mode=True,
+        characters=characters,
+        self_profile={"personality": "shy"},
+        play_records="## 最近のセッション\n...",
+    )
+    assert '"self_profile": {"personality": "shy"}' in with_profile
+    assert '"self_mode_available": true' in with_profile
+    assert "- self_mode: true makes the user play as themself" in with_profile_format
+    assert "Keep everything non-explicit" not in with_profile_format
+
+    # JSON の規則は、提案だけを作る生成と同じ文面を使う
+    planner = play_proposal_system_prompt(
+        "ja", nsfw_mode=False, self_mode_available=False
+    )
+    rules = output_format[output_format.index("Rules for the JSON:\n") :].split(
+        "\n", 1
+    )[1]
+    assert planner.endswith(rules)
+
+    # 出力の形の指示は末尾に置く(「JSON は禁止」の会話のルールより後ろ)
+    prompt = reply_system_prompt(
+        "ja",
+        **_reply_kwargs(),
+        play_proposal_text=materials,
+        header_instruction="HEADER",
+        closing_instruction=output_format,
+    )
+    assert prompt.endswith(output_format)
+    assert prompt.index("[Recommended play: materials]") < prompt.index("会話のルール")
+    assert prompt.index("HEADER") < prompt.index("[Recommended play: output format")
 
 
 # ---------------------------------------------------------------------------

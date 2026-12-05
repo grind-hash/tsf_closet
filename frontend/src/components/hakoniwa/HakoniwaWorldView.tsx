@@ -15,9 +15,11 @@ import HakoniwaAdv from "./HakoniwaAdv";
 import HakoniwaBgmControl from "./HakoniwaBgmControl";
 import HakoniwaChat from "./HakoniwaChat";
 import HakoniwaChronicle from "./HakoniwaChronicle";
+import HakoniwaDrawStepper from "./HakoniwaDrawStepper";
 import HakoniwaErrorBanner from "./HakoniwaErrorBanner";
 import HakoniwaFurnitureTab from "./HakoniwaFurnitureTab";
 import HakoniwaOpening, { HakoniwaOpeningLauncher } from "./HakoniwaOpening";
+import HakoniwaPendingScenes from "./HakoniwaPendingScenes";
 import HakoniwaResidentsTab from "./HakoniwaResidentsTab";
 import HakoniwaRulesTab from "./HakoniwaRulesTab";
 import HakoniwaSettingsTab from "./HakoniwaSettingsTab";
@@ -203,6 +205,7 @@ export default function HakoniwaWorldView({ worldId }: { worldId: string }) {
         <div className="hakoniwa-world__body">
           <section className="hakoniwa-world__stage">
             <HakoniwaStage />
+            <HakoniwaPendingScenes />
             <div className="hakoniwa-world__advance">
               <div className="hakoniwa-world__advance-options">
                 <div
@@ -309,6 +312,7 @@ export default function HakoniwaWorldView({ worldId }: { worldId: string }) {
       {/* 開幕の合図は小さな部品で受け、世界の画面全体を設定の変化で描き直さない */}
       <HakoniwaOpeningLauncher worldReady={shown !== null} />
       <HakoniwaOpening />
+      <HakoniwaDrawStepper />
       <ConfirmDialog
         open={usageConfirmOpen}
         title={t("hakoniwa.usage.title")}

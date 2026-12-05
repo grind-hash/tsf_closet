@@ -13,15 +13,24 @@ import {
   startMemoryGeneration,
 } from "../../apis/memory";
 import { useSettings } from "../../contexts/SettingsContext";
+import { isNovelaiTextModeBlocked } from "../../utils/novelaiTextPolicy";
 import MemoryGenerateConfirmModal from "../MemoryGenerateConfirmModal";
 import MemoryGenerationProgressModal from "../MemoryGenerationProgressModal";
+import NovelaiSettingsLink from "./NovelaiSettingsLink";
 import "./MemorySettings.css";
 
 const SESSION_COUNT_OPTIONS = [10, 20, 30, 50, 100] as const;
 
 export default function MemorySettings() {
   const { t } = useTranslation();
-  const { memoryText, setMemoryText, loadMemoryText } = useSettings();
+  const {
+    state: settingsState,
+    memoryText,
+    setMemoryText,
+    loadMemoryText,
+  } = useSettings();
+  // NovelAI の文章生成の方針に合わせ、まとめて何回も生成する記憶の生成を止める
+  const generationBlocked = isNovelaiTextModeBlocked(settingsState, "memory");
 
   const [sessionCountOption, setSessionCountOption] = useState<string>("30");
   const [regenerateExisting, setRegenerateExisting] = useState(false);
@@ -130,10 +139,19 @@ export default function MemorySettings() {
         type="button"
         className="memory-settings__generate-btn"
         onClick={handleGenerateClick}
-        disabled={jobId !== null}
+        disabled={jobId !== null || generationBlocked}
       >
         {t("settings.memory.generateButton")}
       </button>
+
+      {generationBlocked && (
+        <>
+          <p className="memory-settings__note">
+            {t("novelaiTextPolicy.memoryBlocked")}
+          </p>
+          <NovelaiSettingsLink />
+        </>
+      )}
 
       {startError && <p className="memory-settings__error">{startError}</p>}
 

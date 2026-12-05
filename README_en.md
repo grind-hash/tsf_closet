@@ -482,6 +482,8 @@ Additional events include cost (`cost`), Anlas balance (`anlas`), and processing
 | `ENABLE_PROMPT_PREVIEW`      | Prompt preview feature for the TSF Scenario                                                | `false`    |
 | `TAVILY_API_KEY`             | Tavily API key for Serena's web search in character chat (used with the Settings toggle)   | (none)     |
 | `WEATHER_LOCATION`           | City name for Serena's weather lookup in character chat, e.g. `Tokyo` (Open-Meteo, no key) | (none)     |
+| `LMSTUDIO_API_KEY`           | LM Studio API token (fallback when none is entered in Settings; LM Studio is set up under Auxiliary text generation in Settings) | (none)     |
+| `LMSTUDIO_REQUEST_TIMEOUT`   | Seconds to wait for an LM Studio response                                                  | `600`      |
 | `JEV_PROVIDER`               | Structured judgment (TypeSafe AI Jev) transport (`off` / `openrouter` / `typesafe`)        | `off`      |
 | `JEV_LIVE_TARGETS`           | Judgments where Jev's answer actually changes behaviour (empty = log only)                 | (none)     |
 | `TYPESAFE_API_KEY`           | API key for calling TypeSafe AI directly                                                   | (none)     |

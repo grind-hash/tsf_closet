@@ -38,6 +38,7 @@ from ..settings.config import settings
 from .comfy import ComfyUIClient, ComfyUIResult
 from .http_client import async_client
 from .model_execution_gate import model_execution_gate
+from .novelai_generation_guard import consume_novelai_image_generation
 from .providers import normalize_provider
 
 logger = logging.getLogger(__name__)
@@ -475,7 +476,6 @@ class NovelAIImageClient:
         model: str | None = None,
         inpaint_model: str | None = None,
         inpaint_action: str | None = None,
-        inpaint_fallback_model: str | None = None,
         size: str | None = None,
         steps: int | None = None,
         scale: float | None = None,
@@ -499,9 +499,6 @@ class NovelAIImageClient:
         # SDKのGenerateImageParams.modelはv4.5までのLiteral制約があるため、
         # V5モデルでは対応するv4.5名を保持し、送信直前にreq.modelを上書きする
         self.sdk_base_model = model_info.sdk_base_model
-        self.inpaint_fallback_model = (
-            inpaint_fallback_model or settings.novelai_inpaint_fallback_model
-        )
         logger.info(
             f"NovelAIImageClient initialized: nsfw_mode={nsfw_mode}, "
             f"model={self.model}, inpaint_model={self.inpaint_model}"
@@ -843,20 +840,11 @@ class NovelAIImageClient:
                 req.parameters.controlnet_strength = 1
                 req.parameters.mask = base64.b64encode(normalized_mask).decode("utf-8")
 
-            async def post_with_model(model_name: str):
-                req.model = model_name
-                return await client.api_client.image.generate(req)
-
-            images = None
+            # 失敗時に別モデルで自動再送しない(NovelAI の方針: 生成ごとに人の操作が要る)
             actual_model_used = model_to_use
-            try:
-                images = await post_with_model(model_to_use)
-            except NovelAIError:
-                if use_inpaint and self.inpaint_fallback_model:
-                    actual_model_used = self.inpaint_fallback_model
-                    images = await post_with_model(self.inpaint_fallback_model)
-                else:
-                    raise
+            req.model = model_to_use
+            consume_novelai_image_generation()
+            images = await client.api_client.image.generate(req)
         except NovelAIError as e:
             logger.error("NovelAI API error: %s", e)
             raise NovelAIImageError(str(e)) from e
@@ -941,6 +929,7 @@ class NovelAIImageClient:
             req.action = "generate"
             # 実際に送信するモデル名（V5名を含む）をリクエスト直前に確定する
             req.model = wire_model
+            consume_novelai_image_generation()
             images = await client.api_client.image.generate(req)
         except NovelAIError as e:
             logger.error("NovelAI scenery generation error: %s", e)

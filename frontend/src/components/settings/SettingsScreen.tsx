@@ -1,4 +1,11 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { usePersistedState } from "../../hooks/usePersistedState";
 /**
  * SettingsScreen - 設定画面
@@ -6,11 +13,14 @@ import { usePersistedState } from "../../hooks/usePersistedState";
  */
 
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router-dom";
 import { useSettings } from "../../contexts/SettingsContext";
 import type { TranslationKey } from "../../i18n";
 import type { HistoryLookbackTarget } from "../../utils/historyLookback";
 import MainLayout from "../layout/MainLayout";
 import { NovelaiUsageBar } from "../NovelaiUsageBar";
+import ConfirmDialog from "../ui/ConfirmDialog";
+import AuxTextProviderSetting from "./AuxTextProviderSetting";
 import AvatarModelSettings, {
   type AvatarModelSummary,
 } from "./AvatarModelSettings";
@@ -41,6 +51,7 @@ import {
   getItemIdsIn,
   getUnavailableItemIds,
   isSettingsCategoryId,
+  SETTINGS_CATEGORY_PARAM,
   type SettingsCategoryId,
   type SettingsItemId,
 } from "./settingsSearchIndex";
@@ -130,6 +141,7 @@ export default function SettingsScreen() {
     setNovelaiCuratedImageModel,
     isNovelaiV5Active,
     setHistoryLookbackCount,
+    setNovelaiAutoGeneration,
     setHistoryLookbackTarget,
     setNewSettingsScreenEnabled,
     resetSettings,
@@ -152,7 +164,21 @@ export default function SettingsScreen() {
       },
     );
   const [query, setQuery] = useState("");
+  // 「NovelAI でも以前の動きを使う」を ON にする前の確認
+  const [autoGenerationConfirmOpen, setAutoGenerationConfirmOpen] =
+    useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  // ほかの画面の「設定を開く」から、カテゴリを指定して開く(/settings?category=novelai)
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedParam = searchParams.get(SETTINGS_CATEGORY_PARAM);
+  const requestedCategory =
+    requestedParam !== null && isSettingsCategoryId(requestedParam)
+      ? requestedParam
+      : null;
+  // 指定があるあいだは、覚えている選択より指定を先に使う。
+  // ナビは開いた時点で選択中のカテゴリへフォーカスを移すので、最初の描画から反映する
+  const shownCategory = requestedCategory ?? activeCategory;
 
   const searchTexts = useMemo(() => buildSearchTexts((key) => t(key)), [t]);
   const unavailableIds = useMemo(
@@ -171,11 +197,11 @@ export default function SettingsScreen() {
   const view = useMemo<SettingsViewState>(
     () => ({
       mode: isV2 ? "v2" : "classic",
-      activeCategory,
+      activeCategory: shownCategory,
       matchedIds,
       unavailableIds,
     }),
-    [isV2, activeCategory, matchedIds, unavailableIds],
+    [isV2, shownCategory, matchedIds, unavailableIds],
   );
 
   const handleQueryChange = useCallback((next: string) => {
@@ -191,6 +217,42 @@ export default function SettingsScreen() {
     [setActiveCategory],
   );
   useSearchHighlight(contentRef, isV2 ? query : "");
+
+  // 指定されたカテゴリを選択として覚え、URL から指定を外す
+  useEffect(() => {
+    if (requestedParam === null) return;
+    if (requestedCategory !== null) {
+      setQuery("");
+      setActiveCategory(requestedCategory);
+      if (isV2) {
+        contentRef.current?.scrollTo({ top: 0 });
+      } else {
+        // 従来の画面は 1 ページに並ぶので、その節まで送る
+        contentRef.current
+          ?.querySelector(`[data-settings-category="${requestedCategory}"]`)
+          ?.scrollIntoView({ block: "start" });
+      }
+    }
+    // 指定は 1 回だけ使う(このあとカテゴリを選び直しても戻さない)
+    setSearchParams(
+      (params) => {
+        const next = new URLSearchParams(params);
+        next.delete(SETTINGS_CATEGORY_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [
+    requestedParam,
+    requestedCategory,
+    isV2,
+    setActiveCategory,
+    setSearchParams,
+  ]);
+
+  // NovelAI を絵か文章のどちらかで使っているか(使っていなければ「以前の動き」は効かない)
+  const novelaiInUse =
+    state.imageProvider === "novelai" || state.novelaiTextInUse;
 
   const difficultyOptions = [
     {
@@ -628,6 +690,53 @@ export default function SettingsScreen() {
     selfProfile: <SelfProfileEditor />,
     memory: <MemorySettings />,
     speech: <SpeechSynthesisSettings />,
+    auxTextProvider: <AuxTextProviderSetting />,
+    novelaiAutoGeneration: (
+      <div className="settings-screen__item settings-screen__item--caution">
+        <label className="settings-screen__toggle">
+          <div className="settings-screen__toggle-info">
+            <span className="settings-screen__item-label">
+              {t("settings.novelaiAutoGeneration")}
+              <span className="settings-screen__caution-chip">
+                {t("settings.novelaiAutoGenerationChip")}
+              </span>
+            </span>
+            <span className="settings-screen__item-desc">
+              {t("settings.novelaiAutoGenerationDesc")}
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={state.novelaiAutoGeneration}
+            onChange={(event) => {
+              if (event.target.checked) setAutoGenerationConfirmOpen(true);
+              else setNovelaiAutoGeneration(false);
+            }}
+            className="settings-screen__toggle-input"
+          />
+          <span className="settings-screen__toggle-switch" />
+        </label>
+        {/* OFF のあいだも、影響があることを一言で出す(ON にすると全文の警告に替わる) */}
+        {state.novelaiAutoGeneration ? (
+          <p className="settings-screen__item-note">
+            {t("settings.novelaiAutoGenerationWarning")}
+          </p>
+        ) : (
+          <p className="settings-screen__caution-text">
+            {t("settings.novelaiAutoGenerationCaution")}
+          </p>
+        )}
+        {/* 免責は ON・OFF のどちらでも出す */}
+        <p className="settings-screen__caution-text">
+          {t("settings.novelaiAutoGenerationDisclaimer")}
+        </p>
+        {!novelaiInUse && (
+          <p className="settings-screen__item-desc">
+            {t("settings.novelaiNotInUse")}
+          </p>
+        )}
+      </div>
+    ),
     achievementNotify: (
       <div className="settings-screen__item">
         <label className="settings-screen__toggle">
@@ -1052,6 +1161,26 @@ export default function SettingsScreen() {
         {renderItems("game")}
       </SettingsSection>
 
+      {/* NovelAI の利用(API 利用方針に合わせた動きと、以前に近い流れへ戻す方法) */}
+      <SettingsSection
+        category="novelai"
+        title={
+          <>
+            {t("settings.novelaiSection")}
+            {state.novelaiAutoGeneration && (
+              <span className="settings-screen__caution-chip">
+                {t("settings.novelaiPreviousBehaviorOn")}
+              </span>
+            )}
+          </>
+        }
+      >
+        <p className="settings-screen__section-note">
+          {t("settings.novelaiSectionNote")}
+        </p>
+        {renderItems("novelai")}
+      </SettingsSection>
+
       {/* TSFシナリオ(v0.9.0 で Experimental から昇格。既定 ON) */}
       <SettingsSection
         category="adventure"
@@ -1261,7 +1390,7 @@ export default function SettingsScreen() {
               <SettingsNav
                 query={query}
                 onQueryChange={handleQueryChange}
-                activeCategory={activeCategory}
+                activeCategory={shownCategory}
                 onSelectCategory={handleSelectCategory}
                 matchCounts={matchCounts}
               />
@@ -1287,10 +1416,30 @@ export default function SettingsScreen() {
               </div>
             </div>
           ) : (
-            <div className="settings-screen__content">{sections}</div>
+            <div ref={contentRef} className="settings-screen__content">
+              {sections}
+            </div>
           )}
         </div>
       </SettingsViewContext.Provider>
+      <ConfirmDialog
+        open={autoGenerationConfirmOpen}
+        title={t("settings.novelaiAutoGenerationConfirmTitle")}
+        confirmLabel={t("settings.novelaiAutoGenerationConfirm")}
+        cancelLabel={t("settings.novelaiAutoGenerationCancel")}
+        onConfirm={() => {
+          setAutoGenerationConfirmOpen(false);
+          setNovelaiAutoGeneration(true);
+        }}
+        onCancel={() => setAutoGenerationConfirmOpen(false)}
+        testId="novelai-auto-generation-confirm"
+      >
+        <p>{t("settings.novelaiAutoGenerationWarning")}</p>
+        <p>
+          <strong>{t("settings.novelaiAutoGenerationDisclaimer")}</strong>
+        </p>
+        <p>{t("settings.novelaiAutoGenerationConfirmBody")}</p>
+      </ConfirmDialog>
     </MainLayout>
   );
 }

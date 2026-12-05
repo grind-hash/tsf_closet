@@ -85,3 +85,51 @@ def test_create_run_can_start_with_sensitive_on(client: TestClient) -> None:
     assert on.json()["sensitive"] is True
     # 指定しなければ OFF から始まる
     assert off.json()["sensitive"] is False
+
+
+def test_request_endpoint_passes_the_stage_and_returns_the_next_one(
+    client: TestClient, monkeypatch
+) -> None:
+    stages: list[str | None] = []
+
+    async def fake_request_visit(run_id, visit_id, *, language, stage=None):
+        stages.append(stage)
+        raise salon_module.SalonError(
+            "request_failed", "依頼を受け取れませんでした", next_stage="all_ages"
+        )
+
+    monkeypatch.setattr(salon_module.salon_service, "request_visit", fake_request_visit)
+
+    failed = client.post(
+        "/api/salon/runs/run-1/visits/visit-1/request", json={"stage": "self"}
+    )
+
+    assert stages == ["self"]
+    assert failed.status_code == 400
+    assert failed.json()["detail"] == {
+        "error": "request_failed",
+        "message": "依頼を受け取れませんでした",
+        "next_stage": "all_ages",
+    }
+    # 知らない段階は受け付けない
+    unknown = client.post(
+        "/api/salon/runs/run-1/visits/visit-1/request", json={"stage": "anything"}
+    )
+    assert unknown.status_code == 422
+    assert stages == ["self"]
+
+
+def test_request_endpoint_needs_a_serving_visit(client: TestClient) -> None:
+    run = client.post("/api/salon/runs", json={"name": "店"}).json()
+    visit_id = run["visits"][0]["id"]
+
+    response = client.post(
+        f"/api/salon/runs/{run['id']}/visits/{visit_id}/request", json={}
+    )
+
+    assert response.status_code == 400
+    # 段階の無い失敗には next_stage を付けない
+    assert response.json()["detail"] == {
+        "error": "not_serving",
+        "message": "接客中のお客様ではありません",
+    }

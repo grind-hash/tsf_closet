@@ -319,8 +319,46 @@ export const adventure = {
       not_requested: "sprite drawing was off for this turn",
       failed: "the sprite could not be generated",
       visual_failed: "the scene could not be analyzed",
+      pending: "it has not been drawn yet",
       unknown: "no reason was recorded",
     },
+  },
+  drawOnClickNotice: {
+    title: "Images are now drawn one at a time",
+    reason:
+      "NovelAI's API usage policy asks that each generation be started by a person. To follow it, turns and the opening no longer draw images by themselves while you use NovelAI.",
+    howTo:
+      "Press Draw at the top right of the message window to draw one image per press, in the order background, protagonist sprite, partner sprite, scene. You can also go on to the next turn without drawing.",
+    textToo:
+      "When NovelAI also writes all of the text, each turn now uses a single text generation. The first press of Draw reads the scene from the story and then draws one image. A dating sim starts when you press Start the story after the partner has been set up.",
+    auxHint:
+      'Choosing a provider other than NovelAI under "Auxiliary text generation" in the settings screen brings the text flow of each turn closer to the previous one (images are still drawn one per press of Draw).',
+    confirm: "Got it",
+  },
+  drawPending: {
+    button: "Draw: {{step}} ({{count}} left)",
+    buttonUnread: "Read the scene and draw",
+    hint: "With NovelAI, each press draws one image, following NovelAI's API usage policy. You can also go on to the next turn without drawing.",
+    hintUnread:
+      "The first press reads the scene from the story and then draws one image. The number of images is decided at that point, and each later press draws one more. You can also go on to the next turn without drawing.",
+    nothingToDraw:
+      "The scene was read. There was nothing to redraw for this scene.",
+    steps: {
+      background: "background",
+      portrait: "protagonist sprite",
+      partner: "partner sprite",
+      composite: "scene",
+    },
+  },
+  openingPending: {
+    title: "The story is ready",
+    lead: "Your story with {{name}} is ready. Press Start the story to write the first scene.",
+    hint: "To follow NovelAI's API usage policy, the partner setup and the first scene are made one per action.",
+    start: "Start the story",
+    job: "Your part-time job",
+    jobValue: "{{job}} ({{wage}} yen per shift)",
+    period: "Length",
+    periodValue: "{{days}} days",
   },
   regeneratePartnerPortrait: "Regenerate the partner sprite",
   drawPortraitEveryTurn: "Draw protagonist sprite every turn",
@@ -342,6 +380,10 @@ export const adventure = {
   preparing: "Preparing scenario...",
   preparingTitle: "Preparing the scenario",
   preparingDetail: "Generating the opening story and scene image.",
+  preparingDetailDrawLater:
+    "Generating the opening story. Once it starts, use Draw to make the images one at a time.",
+  preparingDetailPartnerOnly:
+    "Setting up the partner. The story begins when you press Start the story on the next screen.",
   preparingNote:
     "This can take more than 2 minutes. Please keep this screen open while it finishes.",
   noRuns: "No saved scenarios",
@@ -675,6 +717,7 @@ export const adventure = {
     clue_check: "Resolving the turn outcome...",
     judging: "Resolving the next scene...",
     image_generation: "Generating the scene image...",
+    scene_read: "Reading the scene and drawing...",
   },
   phaseStep: {
     portrait: "Generating the character portrait...",
@@ -686,6 +729,10 @@ export const adventure = {
   anlasBadgeV5: "V5",
   anlasWarnBody:
     "Precise reference is enabled, so this turn's image generation will consume additional Anlas (estimated {{estimate}}; 5 Anlas per reference). Continue?",
+  anlasWarnDrawBody:
+    "Precise reference is enabled, so generating this image ({{step}}) will consume additional Anlas (estimated {{estimate}}; 5 Anlas per reference). Draw it?",
+  anlasWarnDrawUnreadBody:
+    "Precise reference is enabled, so the image drawn next may consume additional Anlas (estimated {{estimate}}; 5 Anlas per reference). Which image comes first is decided after the scene is read. Draw it?",
   anlasWarnStartBody:
     "Precise reference is enabled, so additional Anlas will be consumed starting with the opening image generation (estimated {{estimate}}; 5 Anlas per reference). Start the run?",
   anlasEstimateExact: "{{value}} Anlas",

@@ -2334,6 +2334,35 @@ button:disabled {
   color: #efb85a;
 }
 
+/* NovelAI で残した絵を 1 枚ずつ描くボタン。ログより目立つよう枠と文字をアクセント色にする */
+.adventure-messagebox__draw-button {
+  flex: 0 0 auto;
+  min-height: 28px;
+  margin-left: auto;
+  padding: 2px 12px;
+  border: 1px solid #efb85a;
+  border-radius: 999px;
+  color: #efb85a;
+  background: #1c2228;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.adventure-messagebox__draw-button:hover:not(:disabled) {
+  color: #1c2228;
+  background: #efb85a;
+}
+
+.adventure-messagebox__draw-button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+/* 描くボタンが右寄せを担うので、ログボタンは隣に並べる */
+.adventure-messagebox__draw-button + .adventure-messagebox__log-button {
+  margin-left: 0;
+}
+
 /* ラベルではなく×アイコン。閉じる操作だと一目で分かるよう正円にする */
 .adventure-messagebox__hide-button {
   display: grid;
@@ -2716,6 +2745,82 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* 開幕がまだ無い run の行動パネル(「物語を始める」だけを置く) */
+.adventure-controls__opening-hint {
+  margin: 0;
+  color: #bbc3ca;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.adventure-controls__opening-start {
+  align-self: flex-start;
+  min-height: 40px;
+  padding: 6px 22px;
+  border: 1px solid #efb85a;
+  border-radius: 999px;
+  color: #1c2228;
+  background: #efb85a;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.adventure-controls__opening-start:hover:not(:disabled) {
+  background: #f6cd83;
+}
+
+.adventure-controls__opening-start:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.adventure-messagebox--romance .adventure-controls__opening-start {
+  border-color: #ff9ec7;
+  background: #ff9ec7;
+}
+
+.adventure-messagebox--romance
+  .adventure-controls__opening-start:hover:not(:disabled) {
+  background: #ffbcd8;
+}
+
+/* 開幕がまだ無い間、本文の位置に出す攻略対象の紹介 */
+.adventure-opening-intro {
+  max-width: 44em;
+}
+
+.adventure-opening-intro__lead {
+  margin: 0 0 10px;
+}
+
+.adventure-opening-intro__facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-family: var(--font-sans, sans-serif);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
+.adventure-opening-intro__facts div {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr);
+  gap: 10px;
+}
+
+.adventure-opening-intro__facts dt {
+  color: #ff9ec7;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.adventure-opening-intro__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .adventure-controls__title {

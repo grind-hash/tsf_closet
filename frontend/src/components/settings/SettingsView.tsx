@@ -67,6 +67,7 @@ export function SettingsSection({
           ? `settings-screen__section ${className}`
           : "settings-screen__section"
       }
+      data-settings-category={category}
     >
       <h2 className="settings-screen__section-title">{title}</h2>
       {children}
@@ -110,7 +111,10 @@ export function CollapsibleSettingsSection({
 
   if (view.mode === "v2") {
     return (
-      <section className="settings-screen__section">
+      <section
+        className="settings-screen__section"
+        data-settings-category={category}
+      >
         <h2 className="settings-screen__section-title">
           {title}
           {summaryNode}
@@ -125,6 +129,7 @@ export function CollapsibleSettingsSection({
       className={`settings-screen__section settings-screen__section--collapsible${
         open ? " is-open" : " is-collapsed"
       }`}
+      data-settings-category={category}
     >
       <h2 className="settings-screen__section-title">
         <button

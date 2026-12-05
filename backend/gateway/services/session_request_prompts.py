@@ -148,6 +148,90 @@ previous_visit is given: on that visit the character was styled into current_loo
     return system, user
 
 
+def _counselling_entries(
+    questions: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "index": index,
+            "question": item.get("question"),
+            "answer": item.get("answer"),
+        }
+        for index, item in enumerate(questions or [], start=1)
+    ]
+
+
+def _evaluation_schema_and_rules(
+    *,
+    language: str,
+    has_counselling: bool,
+    has_previous_look: bool,
+    sensitive: bool,
+) -> tuple[str, str]:
+    """手番評価の (JSON のスキーマ, 判定の規則)。
+
+    手番評価だけの生成と、採点と反応を 1 回で作る生成の両方で使う。
+    """
+    counselling_schema = (
+        ',"reflected_answers":[{"index":1,"evidence":"..."}]' if has_counselling else ""
+    )
+    counselling_rule = (
+        "\nreflected_answers lists the counselling answers whose wishes the look "
+        "follows, even partly or in spirit (for example, an answer longing for a soft, "
+        "spring-sky color is reflected by pale blue dress or pastel colors). For each, "
+        "index is the answer's index and evidence copies, word for word, the tag or "
+        "phrase of the look that reflects it, under the same evidence rules as "
+        "met_preferences. Leave out an answer that only talks about feelings with "
+        "nothing in the look to show for it."
+        if has_counselling
+        else ""
+    )
+    previous_rule = (
+        " previous_look describes the look before this turn, read from the image, and "
+        "current_look states only this turn's change: judge the look as previous_look "
+        "updated by that change."
+        if has_previous_look
+        else ""
+    )
+    sensitive_rule = (
+        " The wish also names a sexual act that happens afterwards in a separate scene (a dream the salon shows), not in this look: judge fit only on the look the wish asks for (body, outfit, mood), and never lower fit because the act itself is not shown."
+        if sensitive
+        else ""
+    )
+    schema = f'{{"fit":"none|partial|good|perfect","met_preferences":[{{"id":"p1","evidence":"..."}}]{counselling_schema},"hints":[{{"id":"p2","text":"..."}}]}}'
+    rules = f"""current_look describes the look after this turn.{previous_rule}
+fit rates how well the look as a whole matches wish: none when it is unrelated, partial when it captures only some of the mood, good when it is clearly the requested look, perfect when it is exactly the requested look with nothing out of place.{sensitive_rule}
+met_preferences lists the preferences that the look actually satisfies. For each one, evidence must copy, word for word and in its original language, the tag or phrase of the look that describes that same attribute of the clothing or accessory, such as its color tone, length, material, or decoration; a close synonym counts (for example, pale blue dress or pastel colors for a soft, pale color). Tags about hair, eyes, skin, or face never count for clothing: a short hairstyle says nothing about the length of a dress. If no words in the look show the attribute, the preference is not met: never assume a default length, color, or accessory. player_instruction is what the player asked for, not proof that it happened, so never quote it as evidence. Judge each preference by its own text only: never drop a preference the look satisfies because the wish or your own taste seems to call for something else (for example, a mid-calf skirt meets a mid-calf preference even if a shorter skirt seems to suit the wish).{counselling_rule}
+hints has one entry for every preference in preferences that is not met, and none for a met one (an empty list when every preference is met). id is that preference's id, and text is one short sentence in {_response_language(language)}, at most 50 Japanese characters or 20 English words, phrased as something the stylist could notice about the character's reaction (a glance, a gesture, a murmur), without quoting the preference or reusing its key words. It must be about that preference's category and say which way to change the current look toward the preference's own text (for example, longer for a mid-calf preference, paler for a pastel one, more see-through for a sheer one), never against it; never base it on counselling answers or on anything outside that preference."""
+    return schema, rules
+
+
+def _evaluation_payload(
+    *,
+    wish: str,
+    preferences: list[dict[str, Any]],
+    current_look: str,
+    instruction: str,
+    previous_look: str | None,
+    counselling: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return {
+        "wish": wish,
+        "preferences": [
+            {
+                "id": item.get("id"),
+                "category": item.get("hint"),
+                "text": item.get("text"),
+            }
+            for item in preferences
+        ],
+        **({"previous_look": previous_look} if previous_look else {}),
+        "current_look": current_look,
+        "player_instruction": instruction,
+        **({"counselling": counselling} if counselling else {}),
+    }
+
+
 def build_request_evaluation_prompt(
     *,
     wish: str,
@@ -167,65 +251,169 @@ def build_request_evaluation_prompt(
     sensitive(成人向けの依頼)では、願いの行為は別の場面(お披露目の体験)で叶うので、
     願いへの近さは姿の部分だけで判定させる。
     """
-    counselling = [
-        {
-            "index": index,
-            "question": item.get("question"),
-            "answer": item.get("answer"),
-        }
-        for index, item in enumerate(questions or [], start=1)
-    ]
-    counselling_schema = (
-        ',"reflected_answers":[{"index":1,"evidence":"..."}]' if counselling else ""
-    )
-    counselling_rule = (
-        "\nreflected_answers lists the counselling answers whose wishes the look "
-        "follows, even partly or in spirit (for example, an answer longing for a soft, "
-        "spring-sky color is reflected by pale blue dress or pastel colors). For each, "
-        "index is the answer's index and evidence copies, word for word, the tag or "
-        "phrase of the look that reflects it, under the same evidence rules as "
-        "met_preferences. Leave out an answer that only talks about feelings with "
-        "nothing in the look to show for it."
-        if counselling
-        else ""
-    )
-    previous_rule = (
-        " previous_look describes the look before this turn, read from the image, and "
-        "current_look states only this turn's change: judge the look as previous_look "
-        "updated by that change."
-        if previous_look
-        else ""
-    )
-    sensitive_rule = (
-        " The wish also names a sexual act that happens afterwards in a separate scene (a dream the salon shows), not in this look: judge fit only on the look the wish asks for (body, outfit, mood), and never lower fit because the act itself is not shown."
-        if sensitive
-        else ""
+    counselling = _counselling_entries(questions)
+    schema, rules = _evaluation_schema_and_rules(
+        language=language,
+        has_counselling=bool(counselling),
+        has_previous_look=bool(previous_look),
+        sensitive=sensitive,
     )
     system = f"""You judge how well a finished look fulfils a character's request in a dress-up game.
 Return one JSON object only, matching this schema:
-{{"fit":"none|partial|good|perfect","met_preferences":[{{"id":"p1","evidence":"..."}}]{counselling_schema},"hints":[{{"id":"p2","text":"..."}}]}}
-current_look describes the look after this turn.{previous_rule}
-fit rates how well the look as a whole matches wish: none when it is unrelated, partial when it captures only some of the mood, good when it is clearly the requested look, perfect when it is exactly the requested look with nothing out of place.{sensitive_rule}
-met_preferences lists the preferences that the look actually satisfies. For each one, evidence must copy, word for word and in its original language, the tag or phrase of the look that describes that same attribute of the clothing or accessory, such as its color tone, length, material, or decoration; a close synonym counts (for example, pale blue dress or pastel colors for a soft, pale color). Tags about hair, eyes, skin, or face never count for clothing: a short hairstyle says nothing about the length of a dress. If no words in the look show the attribute, the preference is not met: never assume a default length, color, or accessory. player_instruction is what the player asked for, not proof that it happened, so never quote it as evidence. Judge each preference by its own text only: never drop a preference the look satisfies because the wish or your own taste seems to call for something else (for example, a mid-calf skirt meets a mid-calf preference even if a shorter skirt seems to suit the wish).{counselling_rule}
-hints has one entry for every preference in preferences that is not met, and none for a met one (an empty list when every preference is met). id is that preference's id, and text is one short sentence in {_response_language(language)}, at most 50 Japanese characters or 20 English words, phrased as something the stylist could notice about the character's reaction (a glance, a gesture, a murmur), without quoting the preference or reusing its key words. It must be about that preference's category and say which way to change the current look toward the preference's own text (for example, longer for a mid-calf preference, paler for a pastel one, more see-through for a sheer one), never against it; never base it on counselling answers or on anything outside that preference."""
+{schema}
+{rules}"""
     user = json.dumps(
-        {
-            "wish": wish,
-            "preferences": [
-                {
-                    "id": item.get("id"),
-                    "category": item.get("hint"),
-                    "text": item.get("text"),
-                }
-                for item in preferences
-            ],
-            **({"previous_look": previous_look} if previous_look else {}),
-            "current_look": current_look,
-            "player_instruction": instruction,
-            **({"counselling": counselling} if counselling else {}),
-        },
+        _evaluation_payload(
+            wish=wish,
+            preferences=preferences,
+            current_look=current_look,
+            instruction=instruction,
+            previous_look=previous_look,
+            counselling=counselling,
+        ),
         ensure_ascii=False,
     )
+    return system, user
+
+
+def build_request_reaction_prompt(
+    *,
+    feeling_system: str,
+    feeling_user: str,
+    marker: str,
+    wish: str,
+    preferences: list[dict[str, Any]],
+    current_look: str,
+    instruction: str,
+    language: str,
+    previous_look: str | None = None,
+    questions: list[dict[str, Any]] | None = None,
+    sensitive: bool = False,
+    emphasize_hints: bool = False,
+    previous_fit: str | None = None,
+    previous_met_count: int | None = None,
+) -> tuple[str, str]:
+    """採点と反応を 1 回の生成で作る (system, user) を返す。
+
+    出力は「採点の JSON → marker だけの行 → 反応の本文」。feeling_system / feeling_user は
+    依頼モードの心境のプロンプト(依頼のブロックを足す前)で、判定の規則は手番評価と同じ。
+    採点は生成の中で決まるので、ほのめかす好みは「満たしたと判定しなかった最初の好み」と
+    して本人に選ばせる(画面のヒントは、根拠の検証を通した後の同じ並びの先頭)。
+    previous_fit / previous_met_count(前の手番の評価)があれば、反応の明暗を上下に合わせる。
+    """
+    counselling = _counselling_entries(questions)
+    schema, rules = _evaluation_schema_and_rules(
+        language=language,
+        has_counselling=bool(counselling),
+        has_previous_look=bool(previous_look),
+        sensitive=sensitive,
+    )
+    system = f"""{feeling_system}
+
+[Judging before the reaction]
+In this reply you do two things: first judge how well the finished look fulfils the character's request, then write the reaction described above.
+Output exactly these three parts, in this order, with nothing before or after them:
+1. One JSON object matching this schema (no code fence, no comments):
+{schema}
+2. A line that contains only {marker}
+3. The reaction text described above. Never mention the JSON, the ids, or the judgement itself in it.
+The data to judge is the JSON under request_judging in the user message. Judging rules (they apply to the JSON only):
+{rules}
+The reaction must agree with your own judgement in the JSON: a preference you listed in met_preferences is satisfied, and every other preference is not."""
+
+    labels = _FIT_LABELS["ja" if language == "ja" else "en"]
+    total = len(preferences)
+    if language == "ja":
+        lines = [
+            "",
+            "【依頼】",
+            f"このキャラクターは着せ替えの前に、次の願いを伝えています:「{wish}」",
+            "・request_judging の preferences のうち、あなたが met_preferences に"
+            "入れなかった最初の1つだけを、反応の中でそれとなくほのめかしてください"
+            "（口に出して名指ししない。ほかの好みはほのめかさない）。"
+            "すべて満たしたと判定したなら、ほのめかさずに満足を表してください",
+        ]
+        if emphasize_hints:
+            lines.append(
+                "・ほのめかしている一文だけを"
+                f"{REQUEST_HINT_MARK_OPEN}と{REQUEST_HINT_MARK_CLOSE}で囲んでください"
+                "（1か所だけ。囲んだ中でも好みを名指ししない。ほかの文には使わない。"
+                "ほのめかす好みが無ければ使わない）"
+            )
+        if previous_fit in labels:
+            met_note = (
+                f"、満たした好みは{previous_met_count}/{total}"
+                if previous_met_count is not None and total
+                else ""
+            )
+            lines.append(
+                f"・前の姿の判定は「{labels[previous_fit]}」{met_note}でした。"
+                "今回の判定がそれより願いに近づいたなら良くなったことを素直に喜び、"
+                "遠のいたなら拒まずに前のほうが良かったという残念さをやわらかくにじませ、"
+                "変わらないならもうひと工夫ほしいもどかしさをにじませてください"
+            )
+        if questions:
+            lines.append("・カウンセリングで本人が答えたこと:")
+            lines.extend(
+                f"  - 「{item.get('question')}」→「{item.get('answer')}」"
+                for item in questions
+            )
+        lines.append(
+            "願いにどれだけ近づいたかを、あなたの判定に合わせて、"
+            "本人の反応として自然に表してください。"
+        )
+    else:
+        lines = [
+            "",
+            "[Request]",
+            f'Before the dress-up, this character told the stylist their wish: "{wish}"',
+            "- Among the preferences in request_judging, hint through the reaction "
+            "only at the first one you did not list in met_preferences (never name "
+            "it outright; do not hint at the others). If you judged every preference "
+            "satisfied, hint at nothing and show satisfaction",
+        ]
+        if emphasize_hints:
+            lines.append(
+                "- Wrap only the one sentence that hints at it in "
+                f"{REQUEST_HINT_MARK_OPEN} and {REQUEST_HINT_MARK_CLOSE} (exactly one "
+                "place; still never name the preference; use these marks nowhere "
+                "else, and not at all when there is nothing to hint at)"
+            )
+        if previous_fit in labels:
+            met_note = (
+                f", with {previous_met_count} of {total} preferences satisfied"
+                if previous_met_count is not None and total
+                else ""
+            )
+            lines.append(
+                f"- The previous look was judged as {labels[previous_fit]}{met_note}. "
+                "If this judgement is closer to the wish, show plainly that it got "
+                "better; if it moved away, let a soft regret that the previous one "
+                "was better show without rejecting the look; if it is the same, let "
+                "a wish for one more touch show"
+            )
+        if questions:
+            lines.append("- What the character said in counselling:")
+            lines.extend(
+                f'  - "{item.get("question")}" -> "{item.get("answer")}"'
+                for item in questions
+            )
+        lines.append(
+            "Let the reaction show naturally, in line with your judgement, how "
+            "close the look has come to the wish."
+        )
+    payload = json.dumps(
+        _evaluation_payload(
+            wish=wish,
+            preferences=preferences,
+            current_look=current_look,
+            instruction=instruction,
+            previous_look=previous_look,
+            counselling=counselling,
+        ),
+        ensure_ascii=False,
+    )
+    user = feeling_user + "\n".join(lines) + f"\n\nrequest_judging:\n{payload}"
     return system, user
 
 

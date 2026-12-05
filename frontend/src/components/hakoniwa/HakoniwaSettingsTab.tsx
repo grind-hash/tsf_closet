@@ -15,6 +15,7 @@ import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import { useSettings } from "../../contexts/SettingsContext";
 import { ROUTES } from "../../routes";
 import { NovelaiUsageBar } from "../NovelaiUsageBar";
+import NovelaiSettingsLink from "../settings/NovelaiSettingsLink";
 import WebSearchTermsDialog, {
   type WebSearchTermsMode,
 } from "../settings/WebSearchTermsDialog";
@@ -62,6 +63,7 @@ export default function HakoniwaSettingsTab() {
     applyMemoLook,
     playbackQueue,
     openOpening,
+    auxTextOnClick,
   } = useHakoniwa();
   // Web 検索を ON にするときは、設定画面と同じ利用条件への同意を確かめる
   const [termsMode, setTermsMode] = useState<WebSearchTermsMode | null>(null);
@@ -156,6 +158,14 @@ export default function HakoniwaSettingsTab() {
           <span className="hakoniwa-toggle__switch" aria-hidden />
         </label>
         <p className="hakoniwa-note">{t("hakoniwa.settings.webSearchNote")}</p>
+        {auxTextOnClick && (
+          <>
+            <p className="hakoniwa-note">
+              {t("hakoniwa.settings.webSearchLimited")}
+            </p>
+            <NovelaiSettingsLink />
+          </>
+        )}
         <button
           type="button"
           className="hakoniwa-link-button"
@@ -228,7 +238,13 @@ export default function HakoniwaSettingsTab() {
             {t("hakoniwa.settings.memoSave")}
           </button>
         </div>
-        <p className="hakoniwa-note">{t("hakoniwa.settings.memoNote")}</p>
+        <p className="hakoniwa-note">
+          {t(
+            auxTextOnClick
+              ? "hakoniwa.settings.memoNoteOnClick"
+              : "hakoniwa.settings.memoNote",
+          )}
+        </p>
         {savedMemo && (
           <MemoLookStatus
             planning={

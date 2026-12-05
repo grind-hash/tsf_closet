@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useGame } from "../../contexts/GameContext";
+import {
+  type PlayMemoryContinuation,
+  useGame,
+} from "../../contexts/GameContext";
 import { useSettings } from "../../contexts/SettingsContext";
+import { textGenerationNeedsClick } from "../../utils/novelaiTextPolicy";
 import "./PlayMemorySettings.css";
 
 export default function PlayMemorySettings() {
@@ -14,8 +18,24 @@ export default function PlayMemorySettings() {
     null,
   );
   const [error, setError] = useState<string | null>(null);
+  // 作り直しでまだ取り込んでいない分。押すごとに続きを1回ぶん取り込む。
+  // 続きの位置はセッションごとなので、別のセッションでは使わない
+  const [pending, setPending] = useState<{
+    sessionId: string | null;
+    continuation: PlayMemoryContinuation | null;
+  }>({ sessionId: null, continuation: null });
+  const continuation =
+    pending.sessionId === state.sessionId ? pending.continuation : null;
+  const manualOnly = textGenerationNeedsClick(settings, "aux");
 
   useEffect(() => setDraft(memory.userText ?? ""), [memory.userText]);
+
+  const regenerate = (offset: number) =>
+    run("regenerate", async () => {
+      const sessionId = state.sessionId;
+      const next = await regeneratePlayMemory(settings.language, offset);
+      setPending({ sessionId, continuation: next });
+    });
 
   const run = async (
     kind: "save" | "regenerate" | "toggle",
@@ -63,18 +83,38 @@ export default function PlayMemorySettings() {
           })}
         </small>
       )}
+      {manualOnly && (
+        <small className="play-memory__note">
+          {t("settings.playMemory.manualOnlyNote")}
+        </small>
+      )}
       <button
         type="button"
         className="right-panel__btn-primary play-memory__button"
         disabled={!state.sessionId || busy !== null}
-        onClick={() =>
-          void run("regenerate", () => regeneratePlayMemory(settings.language))
-        }
+        onClick={() => void regenerate(0)}
       >
         {busy === "regenerate"
           ? t("settings.playMemory.regenerating")
           : t("settings.playMemory.regenerate")}
       </button>
+      {continuation && (
+        <>
+          <button
+            type="button"
+            className="right-panel__btn-primary play-memory__button"
+            disabled={!state.sessionId || busy !== null}
+            onClick={() => void regenerate(continuation.nextOffset)}
+          >
+            {t("settings.playMemory.continue", {
+              count: continuation.remaining,
+            })}
+          </button>
+          <small className="play-memory__note">
+            {t("settings.playMemory.continueNote")}
+          </small>
+        </>
+      )}
 
       <label className="play-memory__toggle">
         <span>{t("settings.playMemory.user")}</span>

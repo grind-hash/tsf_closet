@@ -48,6 +48,7 @@ function renderMenu(
     onPlayGesture?: () => void;
     variants?: Record<string, string>;
     onGenerate?: (expressions: string[], usePrecise: boolean) => void;
+    onePerClick?: boolean;
   } = {},
 ) {
   return render(
@@ -60,6 +61,7 @@ function renderMenu(
       expressionPortraits={options.variants ?? {}}
       portraitAvailable
       preciseAvailable={false}
+      onePerClick={options.onePerClick}
       onGenerateExpressions={options.onGenerate ?? (() => {})}
     />,
   );
@@ -125,6 +127,22 @@ describe("CharacterChatExpressionMenu", () => {
       ["sad", "angry", "surprised", "relaxed"],
       false,
     );
+  });
+
+  it("draws one expression per click when one image per click is required", () => {
+    const onGenerate = vi.fn();
+    renderMenu("portrait", {
+      variants: { happy: "/api/x/happy.png" },
+      onGenerate,
+      onePerClick: true,
+    });
+    // 既定は描いていない表情のうち先頭の 1 つ。別の表情を押すと選び直す
+    const angry = screen.getAllByRole("button", { name: /おこる/ });
+    fireEvent.click(angry[angry.length - 1]);
+    fireEvent.click(
+      screen.getByRole("button", { name: /^選んだ表情を描く（1 枚）/ }),
+    );
+    expect(onGenerate).toHaveBeenCalledWith(["angry"], false);
   });
 
   it("shows progress instead of the draw button while drawing", () => {

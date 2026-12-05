@@ -8,6 +8,15 @@ from ..schemas.settings import (
     UserSettingsResponse,
     UserSettingsUpdateRequest,
 )
+from ..services.lmstudio_config import LMStudioConfigError
+from ..services.novelai_generation_guard import novelai_auto_generation_available
+from ..services.providers import (
+    aux_text_provider_options,
+    novelai_aux_text_limited,
+    novelai_main_text_limited,
+    novelai_text_blocked_modes,
+    novelai_text_in_use,
+)
 from ..services.real_world_lookup import real_world_configuration
 from ..services.settings_service import settings_service
 from ..settings.config import settings as app_settings
@@ -15,14 +24,24 @@ from ..settings.config import settings as app_settings
 router = APIRouter(prefix="/settings", tags=["settings"])
 
 
+def _read_only_fields() -> dict[str, object]:
+    """環境変数といまの設定から決まる、読み取り専用の項目(DB には持たない)。"""
+    return {
+        "enable_prompt_preview": bool(app_settings.enable_prompt_preview),
+        "novelai_auto_generation_available": novelai_auto_generation_available(),
+        "aux_text_provider_options": aux_text_provider_options(),
+        "novelai_text_in_use": novelai_text_in_use(),
+        "novelai_text_blocked_modes": novelai_text_blocked_modes(),
+        "novelai_main_text_limited": novelai_main_text_limited(),
+        "novelai_aux_text_limited": novelai_aux_text_limited(),
+        **real_world_configuration(),
+    }
+
+
 @router.get("/user", response_model=UserSettingsResponse)
 async def get_user_settings() -> UserSettingsResponse:
     settings = await settings_service.get_user_settings()
-    return UserSettingsResponse(
-        **settings,
-        enable_prompt_preview=bool(app_settings.enable_prompt_preview),
-        **real_world_configuration(),
-    )
+    return UserSettingsResponse(**settings, **_read_only_fields())
 
 
 @router.put("/user", response_model=UserSettingsResponse)
@@ -49,12 +68,19 @@ async def update_user_settings(
             tts_style_id=request.tts_style_id,
             tts_output_format=request.tts_output_format,
             history_lookback_count=request.history_lookback_count,
+            novelai_auto_generation=request.novelai_auto_generation,
+            aux_text_provider=request.aux_text_provider,
+            lmstudio_mode=request.lmstudio_mode,
+            lmstudio_base_url=request.lmstudio_base_url,
+            lmstudio_model=request.lmstudio_model,
+            lmstudio_api_key=request.lmstudio_api_key,
         )
-        return UserSettingsResponse(
-            **updated,
-            enable_prompt_preview=bool(app_settings.enable_prompt_preview),
-            **real_world_configuration(),
-        )
+        return UserSettingsResponse(**updated, **_read_only_fields())
+    except LMStudioConfigError as exc:
+        # 画面が文言を選べるよう、理由のコードを付けて返す
+        raise HTTPException(
+            status_code=400, detail={"message": str(exc), "code": exc.code}
+        ) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

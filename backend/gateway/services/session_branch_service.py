@@ -25,6 +25,9 @@ from .summary_service import summary_service
 
 logger = logging.getLogger(__name__)
 
+# 分岐して作ったセッションの、最初の履歴の種類
+BRANCH_INSTRUCTION_TYPE = "session_branch"
+
 
 class SessionBranchError(Exception):
     """Raised when branching cannot proceed."""
@@ -284,7 +287,7 @@ async def branch_session_from_history(
         feeling_text=branch_summary,
         before_description=desc,
         after_description=desc,
-        instruction_type="session_branch",
+        instruction_type=BRANCH_INSTRUCTION_TYPE,
         character_states=character_states,
     )
 

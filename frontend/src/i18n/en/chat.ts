@@ -46,6 +46,16 @@ export const chat = {
     audioDownload: "Download audio",
     audioError: "Speech synthesis failed",
   },
+  feelingPending: {
+    ask: "Ask how they feel",
+    askRequest: "Show it and ask for a reaction",
+    hint: "NovelAI text is limited to one generation per action, so the feelings are written with this button. You can move on to the next instruction without pressing it.",
+    hintRequest:
+      "Press to show this look and receive the score and reaction. If you move on without pressing, this turn is not scored (it still uses a turn).",
+    writing: "Writing the feelings…",
+    writingRequest: "Showing the look…",
+    failed: "Could not receive it ({{message}}). Press again to retry.",
+  },
   audioBar: {
     resume: "Play",
     pause: "Pause",

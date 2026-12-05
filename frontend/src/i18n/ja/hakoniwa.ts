@@ -118,6 +118,20 @@ export const hakoniwa = {
     lookOther: "姿",
     memoPlanning: "メモが住民の見た目に関わるか確かめています…",
     scene: "場面の絵を生成しています…",
+    confrontation: "対面の場面を書いています…",
+    reaction: "周りの反応を書いています…",
+  },
+  pending: {
+    label: "まだ見ていない場面",
+    confrontation: "住民たちが世界の違和感に気づきはじめています。",
+    watchConfrontation: "対面を見る",
+    watchingConfrontation: "対面の場面を書いています…",
+    transform: "{{name}}が変身しました。周りの反応はまだ見ていません。",
+    reality: "{{name}}の姿が書き換わりました。周りの反応はまだ見ていません。",
+    watchReaction: "反応を見る",
+    watchingReaction: "反応を書いています…",
+    reactionNote:
+      "反応は見なくても先へ進めます。1日進めると、見ていない反応は見られなくなります。",
   },
   stage: {
     loading: "部屋を準備しています…",
@@ -179,6 +193,10 @@ export const hakoniwa = {
     continuing: "続きを生成しています…",
     continuingWithScene: "続きと場面の絵を生成しています…",
     continueCancel: "やめる",
+    continueSceneLater:
+      "NovelAI を使っているので、オンにしても続きの場面の絵は同時には描きません。続きの場面を開いてから、右上の「場面の絵を生成」で描けます。",
+    changeLooks: "立ち絵も変える",
+    changingLooks: "姿が変わったか確かめています…",
   },
   digest: {
     theme: "実験テーマ",
@@ -354,6 +372,8 @@ export const hakoniwa = {
     eventChangeLook: "立ち絵も変える",
     eventChangeLookHint:
       "オンなら、出来事で姿が変わった住民の立ち絵も生成します（画像生成を使います）",
+    eventChangeLookLater:
+      "NovelAI を使っているので、オンにしても立ち絵は出来事と同時には変えません。出来事の場面を開いたあと、メッセージ窓の右上の「立ち絵も変える」から変えられます。",
     eventLookNone: "この出来事では、住民の姿は変わりませんでした。",
     eventLookFailed: "立ち絵を変えられませんでした",
     eventLookPartial:
@@ -505,6 +525,8 @@ export const hakoniwa = {
     webSearchToggle: "Web検索を利用する",
     webSearchNote:
       "ONにすると、チャットでは必要に応じて、住民同士の会話では1日1件を目安にWeb検索（Tavily）を利用します。ONにするときに利用条件への同意を確認します。検索1回につきTavilyのクレジットを1消費します。新しい世界の既定は、設定画面の「箱庭」で決められます。",
+    webSearchLimited:
+      "いまの設定では、チャットではWeb検索を行いません。検索するかどうかと検索語は返事とは別の文章生成で決めており、NovelAI では1回の操作につき文章生成を1回までにしているためです。住民同士の会話では、決まった話題の一覧から選んだ検索語で検索します。設定画面の「補助の文章生成」で NovelAI 以外の送り先を選ぶと、チャットでも検索できます。",
     webSearchTerms: "Web検索の利用条件を読む",
     webSearchUnavailable:
       "TavilyのAPIキーが未設定のため、ONにしてもWeb検索は行いません。",
@@ -532,6 +554,8 @@ export const hakoniwa = {
     memoSave: "メモを保存",
     memoNote:
       "書いたことは、この世界の常識（みんな昔からそうだと思っていること）として、出来事・一言・会話・反応にすぐ効きます（掟より優先）。住民の見た目に関わる内容なら、住民の本来の性別ごとに判断して、保存したときにその住民の姿も描き直します。",
+    memoNoteOnClick:
+      "書いたことは、この世界の常識（みんな昔からそうだと思っていること）として、出来事・一言・会話・反応にすぐ効きます（掟より優先）。住民の見た目に関わる内容かどうかは、NovelAI を使っているので保存と同時には確かめません。保存したあと「見た目に関わるか確かめる」を押すと、住民の本来の性別ごとに判断します。",
     memoLookPlanning: "メモが住民の見た目に関わるか確かめています…",
     memoLookHeading: "メモの姿",
     memoLookLabel: "世界のメモの姿",
@@ -829,6 +853,25 @@ export const hakoniwa = {
     memoriesHeading: "覚えていること",
     memoriesEmpty: "まだ大きな出来事の記憶はありません。",
   },
+  draw: {
+    title: "1枚ずつ描く",
+    lead: "NovelAI を使っているので、絵は「描く」を1回押すごとに1枚だけ描きます。",
+    next: "次に描く: {{label}}",
+    progress: "{{done}} / {{total}} 枚",
+    drawButton: "描く（残り{{count}}枚）",
+    drawing: "描いています…",
+    close: "描かずに閉じる",
+    jobLabel: "{{name}}（{{kind}}）",
+    kinds: {
+      base: "いつもの姿",
+      dress: "ドレス姿",
+      combo: "複合の姿",
+      memo: "メモの姿",
+      rule: "掟の姿「{{rule}}」",
+      event: "出来事の姿",
+      chat: "変身",
+    },
+  },
   usage: {
     title: "V5 の利用上限を使い切っています",
     body: "このまま姿を生成すると Anlas を消費します。生成しますか？",
@@ -868,6 +911,9 @@ export const hakoniwa = {
     memo_look_failed:
       "世界のメモが見た目に関わるかを確かめられませんでした。もう一度お試しください。",
     no_memo_look: "世界のメモは住民の見た目を変えていません。",
+    no_confrontation: "いまは対面の場面がありません。",
+    reaction_not_found:
+      "この反応はもう見られません（1日進めると、見ていない反応は見られなくなります）。",
     too_few_residents: "住民は2人以上必要です。",
     too_many_residents: "住民は10人までです。",
     too_many_rules: "有効にできる掟は3枚までです。",

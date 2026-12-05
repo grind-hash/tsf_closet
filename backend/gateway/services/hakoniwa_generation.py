@@ -11,10 +11,16 @@ import json
 import logging
 import random
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationInfo, field_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
 from ..consts.adventure_bgm import coerce_bgm_key, get_hakoniwa_event_bgm_keys
 from ..consts.hakoniwa import (
@@ -54,6 +60,7 @@ from ..consts.hakoniwa_random import (
 from . import hakoniwa_play as play
 from . import hakoniwa_story as story
 from . import hakoniwa_web_search as web_search
+from .aux_text_routing import aux_text_generation
 from .cost_tracker import record_cost
 from .hakoniwa_errors import HakoniwaError
 from .hakoniwa_logic import (
@@ -69,12 +76,15 @@ from .hakoniwa_prompts import (
     CHAT_REFERENCE_DEPTH,
     DIRECTED_EVENT_RETRY_NOTE,
     RULE_FOCUS_RETRY_NOTE,
+    DayEventPlan,
     alteration_prompts,
     appearance_is_risque,
     appearance_tags_prompts,
     chat_reply_prompts,
+    chat_turn_prompts,
     confrontation_prompts,
     current_appearance_summary,
+    day_events_prompts,
     event_look_prompts,
     event_system_prompt,
     event_user_prompt,
@@ -94,8 +104,15 @@ from .hakoniwa_prompts import (
 from .hakoniwa_random import name_key
 from .hakoniwa_scene import SceneAction
 from .hakoniwa_text import SIMPLIFIED_ONLY_CHARS, normalize_output
-from .llm_json import extract_json_object, generate_validated
+from .llm_json import (
+    extract_json_object,
+    generate_validated,
+    salvage_json_objects,
+    split_prose_and_json,
+)
 from .llm_service import llm_service
+from .lmstudio_config import lmstudio_adult_note_scope
+from .providers import novelai_aux_text_limited, text_attempts
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +163,8 @@ class EventOutput(BaseModel):
     intimate_pairs: Any = None
     # 出来事を見せる間の BGM のキー。候補に無ければ None(ふだんの曲のまま)にし、修復を起こさない
     bgm: str | None = None
+    # 変身の反応で、本人のプレイヤーへの好感度の動きも書かせたときの値(形が崩れていれば 0)
+    player_delta: Any = None
 
     @field_validator("bgm", mode="before")
     @classmethod
@@ -399,6 +418,7 @@ async def generate_event(
     async def generate(system: str, user: str) -> str:
         return await _generate_text(system, user, novelai_model=novelai_model)
 
+    @aux_text_generation
     async def plan_search(system: str, user: str) -> str:
         return await _generate_text(
             system, user, novelai_model=novelai_model, max_tokens=250
@@ -413,7 +433,7 @@ async def generate_event(
         system_prompt += web_search.REFERENCE_RULE
         user_prompt += search.prompt(daily=True)
 
-    attempts = 2 if rule_focus_rule_id else 1
+    attempts = text_attempts(2) if rule_focus_rule_id else 1
     for attempt in range(attempts):
         prompt = user_prompt if attempt == 0 else user_prompt + RULE_FOCUS_RETRY_NOTE
         try:
@@ -439,6 +459,125 @@ async def generate_event(
     return event
 
 
+# 1日ぶんの出来事をまとめて書かせるときの出力の上限(出来事1件あたりの目安の3件ぶん)
+DAY_EVENTS_MAX_TOKENS = 3600
+
+
+def _assign_day_events(
+    items: list[dict[str, Any]], plans: list[DayEventPlan], language: str
+) -> dict[int, EventOutput]:
+    """まとめて生成された出来事を、割り当て(主役の組)に対応づける。
+
+    同じ順番の組で検証し、合わなければ、まだ埋まっていない別の組で検証する
+    (順番を入れ替えて書かれても拾う)。どの組にも合わない要素は捨てる。
+    """
+    names = [
+        [resident_name(resident, language) for resident in plan.group] for plan in plans
+    ]
+    assigned: dict[int, EventOutput] = {}
+    for position, item in enumerate(items):
+        order = [position, *(i for i in range(len(plans)) if i != position)]
+        for index in order:
+            if index >= len(plans) or index in assigned:
+                continue
+            try:
+                assigned[index] = EventOutput.model_validate(
+                    item, context={"names": names[index]}
+                )
+            except ValidationError:
+                continue
+            break
+    return assigned
+
+
+async def generate_day_events(
+    state: dict[str, Any],
+    plans: list[DayEventPlan],
+    language: str,
+    rng: random.Random,
+    *,
+    novelai_model: str | None,
+    nsfw: bool,
+    intervention: str | None = None,
+    recent_titles: set[str] | None = None,
+    news_index: int | None = None,
+) -> list[dict[str, Any]]:
+    """その日の出来事を 1 回の生成でまとめて作る(割り当てと同じ順で返す)。
+
+    1 回の操作で NovelAI へ送る文章を 1 回にするための経路。読めた要素だけを使い、
+    欠けた・検証に落ちた出来事は定型にする。やり直しも修復もしない(例外は投げない)。
+
+    news_index は現実の話題を混ぜる出来事の番号。検索語を LLM に作らせると 2 回目の
+    生成になるので、補助の生成も NovelAI へ向かう構成では固定の話題の一覧から選ぶ。
+    """
+    if not plans:
+        return []
+    search = None
+    if news_index is not None and 0 <= news_index < len(plans):
+        if novelai_aux_text_limited():
+            search = await web_search.lookup_fixed_topic(state, language, rng)
+        else:
+
+            @aux_text_generation
+            async def plan_search(system: str, user: str) -> str:
+                return await _generate_text(
+                    system, user, novelai_model=novelai_model, max_tokens=250
+                )
+
+            search = await web_search.lookup(
+                state, plans[news_index].group, language, plan_search
+            )
+    if search and news_index is not None:
+        plans = list(plans)
+        plans[news_index] = replace(
+            plans[news_index], reference=search.prompt(daily=True)
+        )
+    system_prompt, user_prompt = day_events_prompts(
+        state, plans, language, nsfw=nsfw, intervention=intervention
+    )
+    if search:
+        system_prompt += web_search.REFERENCE_RULE
+    try:
+        raw = await _generate_text(
+            system_prompt,
+            user_prompt,
+            novelai_model=novelai_model,
+            max_tokens=DAY_EVENTS_MAX_TOKENS,
+        )
+    except Exception as error:
+        logger.warning(
+            "Hakoniwa day generation failed: %s: %s", type(error).__name__, error
+        )
+        raw = ""
+    assigned = _assign_day_events(salvage_json_objects(raw, "events"), plans, language)
+    if raw and len(assigned) < len(plans):
+        logger.warning(
+            "Hakoniwa day generation gave %d of %d events; the rest use templates",
+            len(assigned),
+            len(plans),
+        )
+    used_titles = set(recent_titles or ())
+    events: list[dict[str, Any]] = []
+    for index, plan in enumerate(plans):
+        output = assigned.get(index)
+        if output is not None:
+            event = settle_event_location(
+                _event_from_output(output, plan.group, language),
+                plan.area_id,
+                output.location,
+            )
+        else:
+            event = template_event(
+                state, plan.group, language, rng, recent_titles=used_titles
+            )
+            event["area"] = plan.area_id
+        if search and index == news_index:
+            event["web_search"] = search.for_output(generated=output is not None)
+        used_titles.add(event["title"])
+        events.append(event)
+    return events
+
+
 async def generate_directed_event(
     state: dict[str, Any],
     group: tuple[dict[str, Any], ...],
@@ -458,7 +597,8 @@ async def generate_directed_event(
     示さなければ同じ場所で続ける。
 
     指示を無視した場面を積まないよう、定型の出来事には落とさない。検証に落ちたら指示を
-    再掲してもう一度だけ生成し、それも落ちたら event_generation_failed を投げる。
+    再掲してもう一度だけ生成し、それも落ちたら event_generation_failed を投げる
+    (本文の生成が制限つきで NovelAI へ向かう構成では、やり直さずに 1 回で投げる)。
     """
     names = [resident_name(resident, language) for resident in group]
     system_prompt = event_system_prompt(
@@ -480,7 +620,7 @@ async def generate_directed_event(
     async def generate(system: str, user: str) -> str:
         return await _generate_text(system, user, novelai_model=novelai_model)
 
-    for attempt in range(2):
+    for attempt in range(text_attempts(2)):
         prompt = (
             user_prompt if attempt == 0 else user_prompt + DIRECTED_EVENT_RETRY_NOTE
         )
@@ -599,16 +739,21 @@ def needs_tag_expansion(text: str) -> bool:
     return bool(_JAPANESE_CHARS.search(str(text or "")))
 
 
+@aux_text_generation
 async def convert_change_to_tags(
     instruction: str, base_tags: str, *, novelai_model: str | None
 ) -> str | None:
     """変身の指定文と今のタグから、変身後の姿の全タグを作る。失敗したら None。"""
     system_prompt, user_prompt = transform_tags_prompts(instruction, base_tags)
-    for _ in range(HAKONIWA_CONVERT_TAGS_MAX_ATTEMPTS):
+    for _ in range(text_attempts(HAKONIWA_CONVERT_TAGS_MAX_ATTEMPTS, aux=True)):
         try:
-            raw = await _generate_text(
-                system_prompt, user_prompt, novelai_model=novelai_model, max_tokens=400
-            )
+            with lmstudio_adult_note_scope():
+                raw = await _generate_text(
+                    system_prompt,
+                    user_prompt,
+                    novelai_model=novelai_model,
+                    max_tokens=400,
+                )
         except Exception as error:
             logger.warning(
                 "Hakoniwa tag conversion failed: %s: %s", type(error).__name__, error
@@ -776,6 +921,7 @@ def _memo_group(output: MemoLookGroupOutput | None) -> dict[str, Any] | None:
     return {"tags": ", ".join(tags), "body_gender": output.body_gender}
 
 
+@aux_text_generation
 async def plan_memo_look(
     memo: str, *, novelai_model: str | None
 ) -> dict[str, dict[str, Any] | None]:
@@ -815,12 +961,13 @@ async def plan_memo_look(
     return {"female": _memo_group(output.female), "male": _memo_group(output.male)}
 
 
+@aux_text_generation
 async def generate_rule_look_tags(
     name: str, text: str, description: str, *, novelai_model: str | None
 ) -> str | None:
     """自作の掟(と見た目の説明)から、見た目のタグを作る。失敗したら None。"""
     system_prompt, user_prompt = rule_look_tags_prompts(name, text, description)
-    for _ in range(HAKONIWA_CONVERT_TAGS_MAX_ATTEMPTS):
+    for _ in range(text_attempts(HAKONIWA_CONVERT_TAGS_MAX_ATTEMPTS, aux=True)):
         try:
             raw = await _generate_text(
                 system_prompt, user_prompt, novelai_model=novelai_model, max_tokens=200
@@ -836,6 +983,7 @@ async def generate_rule_look_tags(
     return None
 
 
+@aux_text_generation
 async def expand_appearance_tags(
     description: str, gender: str, *, dress: bool, novelai_model: str | None
 ) -> str | None:
@@ -865,15 +1013,25 @@ async def generate_transform_reaction(
     novelai_model: str | None,
     nsfw: bool,
     reality: bool = False,
+    judge_player: bool = False,
 ) -> dict[str, Any]:
     """変身の直後の反応の出来事。失敗したら定型の反応にする。
 
     reality=True は住民の改変の直後で、昔からそうだったように過ごす一場面にする。
+    judge_player=True なら、本人のプレイヤーへの好感度の動きも同じ生成で決めさせ、
+    出来事の "player_delta" に入れて返す(年代記に積む前に呼び出し側が取り出す)。
     """
     group = (target, *bystanders)
     names = [resident_name(resident, language) for resident in group]
     system_prompt, user_prompt = transform_reaction_prompts(
-        state, target, change_text, bystanders, language, nsfw=nsfw, reality=reality
+        state,
+        target,
+        change_text,
+        bystanders,
+        language,
+        nsfw=nsfw,
+        reality=reality,
+        judge_player=judge_player,
     )
 
     async def generate(system: str, user: str) -> str:
@@ -891,6 +1049,8 @@ async def generate_transform_reaction(
         )
         event = _event_from_output(output, group, language, mood_range=10)
         event["affinity_delta"] = 0
+        if judge_player:
+            event["player_delta"] = play.clamp_talk_affinity_delta(output.player_delta)
         return event
     except Exception as error:
         logger.warning(
@@ -963,6 +1123,7 @@ class SceneTags:
     action: SceneAction | None = None
 
 
+@aux_text_generation
 async def convert_scene_to_tags(
     event: dict[str, Any],
     names: dict[str, str],
@@ -983,12 +1144,13 @@ async def convert_scene_to_tags(
         )
 
     try:
-        output = await generate_validated(
-            _SceneTagsOutput,
-            generate=generate,
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-        )
+        with lmstudio_adult_note_scope():
+            output = await generate_validated(
+                _SceneTagsOutput,
+                generate=generate,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
     except Exception as error:
         logger.warning(
             "Hakoniwa scene tags failed: %s: %s", type(error).__name__, error
@@ -1070,6 +1232,7 @@ def _same_tags(left: str, right: str) -> bool:
     return normalized(left) == normalized(right)
 
 
+@aux_text_generation
 async def plan_event_looks(
     event: dict[str, Any],
     names: dict[str, str],
@@ -1251,6 +1414,7 @@ async def generate_chat_reply(
 ) -> dict[str, Any]:
     """住民本人としての会話の返事。失敗したら定型の相槌。"""
 
+    @aux_text_generation
     async def plan_search(system: str, user: str) -> str:
         return await _generate_text(
             system, user, novelai_model=novelai_model, max_tokens=250
@@ -1289,6 +1453,76 @@ async def generate_chat_reply(
     }
 
 
+async def generate_chat_turn(
+    state: dict[str, Any],
+    resident: dict[str, Any],
+    history: list[dict[str, Any]],
+    message: str,
+    language: str,
+    rng: random.Random,
+    *,
+    novelai_model: str | None,
+    nsfw: bool,
+    invite_kinds: list[str],
+    judge_alteration: bool,
+) -> dict[str, Any]:
+    """会話の返事と、発言についての判断を 1 回の生成で作る。
+
+    1 回の操作で NovelAI へ送る文章を 1 回にするための経路(Web 検索は使わない)。
+    戻り値は {text, source, web_search, delta, invite, alteration}。JSON が読めなければ
+    返事だけを使い、好感度は動かさず、誘いも変身の指示も無かったものとする。
+    返事が使えなければ定型の相槌にし、判断も捨てる。
+    """
+    none = {"action": "none", "instruction": ""}
+    system_prompt, user_prompt = chat_turn_prompts(
+        state,
+        resident,
+        history,
+        message,
+        language,
+        nsfw=nsfw,
+        invite_kinds=invite_kinds,
+        judge_alteration=judge_alteration,
+    )
+    cleaned = None
+    data: Any = None
+    try:
+        raw = await _generate_text(
+            system_prompt, user_prompt, novelai_model=novelai_model
+        )
+        prose, data_raw = split_prose_and_json(raw)
+        cleaned = _clean_chat_reply(prose)
+        if cleaned and data_raw:
+            try:
+                data = json.loads(extract_json_object(data_raw))
+            except ValueError as error:
+                logger.warning("Hakoniwa chat turn data was not usable: %s", error)
+    except Exception as error:
+        logger.warning("Hakoniwa chat turn failed: %s: %s", type(error).__name__, error)
+    if not cleaned:
+        return {
+            "text": chat_fallback(resident, language, rng),
+            "source": "template",
+            "web_search": None,
+            "delta": 0,
+            "invite": None,
+            "alteration": none,
+        }
+    if not isinstance(data, dict):
+        data = {}
+    alteration = (
+        _alteration_from(data.get("alteration"), message) if judge_alteration else None
+    )
+    return {
+        "text": normalize_output(cleaned, language),
+        "source": "llm",
+        "web_search": None,
+        "delta": play.clamp_talk_affinity_delta(data.get("delta")),
+        "invite": clean_invite(data, invite_kinds, language) if invite_kinds else None,
+        "alteration": alteration or none,
+    }
+
+
 def _parse_impression(raw: str) -> int:
     match = re.search(r"\{.*\}", str(raw or ""), flags=re.DOTALL)
     if not match:
@@ -1302,6 +1536,7 @@ def _parse_impression(raw: str) -> int:
     return play.clamp_talk_affinity_delta(data.get("delta"))
 
 
+@aux_text_generation
 async def judge_player_impression(
     state: dict[str, Any],
     resident: dict[str, Any],
@@ -1327,6 +1562,7 @@ async def judge_player_impression(
     return _parse_impression(raw)
 
 
+@aux_text_generation
 async def judge_transform_impression(
     state: dict[str, Any],
     resident: dict[str, Any],
@@ -1360,6 +1596,11 @@ def _parse_alteration(raw: str, message: str) -> dict[str, str] | None:
         data = json.loads(match.group(0))
     except json.JSONDecodeError:
         return None
+    return _alteration_from(data, message)
+
+
+def _alteration_from(data: Any, message: str) -> dict[str, str] | None:
+    """分類の JSON を {action, instruction} にする。形が違えば None。"""
     if not isinstance(data, dict) or data.get("action") not in (
         "transform",
         "clear",
@@ -1375,6 +1616,7 @@ def _parse_alteration(raw: str, message: str) -> dict[str, str] | None:
     }
 
 
+@aux_text_generation
 async def classify_chat_alteration(
     state: dict[str, Any],
     resident: dict[str, Any],
@@ -1539,6 +1781,7 @@ async def generate_random_resident_profiles(
 # --- 住民からの誘い ---
 
 
+@aux_text_generation
 async def plan_player_invite(
     state: dict[str, Any],
     resident: dict[str, Any],
@@ -1603,7 +1846,8 @@ async def generate_invite_event(
     """住民の誘いを受けて、住民とプレイヤーが一緒に過ごす出来事を1件作る。
 
     定型には落とさない。検証に落ちたらもう一度だけ生成し、それも落ちたら
-    event_generation_failed を投げる。
+    event_generation_failed を投げる(本文の生成が制限つきで NovelAI へ向かう構成では、
+    やり直さずに 1 回で投げる)。
     """
     name = resident_name(resident, language)
     player = play.player_name(state) or ("あなた" if language == "ja" else "You")
@@ -1615,7 +1859,7 @@ async def generate_invite_event(
         return await _generate_text(system, user, novelai_model=novelai_model)
 
     area_id = resident.get("current_area")
-    for attempt in range(2):
+    for attempt in range(text_attempts(2)):
         prompt = (
             user_prompt if attempt == 0 else user_prompt + DIRECTED_EVENT_RETRY_NOTE
         )

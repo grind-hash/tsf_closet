@@ -112,6 +112,18 @@ export const characterChat = {
       "選んでいた 3D モデルが削除されていたため、自動に戻しました。",
     appearanceTagsOnly:
       "モデルを表示中なので外見タグだけ更新しました。モデルの見た目は変わりません。立ち絵は「姿」の「立ち絵を描き直す」で描けます。",
+    portraitPendingNotice:
+      "立ち絵はまだ描いていません。ステージの「新しい姿を描く」を押すと、1 枚描きます。",
+    portraitPendingLabel: "新しい姿の立ち絵は、まだ描いていません",
+    changeQueuedNotice:
+      "立ち絵はまだ変わっていません。ステージの「新しい姿を描く」を押すと、依頼の内容から外見タグを作り、立ち絵を1枚描きます。",
+    changeQueuedModelNotice:
+      "モデルを表示中なので、見た目は変わりません。「姿」の「立ち絵を描き直す」を押すと、依頼の内容から外見タグを作り、立ち絵を1枚描きます。",
+    changeTagsBusy: "着替えの内容を外見タグにしています...",
+    pendingChangeTitle: "着替えの依頼（まだ描いていません）",
+    pendingChangeHint:
+      "「新しい姿を描く」か「立ち絵を描き直す」を押すと、この内容から外見タグを作って描きます。",
+    drawPendingPortrait: "新しい姿を描く",
     changeAppearance: "姿を変更",
     appearancePickerTitle: "姿にする画像を選ぶ",
     regeneratePortrait: "立ち絵を描き直す",
@@ -163,6 +175,8 @@ export const characterChat = {
     expressionVariantsGenerate: "選んだ表情を描く（{{count}} 枚）",
     expressionVariantsCost:
       "表情ごとに 1 枚ずつ画像を生成します（待ち時間がかかります）。立ち絵を描き直したら、表情差分も描き直します。",
+    expressionVariantsOnePerClick:
+      "表情は 1 つずつ描きます（押すたびに 1 枚）。立ち絵を描き直したら、表情差分も描き直します。",
     expressionAnlasBody:
       "精密参照を使って表情差分を描きます。参照1枚あたり Anlas を追加消費します。続けますか？",
     gestureHeading: "しぐさ",
@@ -189,6 +203,15 @@ export const characterChat = {
     appearanceTags: "外見タグ",
     summaryTitle: "会話の要約",
     summaryEmpty: "会話が進むと、ここに要約が残ります。",
+    summarize: "ここまでの会話を覚えてもらう",
+    summarizeHint:
+      "まだ要約していない会話を「会話の要約」へまとめます（文章の生成を1回行います）。",
+    summaryDone: "ここまでの会話を覚えました",
+    summaryDoneHint: "内容は右パネルの「会話の要約」で確かめられます。",
+    summaryDoneMore:
+      "まだ要約していない会話が残っています。もう一度押すと続きをまとめます。",
+    summaryEmptyResult:
+      "要約の文章が返ってきませんでした。もう一度お試しください。",
     sound: "サウンド設定",
     voiceEnable: "返答を読み上げる",
     voiceEnableHint: "返答が確定したら AivisSpeech で読み上げます。",
@@ -231,6 +254,7 @@ export const characterChat = {
       app_updates: "更新履歴",
     },
     appearanceChanged: "姿が変わりました",
+    appearanceChangeQueued: "着替えの依頼を受け取りました",
   },
   input: {
     placeholder: "{{name}}に話しかける",
@@ -265,6 +289,8 @@ export const characterChat = {
     openSettings: "設定画面を開く",
     summary: "会話の要約",
     summaryHint: "一定件数ごとに自動で更新されます。",
+    summaryHintManual:
+      "会話がたまると、入力欄の上に「ここまでの会話を覚えてもらう」が出ます。押すと更新されます。",
     session: "セッションの概要",
     sessionHint:
       "作成したときのセッションの状態です（以後の進行には追従しません）。",
@@ -334,5 +360,6 @@ export const characterChat = {
     deleteFailed: "会話を削除できませんでした",
     linkFailed: "キャラクター設定を変更できませんでした",
     expressionFailed: "表情の立ち絵を描けませんでした",
+    summaryFailed: "会話の要約を作れませんでした",
   },
 };

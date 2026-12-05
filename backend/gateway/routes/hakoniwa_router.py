@@ -41,6 +41,7 @@ from ..schemas.hakoniwa import (
     HakoniwaMemoLookPlanResponse,
     HakoniwaRandomResidentsRequest,
     HakoniwaRandomResidentsResponse,
+    HakoniwaReactionResponse,
     HakoniwaRealityRequest,
     HakoniwaReapplyRequest,
     HakoniwaResidentChangeResponse,
@@ -72,6 +73,7 @@ _NOT_FOUND_CODES = {
     "area_not_found",
     "furniture_not_found",
     "invite_not_found",
+    "reaction_not_found",
 }
 _UPSTREAM_CODES = {
     "image_generation_failed",
@@ -239,6 +241,42 @@ async def advance_day(
 ) -> HakoniwaDayResponse:
     result = await _call(hakoniwa_service.advance_day(world_id, request.language))
     return HakoniwaDayResponse(**result)
+
+
+@router.post(
+    "/worlds/{world_id}/confrontation",
+    response_model=HakoniwaDayResponse,
+    summary="対面を見る",
+    description=(
+        "世界の違和感が到達点に達しているとき(dissonance.confrontation_pending)、"
+        "住民が書き手へ呼びかける対面の出来事を1件起こして年代記に積む"
+    ),
+    responses=_ERROR_RESPONSES,
+)
+async def confront_world(
+    world_id: str, request: HakoniwaLanguageRequest
+) -> HakoniwaDayResponse:
+    result = await _call(hakoniwa_service.confront(world_id, request.language))
+    return HakoniwaDayResponse(**result)
+
+
+@router.post(
+    "/worlds/{world_id}/reactions/{reaction_id}",
+    response_model=HakoniwaReactionResponse,
+    summary="反応を見る",
+    description=(
+        "変身・改変のあと、まだ見ていない周りの反応(pending_reactions)を1件生成して"
+        "年代記に積む。会話の中での変身なら、本人の台詞を会話の履歴にも残す"
+    ),
+    responses=_ERROR_RESPONSES,
+)
+async def watch_reaction(
+    world_id: str, reaction_id: str, request: HakoniwaLanguageRequest
+) -> HakoniwaReactionResponse:
+    result = await _call(
+        hakoniwa_service.react(world_id, reaction_id, request.language)
+    )
+    return HakoniwaReactionResponse(**result)
 
 
 @router.put(
@@ -647,6 +685,7 @@ async def chat_with_resident(
             request.message,
             allow_image=request.allow_image,
             confirmed_instruction=request.confirmed_instruction,
+            message_recorded=request.message_recorded,
             language=request.language,
         )
     )

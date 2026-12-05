@@ -8,11 +8,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..consts.history_lookback import HISTORY_LOOKBACK_DEFAULT
 from ..consts.language import DEFAULT_LANGUAGE, normalize_language
+from ..consts.lmstudio import LMSTUDIO_MODE_LOCAL, LMSTUDIO_MODE_REMOTE
 from ..consts.novelai_models import DEFAULT_NSFW_IMAGE_MODEL, DEFAULT_SFW_IMAGE_MODEL
 from ..consts.novelai_text_models import DEFAULT_NOVELAI_TEXT_MODEL
 from ..databases.base import async_session_factory
 from ..databases.models import User
+from .aux_text_routing import (
+    AUX_TEXT_PROVIDER_DEFAULT,
+    AUX_TEXT_PROVIDERS_SET_UP_IN_APP,
+    normalize_aux_text_provider,
+    set_aux_text_provider,
+)
 from .history_context import clamp_history_lookback_count
+from .lmstudio_config import (
+    normalize_lmstudio_base_url,
+    normalize_lmstudio_mode,
+    set_lmstudio_adult_content,
+    set_lmstudio_config,
+)
+from .novelai_generation_guard import (
+    novelai_auto_generation_available,
+    set_novelai_auto_generation,
+)
+from .providers import aux_text_provider_options
 
 DEFAULT_USER_ID = "default-user"
 
@@ -48,6 +66,12 @@ class SettingsService:
             "tts_style_id": None,
             "tts_output_format": "wav",
             "history_lookback_count": HISTORY_LOOKBACK_DEFAULT,
+            "novelai_auto_generation": False,
+            "aux_text_provider": AUX_TEXT_PROVIDER_DEFAULT,
+            "lmstudio_mode": LMSTUDIO_MODE_LOCAL,
+            "lmstudio_base_url": "",
+            "lmstudio_model": "",
+            "lmstudio_api_key_set": False,
         }
 
     @staticmethod
@@ -81,6 +105,20 @@ class SettingsService:
             "history_lookback_count": clamp_history_lookback_count(
                 getattr(user, "history_lookback_count", None)
             ),
+            # 選べない作りでは、保存済みの ON を効かせない
+            "novelai_auto_generation": novelai_auto_generation_available()
+            and bool(getattr(user, "novelai_auto_generation", 0)),
+            "aux_text_provider": normalize_aux_text_provider(
+                getattr(user, "aux_text_provider", None)
+            )
+            or AUX_TEXT_PROVIDER_DEFAULT,
+            "lmstudio_mode": normalize_lmstudio_mode(
+                getattr(user, "lmstudio_mode", None)
+            ),
+            "lmstudio_base_url": getattr(user, "lmstudio_base_url", None) or "",
+            "lmstudio_model": getattr(user, "lmstudio_model", None) or "",
+            # トークンの中身は返さない(有無だけ)
+            "lmstudio_api_key_set": bool(getattr(user, "lmstudio_api_key", None)),
         }
 
     async def _get_user_settings_with_session(
@@ -122,6 +160,12 @@ class SettingsService:
         tts_style_id: str | None = None,
         tts_output_format: str | None = None,
         history_lookback_count: int | None = None,
+        novelai_auto_generation: bool | None = None,
+        aux_text_provider: str | None = None,
+        lmstudio_mode: str | None = None,
+        lmstudio_base_url: str | None = None,
+        lmstudio_model: str | None = None,
+        lmstudio_api_key: str | None = None,
     ) -> dict:
         has_updates = any(
             value is not None
@@ -144,6 +188,12 @@ class SettingsService:
                 tts_style_id,
                 tts_output_format,
                 history_lookback_count,
+                novelai_auto_generation,
+                aux_text_provider,
+                lmstudio_mode,
+                lmstudio_base_url,
+                lmstudio_model,
+                lmstudio_api_key,
             )
         )
 
@@ -219,10 +269,96 @@ class SettingsService:
                     history_lookback_count
                 )
 
+            if novelai_auto_generation is not None:
+                if novelai_auto_generation and not novelai_auto_generation_available():
+                    # 選べない作りでは ON を保存させない(OFF へ戻すのは通す)
+                    raise ValueError(
+                        "The previous NovelAI behavior is not available in this build."
+                    )
+                user.novelai_auto_generation = 1 if novelai_auto_generation else 0
+            if aux_text_provider is not None:
+                if aux_text_provider == AUX_TEXT_PROVIDER_DEFAULT:
+                    user.aux_text_provider = None
+                elif (
+                    aux_text_provider in AUX_TEXT_PROVIDERS_SET_UP_IN_APP
+                    or aux_text_provider in aux_text_provider_options()
+                ):
+                    user.aux_text_provider = aux_text_provider
+                else:
+                    # 設定の無い送り先は選ばせない(呼ぶと失敗するため)
+                    raise ValueError(
+                        f"Aux text provider '{aux_text_provider}' is not configured."
+                    )
+
+            # LM Studio のつなぎ先。場所か URL を変えたら、準備で決めたモデルは消す
+            # (前のつなぎ先のものなので、準備し直す)
+            if lmstudio_mode is not None:
+                mode = normalize_lmstudio_mode(lmstudio_mode)
+                if mode != normalize_lmstudio_mode(user.lmstudio_mode):
+                    user.lmstudio_mode = mode
+                    user.lmstudio_model = None
+            if lmstudio_base_url is not None:
+                # 受け付けられない URL は LMStudioConfigError(保存しない)
+                base_url = normalize_lmstudio_base_url(lmstudio_base_url)
+                if base_url != (user.lmstudio_base_url or ""):
+                    user.lmstudio_base_url = base_url or None
+                    if (
+                        normalize_lmstudio_mode(user.lmstudio_mode)
+                        == LMSTUDIO_MODE_REMOTE
+                    ):
+                        user.lmstudio_model = None
+            if lmstudio_model is not None:
+                user.lmstudio_model = lmstudio_model.strip() or None
+            if lmstudio_api_key is not None:
+                user.lmstudio_api_key = lmstudio_api_key.strip() or None
+
             if has_updates:
                 await session.commit()
 
-            return self._serialize_user_settings(user)
+            serialized = self._serialize_user_settings(user)
+            if user_id == DEFAULT_USER_ID:
+                self._apply_generation_settings(serialized)
+                self._apply_lmstudio_settings(user)
+            return serialized
+
+    @staticmethod
+    def _apply_generation_settings(current: dict) -> None:
+        set_novelai_auto_generation(current["novelai_auto_generation"])
+        set_aux_text_provider(current["aux_text_provider"])
+        # LM Studio へ送るタグ変換の指示に、成人向けの文を足すかどうか
+        set_lmstudio_adult_content(current["nsfw_mode"])
+
+    @staticmethod
+    def _apply_lmstudio_settings(user: User | None) -> None:
+        """LM Studio のつなぎ先を実行時の設定へ写す。
+
+        トークンは API の応答に載せないため、直列化した値ではなく行から読む。
+        """
+        set_lmstudio_config(
+            mode=getattr(user, "lmstudio_mode", None),
+            base_url=getattr(user, "lmstudio_base_url", None),
+            model=getattr(user, "lmstudio_model", None),
+            api_key=getattr(user, "lmstudio_api_key", None),
+        )
+
+    async def load_generation_settings(self) -> None:
+        """保存されている生成の設定を反映する(起動時)。
+
+        「NovelAI でも以前の動きを使う」、「補助の文章生成」の送り先、LM Studio の
+        つなぎ先と、LM Studio へ送るタグ変換の指示に成人向けの文を足すかどうか(NSFW モード)。
+        """
+        async with async_session_factory() as session:
+            result = await session.execute(
+                select(User).where(User.id == DEFAULT_USER_ID)
+            )
+            user = result.scalar_one_or_none()
+            current = (
+                self._default_user_settings()
+                if user is None
+                else self._serialize_user_settings(user)
+            )
+            self._apply_generation_settings(current)
+            self._apply_lmstudio_settings(user)
 
     async def get_self_profile(
         self,

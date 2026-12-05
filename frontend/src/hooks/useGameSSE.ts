@@ -4,14 +4,17 @@ import { useChat } from "../contexts/ChatContext";
 import { useGame } from "../contexts/GameContext";
 import { useNotification } from "../contexts/NotificationContext";
 import { useSettings } from "../contexts/SettingsContext";
+import { toFeelingPendingKind } from "../utils/feelingPending";
 import { useSSE } from "./useSSE";
+import { useTurnEventHandlers } from "./useTurnEventHandlers";
 
 export function useGameSSE() {
   const { t } = useTranslation();
   const game = useGame();
   const chat = useChat();
   const settings = useSettings();
-  const { showNotification, showAchievementNotification } = useNotification();
+  const { showNotification } = useNotification();
+  const turnEventHandlers = useTurnEventHandlers();
   const activePendingTokenRef = useRef<string | null>(null);
 
   const resolvePendingToken = useCallback(() => {
@@ -22,6 +25,7 @@ export function useGameSSE() {
   }, [chat]);
 
   const sse = useSSE({
+    ...turnEventHandlers,
     onText: (chunk) => {
       game.appendFeelingText(chunk);
     },
@@ -53,23 +57,19 @@ export function useGameSSE() {
         summary: data.summary,
       });
     },
-    onAchievement: (data) => {
-      showAchievementNotification({
-        id: data.achievement_id,
-        name: data.name,
-        description: data.description,
-        icon: data.icon,
-        category: data.category,
-        condition_type: "",
-        condition_target: "",
-        condition_value: 0,
-        is_hidden: false,
-      });
-    },
-    onComplete: (historyId, transformationCount) => {
+    onComplete: (historyId, transformationCount, textPending) => {
       const tempToken = resolvePendingToken();
       if (tempToken) {
         chat.finalizePendingIdentity(tempToken, historyId);
+      }
+      // 本文を別の操作で書く手番なら、心境の場所に「書く」ボタンを置く。
+      // 新しい手番が保存されたら、前の手番の待ちはサーバー側でも消えている
+      if (historyId && game.state.sessionId) {
+        chat.setFeelingPending(
+          historyId,
+          toFeelingPendingKind(textPending) ?? null,
+          game.state.sessionId,
+        );
       }
       activePendingTokenRef.current = null;
       chat.setStreaming(false);
@@ -87,12 +87,6 @@ export function useGameSSE() {
         void game.loadSessionCharacters();
       }
     },
-    onCost: (cost) => {
-      settings.addTotalCost(cost);
-    },
-    onAnlas: (balance) => {
-      settings.setAnlasBalance(balance);
-    },
     onRealityAttributeAdded: (data) => {
       game.updateAttributesFromSSE({
         id: data.attribute_id,
@@ -109,17 +103,6 @@ export function useGameSSE() {
           "info",
           t("settings.realityAttributeAdded"),
           message,
-          8000,
-        );
-      }
-    },
-    onRequestEvaluation: ({ request, newly_fulfilled }) => {
-      game.applyRequestView(request);
-      if (newly_fulfilled) {
-        showNotification(
-          "success",
-          t("chat.request.fulfilledTitle"),
-          t("chat.request.fulfilledMessage", { wish: request.wish }),
           8000,
         );
       }

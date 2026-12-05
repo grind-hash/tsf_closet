@@ -9,6 +9,9 @@
     intervention: 次の「1日進める」で効かせる介入(watch は何もしない)
     chat_histories: {住民 id: [{role: player | resident | system, text, kind?}]}
         (kind が greeting / touch の項目は、会話の外での一言・タッチの反応)
+    pending_reactions: [{id, resident_id, kind: transform | reality, change_text,
+        bystander_ids, day, from_chat}]
+        (変身・改変のあと、まだ生成していない周りの反応。「反応を見る」で 1 件ずつ作る)
     experiment_theme: {preset_id: プリセット id | None, text: 自由文} | None
     theme_stats: {swap_active_days, dress_active_days}(実験テーマの進み具合)
     observations: {rules_seen, dress_seen, swap_seen, dissonance_max}
@@ -37,6 +40,7 @@ from ..consts.hakoniwa_play import (
     HAKONIWA_EVENT_CHAT_CONTEXT,
     HAKONIWA_EVENT_CHAT_DAYS,
     HAKONIWA_INTERVENTIONS,
+    HAKONIWA_PENDING_REACTIONS_MAX,
     HAKONIWA_PLAYER_NAME_MAX,
     HAKONIWA_RULE_SYNERGIES,
     HAKONIWA_THEME_DRESS_TARGET_DAYS,
@@ -57,6 +61,7 @@ from . import hakoniwa_story as story
 from .hakoniwa_errors import HakoniwaError
 
 CHAT_ROLES = ("player", "resident", "system")
+REACTION_KINDS = ("transform", "reality")
 THEME_STAT_KEYS = ("swap_active_days", "dress_active_days")
 
 
@@ -96,6 +101,41 @@ def normalize_play(source: dict[str, Any], normalized: dict[str, Any]) -> None:
         key: max(0, _int(stats.get(key))) for key in THEME_STAT_KEYS
     }
     normalized["observations"] = _normalize_observations(source.get("observations"))
+    normalized["pending_reactions"] = _normalize_reactions(
+        source.get("pending_reactions"), ids
+    )
+
+
+def _normalize_reactions(source: Any, resident_ids: set[str]) -> list[dict[str, Any]]:
+    """まだ見ていない反応を整える。住民がいなくなったものと、形の違うものは捨てる。"""
+    kept: list[dict[str, Any]] = []
+    for item in source if isinstance(source, list) else []:
+        if not isinstance(item, dict):
+            continue
+        resident_id = str(item.get("resident_id") or "")
+        if (
+            not item.get("id")
+            or resident_id not in resident_ids
+            or item.get("kind") not in REACTION_KINDS
+        ):
+            continue
+        bystanders = item.get("bystander_ids")
+        kept.append(
+            {
+                "id": str(item["id"]),
+                "resident_id": resident_id,
+                "kind": str(item["kind"]),
+                "change_text": str(item.get("change_text") or ""),
+                "bystander_ids": [
+                    str(other)
+                    for other in (bystanders if isinstance(bystanders, list) else [])
+                    if str(other) in resident_ids and str(other) != resident_id
+                ],
+                "day": _int(item.get("day")),
+                "from_chat": item.get("from_chat") is True,
+            }
+        )
+    return kept[-HAKONIWA_PENDING_REACTIONS_MAX:]
 
 
 def initial_play_state() -> dict[str, Any]:
@@ -104,6 +144,7 @@ def initial_play_state() -> dict[str, Any]:
         "player_name": "",
         "intervention": "watch",
         "chat_histories": {},
+        "pending_reactions": [],
         "experiment_theme": None,
         "theme_stats": dict.fromkeys(THEME_STAT_KEYS, 0),
         "observations": _normalize_observations(None),
@@ -441,6 +482,69 @@ def forget_chat(state: dict[str, Any], resident_id: str) -> dict[str, Any]:
         if key != resident_id
     }
     return {**state, "chat_histories": histories}
+
+
+# --- 変身・改変のあとの反応(あとから見る) ---
+
+
+def pending_reactions(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """まだ生成していない、変身・改変のあとの周りの反応。"""
+    return [dict(item) for item in state.get("pending_reactions") or []]
+
+
+def add_pending_reaction(
+    state: dict[str, Any],
+    reaction_id: str,
+    *,
+    resident_id: str,
+    kind: str,
+    change_text: str,
+    bystander_ids: list[str],
+    from_chat: bool = False,
+) -> dict[str, Any]:
+    """変身・改変のあとの反応を、あとから見るものとして残した状態を返す。
+
+    同じ住民の前の反応は捨てる(いまの姿への反応だけを残す)。
+    """
+    kept = [
+        item
+        for item in pending_reactions(state)
+        if item.get("resident_id") != resident_id
+    ]
+    kept.append(
+        {
+            "id": reaction_id,
+            "resident_id": resident_id,
+            "kind": kind,
+            "change_text": change_text,
+            "bystander_ids": list(bystander_ids),
+            "day": _int(state.get("day")),
+            "from_chat": from_chat,
+        }
+    )
+    return {**state, "pending_reactions": kept[-HAKONIWA_PENDING_REACTIONS_MAX:]}
+
+
+def take_pending_reaction(
+    state: dict[str, Any], reaction_id: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """あとから見る反応を 1 件取り出し、(取り除いた状態, その反応) を返す。"""
+    items = pending_reactions(state)
+    entry = next((item for item in items if item.get("id") == reaction_id), None)
+    if entry is None:
+        raise HakoniwaError(
+            "reaction_not_found",
+            "この反応はもう見られません(日が進んだか、見終えています)",
+        )
+    rest = [item for item in items if item.get("id") != reaction_id]
+    return {**state, "pending_reactions": rest}, entry
+
+
+def clear_pending_reactions(state: dict[str, Any]) -> dict[str, Any]:
+    """日が進んだら、見ていない反応は捨てる(その場の反応なので、翌日には作らない)。"""
+    if not state.get("pending_reactions"):
+        return state
+    return {**state, "pending_reactions": []}
 
 
 # --- 実験テーマ ---

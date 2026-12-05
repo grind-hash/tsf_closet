@@ -272,3 +272,80 @@ async def test_planner_and_reply_costs_use_existing_tracker(state, monkeypatch):
         call.kwargs["novelai_model_override"] == "selected-model"
         for call in generate.await_args_list
     )
+
+
+def test_fixed_topic_query_avoids_recent_topics(state):
+    """検索語を LLM に作らせない構成では、固定の話題から最近使っていないものを選ぶ。"""
+    from gateway.consts.hakoniwa import HAKONIWA_NEWS_TOPICS
+
+    first = web.fixed_topic_query(state, "ja", random.Random(3))
+    assert any(first.startswith(topic) for topic in HAKONIWA_NEWS_TOPICS["ja"])
+    # 現実の年月を添える(住民の名前や世界の中身は入らない)
+    assert first.endswith("月")
+    used = [
+        web.fixed_topic_query(state, "ja", random.Random(seed)) for seed in range(40)
+    ]
+    state["events"] = [
+        {"title": "話題", "web_search": {"query": query}}
+        for query in sorted(set(used))[:-1]
+    ][-6:]
+    recent = {event["web_search"]["query"] for event in state["events"]}
+    for seed in range(40):
+        assert web.fixed_topic_query(state, "ja", random.Random(seed)) not in recent
+    english = web.fixed_topic_query(state, "en", random.Random(3))
+    assert any(english.startswith(topic) for topic in HAKONIWA_NEWS_TOPICS["en"])
+
+
+async def test_day_in_one_call_searches_a_fixed_topic_without_a_planner(
+    state, monkeypatch, search_stub
+):
+    """補助の生成も制限される構成: 1 日を 1 回で作り、検索語の生成を別に送らない。"""
+    from gateway.services import providers
+    from gateway.services.hakoniwa_prompts import DayEventPlan
+
+    aoi, ren = state["residents"]
+    calls = []
+
+    async def fake_text(system, user, *, novelai_model, max_tokens=1400):
+        calls.append((system, user))
+        return json.dumps(
+            {
+                "events": [
+                    {
+                        "title": "望遠鏡の話",
+                        "narration": "居間で、ふたりは新しい望遠鏡のニュースを話した。",
+                        "lines": [
+                            {"speaker": "高瀬 葵", "text": "宇宙ってすごいね。"},
+                            {"speaker": "苑田 蓮", "text": "見に行ってみたいな。"},
+                        ],
+                        "participants": ["高瀬 葵", "苑田 蓮"],
+                        "mood_delta": {"高瀬 葵": 3, "苑田 蓮": 2},
+                        "affinity_delta": 2,
+                    }
+                ]
+            },
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(generation, "_generate_text", fake_text)
+    with providers.override_text_limits(main=True, aux=True):
+        events = await generation.generate_day_events(
+            state,
+            [DayEventPlan(group=(aoi, ren), area_id="living")],
+            "ja",
+            random.Random(1),
+            novelai_model=None,
+            nsfw=False,
+            news_index=0,
+        )
+
+    # 文章の生成は出来事の 1 回だけ(検索語は固定の話題から選ぶ)
+    assert len(calls) == 1
+    search_stub.assert_awaited_once()
+    query = search_stub.await_args.args[0]
+    assert "葵" not in query and "蓮" not in query
+    system, user = calls[0]
+    assert "<real_world_reference>" in user
+    assert web.REFERENCE_RULE.strip() in system
+    assert events[0]["web_search"]["status"] == "used"
+    assert events[0]["web_search"]["query"] == query

@@ -6,6 +6,8 @@ from gateway.consts.character_chat import (
     LIVE2D_EXPRESSIONS,
     LIVE2D_GESTURES,
     LIVE2D_TALK_HEADER_INSTRUCTION,
+    TALK_HEADER_CHANGE_ADDENDUM,
+    TALK_HEADER_CHANGE_ONLY_INSTRUCTION,
 )
 from gateway.consts.companion_avatar import (
     AVATAR_EXPRESSIONS,
@@ -21,6 +23,7 @@ from gateway.consts.companion_avatar import (
     normalize_avatar_expression,
     normalize_avatar_gesture,
     parse_talk_header,
+    parse_talk_header_change,
     strip_talk_header_line,
     strip_talk_header_lines,
 )
@@ -201,3 +204,76 @@ def test_live2d_header_instruction_offers_only_model_expressions() -> None:
     for key in set(AVATAR_GESTURES) - set(LIVE2D_GESTURES):
         assert f"{key} (" not in LIVE2D_TALK_HEADER_INSTRUCTION
     assert TALK_HEADER_COMMON_RULES in LIVE2D_TALK_HEADER_INSTRUCTION
+
+
+# --- 着替えの印(change=yes|no) -------------------------------------------------
+
+
+def test_header_with_change_flag_is_parsed_and_stripped() -> None:
+    text = "[expression=happy gesture=nod change=yes]\nいいよ、着替えるね。"
+    assert parse_talk_header(text) == ("happy", "nod", "いいよ、着替えるね。")
+    assert parse_talk_header_change(text) is True
+    assert strip_talk_header_lines(text) == ("happy", "nod", "いいよ、着替えるね。")
+
+    declined = "[expression=neutral gesture=idle change=no]\nこんにちは。"
+    assert parse_talk_header_change(declined) is False
+
+
+def test_change_only_header_is_a_header() -> None:
+    # 表情ヘッダを使わない手番は、着替えの印だけのヘッダになる
+    assert parse_talk_header("[change=yes]\nいいよ。") == (None, None, "いいよ。")
+    assert parse_talk_header_change("[change=yes]\nいいよ。") is True
+    assert parse_talk_header_change("[change=no]\nこんにちは。") is False
+    # 角括弧を落とした形・区切りの揺れも読む
+    assert parse_talk_header("change=yes\nいいよ。") == (None, None, "いいよ。")
+    assert parse_talk_header_change("change: no\nこんにちは。") is False
+    assert parse_talk_header_change("[expression: happy, change: yes]\nOK") is True
+    assert strip_talk_header_line("[change=yes]") is None
+    assert strip_talk_header_line("change=no") is None
+
+
+def test_change_flag_is_none_when_missing_or_unreadable() -> None:
+    assert parse_talk_header_change("[expression=happy gesture=nod]\nやあ。") is None
+    assert parse_talk_header_change("こんにちは。") is None
+    assert parse_talk_header_change("[change=maybe]\nうーん。") is None
+    assert parse_talk_header_change("") is None
+    # 読めない値でもヘッダとしては剥がす
+    assert parse_talk_header("[change=maybe]\nうーん。")[2] == "うーん。"
+
+
+def test_change_flag_is_read_from_a_header_left_mid_reply() -> None:
+    text = "わかった。\n[expression=happy gesture=nod change=yes]\n着替えるね。"
+    assert parse_talk_header_change(text) is True
+    assert strip_talk_header_lines(text)[2] == "わかった。\n着替えるね。"
+
+
+def test_words_that_only_look_like_a_change_flag_stay_in_the_reply() -> None:
+    # セリフの角括弧や、Change で始まる英文はヘッダではない
+    assert (
+        parse_talk_header("[着替え中]\nこんにちは。")[2] == "[着替え中]\nこんにちは。"
+    )
+    assert parse_talk_header("Change is good.\nReally.")[2] == (
+        "Change is good.\nReally."
+    )
+    assert parse_talk_header_change("Change is good.\nReally.") is None
+
+
+def test_may_start_talk_header_waits_for_the_change_label() -> None:
+    assert may_start_talk_header("chan")
+    assert may_start_talk_header("change=y")
+    assert not may_start_talk_header("こん")
+
+
+def test_change_flag_instructions_describe_the_header_form() -> None:
+    assert "change=<yes|no>" in TALK_HEADER_CHANGE_ADDENDUM
+    assert "[expression=<key> gesture=<key> change=<yes|no>]" in (
+        TALK_HEADER_CHANGE_ADDENDUM
+    )
+    assert "[change=<yes|no>]" in TALK_HEADER_CHANGE_ONLY_INSTRUCTION
+    # どちらも、依頼を受け入れたときだけ yes と決めている
+    for instruction in (
+        TALK_HEADER_CHANGE_ADDENDUM,
+        TALK_HEADER_CHANGE_ONLY_INSTRUCTION,
+    ):
+        assert "change=yes ONLY when" in instruction
+        assert "change=no" in instruction

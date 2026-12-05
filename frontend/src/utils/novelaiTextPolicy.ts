@@ -1,0 +1,35 @@
+/**
+ * NovelAI の文章生成の方針(生成 1 回ごとに人の操作)に合わせて止める機能の判定。
+ *
+ * 止めるかどうかはバックエンド(providers.novelai_text_blocked_modes)が決め、
+ * SettingsContext の novelaiTextBlockedModes に入る。いま止めるのは、まとめて何回も
+ * 文章を作る好みメモリの生成("memory")だけ。
+ */
+export function isNovelaiTextModeBlocked(
+  settings: { novelaiTextBlockedModes: readonly string[] },
+  mode: "memory",
+): boolean {
+  return settings.novelaiTextBlockedModes.includes(mode);
+}
+
+/**
+ * NovelAI の文章を 1 回の操作で 1 回までにするか。
+ *
+ * - "main": 本文が NovelAI へ向かう。1 回の操作で本文を何回も作らない
+ * - "aux": 補助(判定・タグづくり・要約など)も NovelAI へ向かう。本文に続けて補助を
+ *   自動では作らず、ボタンを押したときに 1 回だけ作る
+ *
+ * 判定はバックエンド(providers.novelai_main_text_limited / novelai_aux_text_limited)が
+ * 行い、SettingsContext に入る。「NovelAI でも以前の動きを使う」が ON ならどちらも false。
+ */
+export function textGenerationNeedsClick(
+  settings: {
+    novelaiMainTextLimited: boolean;
+    novelaiAuxTextLimited: boolean;
+  },
+  kind: "main" | "aux",
+): boolean {
+  return kind === "main"
+    ? settings.novelaiMainTextLimited
+    : settings.novelaiAuxTextLimited;
+}

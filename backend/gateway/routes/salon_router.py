@@ -1,7 +1,7 @@
 """サロン経営モードの API。
 
 接客そのものは通常の手番(/game/play/stream)と依頼の API で進め、ここでは
-開店・予約・接客の開始・会計・週の締めを扱う。
+開店・予約・接客の開始・依頼を聞く・会計・週の締めを扱う。
 """
 
 from __future__ import annotations
@@ -20,6 +20,8 @@ from ..schemas.salon import (
     SalonRunListResponse,
     SalonRunResponse,
     SalonSettingsRequest,
+    SalonVisitRequestRequest,
+    SalonVisitRequestResponse,
     SalonVisitStartResponse,
 )
 from ..services.salon_service import SalonError, salon_service
@@ -32,9 +34,12 @@ _ERROR_RESPONSES = {400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}
 
 
 def _http_error(error: SalonError) -> HTTPException:
+    detail = {"error": error.code, "message": str(error)}
+    if error.next_stage:
+        # 依頼づくりの失敗: 次の操作で試す段階を画面へ返す
+        detail["next_stage"] = error.next_stage
     return HTTPException(
-        status_code=404 if error.code in _NOT_FOUND_CODES else 400,
-        detail={"error": error.code, "message": str(error)},
+        status_code=404 if error.code in _NOT_FOUND_CODES else 400, detail=detail
     )
 
 
@@ -133,7 +138,8 @@ async def delete_salon_run(run_id: str) -> None:
     response_model=SalonVisitStartResponse,
     summary="接客の開始",
     description=(
-        "予約のお客様でセッションを作り、施術3手・質問2回の依頼を付ける。"
+        "予約のお客様でセッションを作り、接客中にする。依頼は作らない"
+        "(request は、依頼を聞いたあとの接客に戻ったときだけ入る)。"
         "接客中なら同じセッションに戻る"
     ),
     responses=_ERROR_RESPONSES,
@@ -148,6 +154,29 @@ async def start_salon_visit(
     except SalonError as error:
         raise _http_error(error) from error
     return SalonVisitStartResponse(**result)
+
+
+@router.post(
+    "/runs/{run_id}/visits/{visit_id}/request",
+    response_model=SalonVisitRequestResponse,
+    summary="依頼を聞く",
+    description=(
+        "接客中のお客様に、施術3手・質問2回の依頼を付ける。すでに依頼があればそれを返す。"
+        "生成に失敗したときは 400(request_failed)で、次に試す段階があれば detail の "
+        "next_stage に入る。次の操作でそれを stage に渡す"
+    ),
+    responses=_ERROR_RESPONSES,
+)
+async def request_salon_visit(
+    run_id: str, visit_id: str, request: SalonVisitRequestRequest
+) -> SalonVisitRequestResponse:
+    try:
+        result = await salon_service.request_visit(
+            run_id, visit_id, language=await _language(request), stage=request.stage
+        )
+    except SalonError as error:
+        raise _http_error(error) from error
+    return SalonVisitRequestResponse(**result)
 
 
 @router.post(

@@ -1052,6 +1052,7 @@
 .character-chat__input-toolbar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.4rem;
   margin-bottom: 0.4rem;
 }
@@ -1556,6 +1557,19 @@
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* 会話で頼まれたが、まだ外見タグへ写していない着替え */
+.character-chat-panel__pending-change {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid #efb85a;
+}
+
+.character-chat-panel__pending-change h4 {
+  margin: 0;
 }
 
 .character-chat-panel__empty {

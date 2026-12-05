@@ -42,6 +42,15 @@ def _png(color: str = "red") -> bytes:
     return buf.getvalue()
 
 
+@pytest.fixture(autouse=True)
+def _draw_without_click(monkeypatch) -> None:
+    """既定は NovelAI 以外(会話の着替えでそのまま描く)。.env の IMAGE_PROVIDER に左右されない。
+
+    NovelAI の 1 クリック 1 枚を確かめるテストは True に差し替える。
+    """
+    monkeypatch.setattr(module, "image_generation_needs_click", lambda *_args: False)
+
+
 @pytest.fixture
 def service(isolated_db, tmp_path: Path, monkeypatch) -> CharacterChatService:
     svc = CharacterChatService()
@@ -1651,6 +1660,70 @@ async def test_stream_message_retries_when_appearance_tags_are_japanese(
         "1girl, solo, silver hair, green eyes, "
         "white chiffon blouse, black lace pencil skirt"
     )
+
+
+@pytest.mark.asyncio
+async def test_stream_message_on_novelai_marks_portrait_pending_instead_of_drawing(
+    service: CharacterChatService, monkeypatch
+) -> None:
+    """NovelAI では会話の着替えで描かず、タグだけ更新して描き待ちにする。描いたら外す。"""
+    monkeypatch.setattr(module, "image_generation_needs_click", lambda *_args: True)
+    thread = await service.get_or_create_base_thread()
+    fake_generate_text, calls = _llm_router(
+        plan=_DRESS_UP_PLAN, appearance=_ENGLISH_TAGS
+    )
+    monkeypatch.setattr(module.llm_service, "generate_text", fake_generate_text)
+    monkeypatch.setattr(
+        module.llm_service, "generate_feeling_stream", _fake_stream(["着替えたよ"], {})
+    )
+    portrait_mock = AsyncMock(return_value=_png("blue"))
+    monkeypatch.setattr(module, "generate_portrait_bytes", portrait_mock)
+
+    events = await _collect(
+        service.stream_message(
+            thread_id=thread["id"],
+            content="シフォンブラウスと、総レースタイトスカートに着替えよう",
+        )
+    )
+    kinds = [event["event"] for event in events]
+    assert "portrait_image" not in kinds
+    portrait_mock.assert_not_awaited()
+    assert calls == ["plan", "appearance"]
+    updated = next(e for e in events if e["event"] == "appearance_updated")["data"]
+    assert updated["reason"] == "manual_draw"
+    assert updated["appearance"]["portrait_pending"] is True
+    assert (
+        updated["appearance"]["clothing_tags"]
+        == "white chiffon blouse, black lace pencil skirt"
+    )
+    assert (await service.get_thread(thread["id"]))["appearance"]["portrait_pending"]
+
+    # 「新しい姿を描く」で 1 枚描くと描き待ちが外れる
+    drawn = await _collect(service.stream_portrait_regeneration(thread["id"]))
+    assert [e["event"] for e in drawn].count("portrait_image") == 1
+    portrait_mock.assert_awaited_once()
+    assert portrait_mock.await_args.kwargs["tags"] == (
+        "1girl, solo, silver hair, green eyes, "
+        "white chiffon blouse, black lace pencil skirt"
+    )
+    detail = await service.get_thread(thread["id"])
+    assert detail["appearance"]["portrait_pending"] is False
+
+
+@pytest.mark.asyncio
+async def test_expressions_on_novelai_draw_one_per_request(
+    service: CharacterChatService, monkeypatch
+) -> None:
+    """NovelAI では表情差分を 1 回に 1 つだけ描く(まとめて描かない)。"""
+    monkeypatch.setattr(module, "image_generation_needs_click", lambda *_args: True)
+    thread = await service.get_or_create_base_thread()
+    with pytest.raises(module.CharacterChatError) as caught:
+        await _collect(
+            service.stream_expression_portraits(
+                thread["id"], expressions=["happy", "sad"]
+            )
+        )
+    assert caught.value.code == "one_image_per_click"
 
 
 @pytest.mark.asyncio

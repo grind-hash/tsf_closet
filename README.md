@@ -482,6 +482,8 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 | `ENABLE_PROMPT_PREVIEW`      | TSFシナリオのプロンプト確認機能                                                    | `false`    |
 | `TAVILY_API_KEY`             | キャラチャットのセレナが使う Web 検索 (Tavily) の API キー。設定画面のトグルと併用 | (なし)     |
 | `WEATHER_LOCATION`           | キャラチャットのセレナが天気を調べる都市名 (例: `Tokyo`、Open-Meteo でキー不要)    | (なし)     |
+| `LMSTUDIO_API_KEY`           | LM Studio の API トークン (設定画面で未入力のときの予備。準備は設定画面の「補助の文章生成」で行う) | (なし)     |
+| `LMSTUDIO_REQUEST_TIMEOUT`   | LM Studio の応答を待つ秒数                                                         | `600`      |
 | `JEV_PROVIDER`               | 構造化判定 (TypeSafe AI Jev) の経路 (`off` / `openrouter` / `typesafe`)            | `off`      |
 | `JEV_LIVE_TARGETS`           | Jev の判定を実際の挙動へ反映する対象 (空ならログのみ)                              | (なし)     |
 | `TYPESAFE_API_KEY`           | TypeSafe AI を直接利用する場合の API キー                                          | (なし)     |

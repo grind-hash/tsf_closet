@@ -24,6 +24,8 @@ from gateway.databases.models import (
     Session,
     User,
 )
+from gateway.services import adventure_service as adventure_module
+from gateway.services import novelai_generation_guard as generation_guard
 from gateway.services.adventure_romance import (
     apply_romance_outcome,
     clamp_romance_max_turns,
@@ -85,6 +87,13 @@ def _novelai_providers(monkeypatch):
     """
     monkeypatch.setattr(app_settings, "image_provider", "novelai")
     monkeypatch.setattr(app_settings, "feeling_provider", "novelai")
+    # 既存テストは手番・開幕で絵を続けて描き、文章も何回か生成する動き(設定
+    # 「NovelAI でも以前の動きを使う」が ON のとき)を前提にしている。
+    # 1 枚ずつ描く動き・文章を 1 回にまとめる動きは個別テストで確かめる。
+    # 配布するものではこの設定を選べないので、選べる作りにしたうえで ON にする
+    monkeypatch.setattr(generation_guard, "NOVELAI_PREVIOUS_BEHAVIOR_AVAILABLE", True)
+    monkeypatch.setattr(generation_guard, "_auto_generation", True)
+    monkeypatch.setattr(adventure_module, "drawing_needs_click", lambda *_args: False)
 
 
 class FakeDatabase:
@@ -1705,32 +1714,26 @@ def test_clothing_change_requests_reference_redraw() -> None:
     assert clothing_changed is True
 
 
-def test_explicit_clothing_action_overrides_deferred_director_output() -> None:
+def test_explicit_clothing_input_is_detected_and_narrated() -> None:
     service = AdventureService()
-    output = make_output(
-        completed=[], location="ブティック", clothing="白いTシャツ、黒い半ズボン"
+
+    clothing = service._explicit_clothing_from_input("エレガントなドレスを着る", "ja")
+
+    assert clothing == "エレガントなドレス"
+    # 本文が着替えを書き落としていれば、着用した旨の 1 文を補う
+    suffix = service._clothing_narrative_suffix(
+        clothing, "君は棚に掛かったドレスを指さした。", "ja"
     )
-    output.narrative = "君は棚に掛かったドレスを指さした。"
-
-    changed = service._enforce_explicit_clothing_action(
-        output, "エレガントなドレスを着る", "ja"
-    )
-
-    assert changed is True
-    assert output.visual_state.clothing == "エレガントなドレス"
-    assert output.narrative.endswith("君はエレガントなドレスを着用した。")
+    assert suffix == "君はエレガントなドレスを着用した。"
 
 
-def test_non_clothing_action_does_not_override_visual_state() -> None:
+def test_non_clothing_input_is_not_detected_as_a_change() -> None:
     service = AdventureService()
-    output = make_output(completed=[], clothing="白いTシャツ、黒い半ズボン")
 
-    changed = service._enforce_explicit_clothing_action(
-        output, "店員にドレスについて尋ねる", "ja"
+    assert (
+        service._explicit_clothing_from_input("店員にドレスについて尋ねる", "ja")
+        is None
     )
-
-    assert changed is False
-    assert output.visual_state.clothing == "白いTシャツ、黒い半ズボン"
 
 
 def test_visual_characters_accept_objects_and_legacy_strings() -> None:
@@ -1908,6 +1911,25 @@ def test_sanitize_choices_rejects_partial_blank_labels(caplog) -> None:
         and "empty_label" in record.message
         for record in caplog.records
     )
+
+
+def test_sanitize_choices_accepts_plain_string_items() -> None:
+    sanitized = _sanitize_choices(
+        ["棚を調べる", "料理人に話しかける", "廊下へ出る"],
+        language="ja",
+        source="unit-test",
+    )
+
+    assert [choice["label"] for choice in sanitized] == [
+        "棚を調べる",
+        "料理人に話しかける",
+        "廊下へ出る",
+    ]
+    assert len({choice["id"] for choice in sanitized}) == 3
+    # 空の文字列が混ざっていれば、これまでどおり既定の選択肢にする
+    assert _sanitize_choices(
+        ["棚を調べる", "  ", "廊下へ出る"], language="ja", source="unit-test"
+    ) == _sanitize_choices(None, language="ja", source="unit-test")
 
 
 def test_sanitize_choices_does_not_log_empty_authored_probe(caplog) -> None:
@@ -6666,6 +6688,33 @@ def _companion_stream_run(
     return run, persisted
 
 
+async def test_visual_update_asks_for_the_adult_content_note(monkeypatch):
+    from gateway.services import lmstudio_config
+
+    service = AdventureService()
+    wanted: list[bool] = []
+
+    async def structured(model, **_kwargs):
+        wanted.append(lmstudio_config.lmstudio_adult_note_wanted())
+        return _companion_visual()
+
+    monkeypatch.setattr(service, "_generate_structured_output", structured)
+    lmstudio_config.set_lmstudio_adult_content(True)
+
+    await service._generate_visual_output(
+        narrative="n",
+        turn_context={},
+        previous_visual={},
+        appearance_lock="1boy",
+        language="ja",
+        text_model="glm-4-6",
+    )
+
+    # 囲むのは場面の更新だけ。抜けたあとは足さない
+    assert wanted == [True]
+    assert lmstudio_config.lmstudio_adult_note_wanted() is False
+
+
 def _companion_visual(
     *, scene_tags: str = "campus, bench", with_partner: bool = True
 ) -> AdventureVisualOutput:
@@ -8805,3 +8854,99 @@ def test_serialize_run_and_turn_expose_reality_costs() -> None:
     assert payload["reality_costs_applied"][0]["type"] == "created"
     plain = service._serialize_turn(make_serializable_turn({"clues": []}))
     assert "reality_costs" not in plain
+
+
+@pytest.mark.asyncio
+async def test_novelai_turn_leaves_images_for_draw_clicks(
+    monkeypatch, tmp_path
+) -> None:
+    """NovelAI では手番中に描かず、描く順と材料を残して images_pending を送る。"""
+    monkeypatch.setattr(adventure_module, "drawing_needs_click", lambda *_args: True)
+    service = AdventureService()
+    service._images_dir = tmp_path
+    run, persisted = _companion_stream_run(stale_status="generated")
+    monkeypatch.setattr(
+        service, "_romance_background_needs_drawing", AsyncMock(return_value=False)
+    )
+    partner = AsyncMock()
+
+    events = await _run_companion_turn(
+        service,
+        monkeypatch,
+        run,
+        persisted,
+        visual=AsyncMock(return_value=_companion_visual(scene_tags="campus, sunset")),
+        partner=partner,
+    )
+
+    assert events[-1]["event"] == "complete"
+    partner.assert_not_awaited()
+    pending = [event for event in events if event["event"] == "images_pending"]
+    assert [event["data"]["steps"] for event in pending] == [["partner"]]
+    saved = json.loads(persisted.state_json)
+    assert saved["pending_images"]["steps"] == ["partner"]
+    assert saved["pending_images"]["partner_tags"]
+    assert saved["pending_images"]["seed"] == saved["image_seed"]
+    assert saved["partner_portrait_status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_draw_pending_image_draws_one_step_per_call(
+    monkeypatch, tmp_path
+) -> None:
+    service = AdventureService()
+    service._images_dir = tmp_path
+    run, persisted = _companion_stream_run()
+    partner_path = tmp_path / "run-1" / "partner-4-abcd1234.png"
+    partner_path.parent.mkdir(parents=True)
+    partner_path.write_bytes(b"png")
+    state = json.loads(run.state_json)
+    state["partner_portrait_path"] = str(partner_path)
+    state["pending_images"] = {
+        "phase": "turn",
+        "turn_number": 4,
+        "steps": ["partner", "composite"],
+        "drawn": [],
+        "prompt": _companion_visual().model_dump(mode="json"),
+        "redraw_from_reference": False,
+        "worn_items": None,
+        "seed": 7,
+        "identity": "1boy",
+        "partner_identity": "1girl",
+        "background": None,
+        "partner_tags": "1girl, smile",
+    }
+    run.state_json = persisted.state_json = json.dumps(state, ensure_ascii=False)
+    partner = AsyncMock(return_value=partner_path)
+    composite = AsyncMock()
+    monkeypatch.setattr(service, "get_run_orm", AsyncMock(return_value=run))
+    monkeypatch.setattr(service, "_generate_partner_portrait_unlocked", partner)
+    monkeypatch.setattr(service, "_generate_image_unlocked", composite)
+    monkeypatch.setattr(
+        "gateway.services.adventure_service.async_session_factory",
+        _fake_database(persisted),
+    )
+
+    drawn = await service.draw_pending_image("run-1")
+
+    assert drawn["event"] == "partner_image"
+    assert drawn["remaining"] == ["composite"]
+    partner.assert_awaited_once()
+    assert partner.await_args.kwargs["partner_tags"] == "1girl, smile"
+    assert partner.await_args.kwargs["seed_override"] == 7
+    composite.assert_not_awaited()
+    saved = json.loads(persisted.state_json)
+    assert saved["pending_images"]["steps"] == ["composite"]
+    assert saved["pending_images"]["drawn"] == ["partner"]
+    assert saved["partner_portrait_status"] == "generated"
+
+
+@pytest.mark.asyncio
+async def test_draw_pending_image_without_plan_is_refused(monkeypatch) -> None:
+    service = AdventureService()
+    run, _persisted = _companion_stream_run()
+    monkeypatch.setattr(service, "get_run_orm", AsyncMock(return_value=run))
+
+    with pytest.raises(AdventureError) as caught:
+        await service.draw_pending_image("run-1")
+    assert caught.value.code == "no_pending_image"

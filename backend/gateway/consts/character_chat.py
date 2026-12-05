@@ -88,6 +88,31 @@ LIVE2D_TALK_HEADER_INSTRUCTION = (
     "reply rather than defaulting to neutral. " + TALK_HEADER_COMMON_RULES
 )
 
+# 着替えの印(change=yes|no)。判定 LLM を呼べない構成(NovelAI は 1 回の操作で文章 1 回まで)で、
+# 返答の生成に「着替えの依頼か」の判定を兼ねさせる。印を読むのは
+# companion_avatar.parse_talk_header_change。外見タグは「新しい姿を描く」を押したときに作る
+_TALK_HEADER_CHANGE_RULE = (
+    "Write change=yes ONLY when the latest user message asks you to change your "
+    "clothes, outfit, hairstyle, accessories or overall look AND you go along with it "
+    "in this reply; then react to the request naturally and describe briefly how you "
+    "look after the change. In every other reply write change=no: compliments or "
+    "questions about your current look, small talk, and requests you turn down are "
+    "not changes. Never leave the field out."
+)
+# 表情ヘッダの指示(3D モデル・Live2D・表情差分)の後ろに足す
+TALK_HEADER_CHANGE_ADDENDUM = (
+    "This chat adds one more field at the end of that header: write it as "
+    "[expression=<key> gesture=<key> change=<yes|no>]. " + _TALK_HEADER_CHANGE_RULE
+)
+# 表情ヘッダを使わない手番(表情差分の無い 2D 立ち絵)の、着替えの印だけのヘッダ
+TALK_HEADER_CHANGE_ONLY_INSTRUCTION = (
+    "Begin your reply with exactly one header line of the form [change=<yes|no>] "
+    "followed by a newline, then the spoken words. " + _TALK_HEADER_CHANGE_RULE + " "
+    "The header is machine-read and never shown, so it must not contain anything "
+    "else and the spoken words must not repeat it. Write it only once, at the very "
+    "start of the reply."
+)
+
 # コンセプト画像から起こした外見タグ。identity は着替えで変えない部分
 BASE_IDENTITY_TAGS = (
     "1girl, solo, female, silver hair, very long hair, wavy hair, green eyes, "

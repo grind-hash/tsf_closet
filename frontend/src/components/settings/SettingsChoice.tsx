@@ -22,6 +22,8 @@ interface SettingsChoiceProps<T extends string> {
   value: T;
   options: readonly SettingsChoiceOption<T>[];
   onChange: (value: T) => void;
+  /** 処理中など、選び直せないあいだ true */
+  disabled?: boolean;
 }
 
 export default function SettingsChoice<T extends string>({
@@ -30,6 +32,7 @@ export default function SettingsChoice<T extends string>({
   value,
   options,
   onChange,
+  disabled = false,
 }: SettingsChoiceProps<T>) {
   const { mode } = useContext(SettingsViewContext);
 
@@ -43,6 +46,7 @@ export default function SettingsChoice<T extends string>({
               name={name}
               value={option.id}
               checked={value === option.id}
+              disabled={disabled}
               onChange={() => onChange(option.id)}
             />
             <div className="settings-screen__radio-content">
@@ -72,13 +76,14 @@ export default function SettingsChoice<T extends string>({
             key={option.id}
             className={`settings-screen__segment${
               value === option.id ? " is-active" : ""
-            }`}
+            }${disabled ? " is-disabled" : ""}`}
           >
             <input
               type="radio"
               name={name}
               value={option.id}
               checked={value === option.id}
+              disabled={disabled}
               onChange={() => onChange(option.id)}
             />
             {option.label}

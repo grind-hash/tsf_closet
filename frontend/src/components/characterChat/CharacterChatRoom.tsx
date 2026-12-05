@@ -14,6 +14,8 @@ import { useAdventureSpeechInput } from "../../hooks/useAdventureSpeechInput";
 import { useCharacterChatPortraitPreference } from "../../hooks/useCharacterChatPortraitPreference";
 import { usePersistedState } from "../../hooks/usePersistedState";
 import { ROUTES } from "../../routes";
+import { imageGenerationNeedsClick } from "../../utils/imageGenerationPolicy";
+import { textGenerationNeedsClick } from "../../utils/novelaiTextPolicy";
 import { readStorageFlag, writeStorageFlag } from "../../utils/storage";
 import AdventureSessionPickerModal, {
   type AdventureSourceSelection,
@@ -33,6 +35,7 @@ import CharacterChatMessageBox from "./CharacterChatMessageBox";
 import CharacterChatProposalChip from "./CharacterChatProposalChip";
 import CharacterChatSoundControl from "./CharacterChatSoundControl";
 import CharacterChatStage from "./CharacterChatStage";
+import CharacterChatSummaryChip from "./CharacterChatSummaryChip";
 import { toPlayProposal } from "./playProposal";
 
 interface CharacterChatRoomProps {
@@ -77,6 +80,7 @@ export default function CharacterChatRoom({
     pendingInput,
     portraitBusy,
     portraitBusyKind,
+    summaryBusy,
     error,
     clearError,
     loadThread,
@@ -89,6 +93,7 @@ export default function CharacterChatRoom({
     setAdventureAppearance,
     setAvatar,
     takePendingPortrait,
+    markPortraitPending,
     avatarFailed,
     setAvatarFailed,
     ensureThreadsLoaded,
@@ -134,6 +139,10 @@ export default function CharacterChatRoom({
     null,
   );
 
+  // 開いた時点の判定に使う(設定の取得で値が変わっても読み込みをやり直さない)
+  const needsClickRef = useRef(false);
+  needsClickRef.current = imageGenerationNeedsClick(settingsState);
+
   useEffect(() => {
     setLoaded(false);
     setLogOpen(false);
@@ -146,9 +155,11 @@ export default function CharacterChatRoom({
     ensureThreadsLoaded();
     void loadThread(threadId).then((thread) => {
       setLoaded(true);
-      // Hub で「立ち絵を生成する」を ON にして作った直後は、開いた時点で描く
+      // Hub で「立ち絵を生成する」を ON にして作った直後は、開いた時点で描く。
+      // NovelAI は生成ごとに人の操作が要るため、描かずに「新しい姿を描く」を出す
       if (thread && takePendingPortrait(threadId)) {
-        void regeneratePortrait(threadId);
+        if (needsClickRef.current) markPortraitPending(threadId);
+        else void regeneratePortrait(threadId);
       }
     });
     return leaveThread;
@@ -157,6 +168,7 @@ export default function CharacterChatRoom({
     loadThread,
     leaveThread,
     takePendingPortrait,
+    markPortraitPending,
     regeneratePortrait,
     ensureThreadsLoaded,
   ]);
@@ -219,6 +231,12 @@ export default function CharacterChatRoom({
   };
 
   const thread = activeThread?.id === threadId ? activeThread : null;
+  // 補助の文章生成も NovelAI へ向かう構成では会話の要約を自動で作らないので、
+  // 要約していない発言がたまったら入力欄の上にボタンを出す(作っている間は進捗)
+  const summaryChipShown =
+    summaryBusy ||
+    (Boolean(thread?.summary_due) &&
+      textGenerationNeedsClick(settingsState, "aux"));
   const adventure =
     thread?.kind === "adventure" ? (thread.adventure ?? null) : null;
   const preciseAvailable = settingsState.imageProvider === "novelai";
@@ -336,8 +354,15 @@ export default function CharacterChatRoom({
   ) => {
     setPickerOpen(false);
     const ok = await setAppearanceFromSource(selection);
-    // 「立ち絵を生成する」が ON なら、選んだ画像を参照に外見タグから描き直す
-    if (ok && generatePortrait) await regeneratePortrait();
+    // 「立ち絵を生成する」が ON なら、選んだ画像を参照に外見タグから描き直す。
+    // NovelAI は生成ごとに人の操作が要るため、描かずに「新しい姿を描く」を出す
+    if (ok && generatePortrait) {
+      if (imageGenerationNeedsClick(settingsState)) {
+        markPortraitPending(threadId);
+      } else {
+        await regeneratePortrait();
+      }
+    }
   };
 
   const runRedrawFromScene = useCallback(
@@ -421,6 +446,7 @@ export default function CharacterChatRoom({
               (sending && phase === "portrait") ||
               portraitBusyKind === "portrait"
             }
+            preparingTags={portraitBusyKind === "tags"}
             onGenerate={() => void regeneratePortrait()}
             avatar={stageAvatar}
           />
@@ -469,6 +495,7 @@ export default function CharacterChatRoom({
                 portraitAvailable={Boolean(thread.portrait_url)}
                 preciseAvailable={preciseAvailable}
                 preciseUnsupportedModel={preciseUnsupportedModel}
+                onePerClick={imageGenerationNeedsClick(settingsState)}
                 onGenerateExpressions={handleGenerateExpressions}
               />
               <CharacterChatAppearanceMenu
@@ -621,8 +648,13 @@ export default function CharacterChatRoom({
                   name={thread.name}
                   busy={sending}
                   toolbar={
-                    thread.kind === "base" ? (
-                      <CharacterChatProposalChip />
+                    thread.kind === "base" || summaryChipShown ? (
+                      <>
+                        {thread.kind === "base" && (
+                          <CharacterChatProposalChip />
+                        )}
+                        {summaryChipShown && <CharacterChatSummaryChip />}
+                      </>
                     ) : undefined
                   }
                   speech={{

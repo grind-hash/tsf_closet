@@ -357,12 +357,25 @@ export async function updatePlayMemory(
   );
 }
 
+export interface PlayMemoryRegenerateResponse extends PlayMemoryApiResponse {
+  /** 続きを取り込む位置。最後まで取り込んだら null */
+  regenerate_next_offset?: number | null;
+  /** まだ取り込んでいないやり取りの件数 */
+  regenerate_remaining?: number;
+}
+
+/**
+ * 自動メモを作り直す。NovelAI がすべての文章を作る構成では、1回の呼び出しで
+ * 一部だけを取り込み、続きの位置を返す。offset にその位置を渡すと続きを足す。
+ */
 export async function regeneratePlayMemory(
   sessionId: string,
   language: string,
-): Promise<PlayMemoryApiResponse> {
+  offset = 0,
+): Promise<PlayMemoryRegenerateResponse> {
   const params = new URLSearchParams({ language });
-  return requestJson<PlayMemoryApiResponse>(
+  if (offset > 0) params.set("offset", String(offset));
+  return requestJson<PlayMemoryRegenerateResponse>(
     `${API_BASE}/game/sessions/${sessionId}/play-memory/regenerate?${params}`,
     { method: "POST" },
     { fallbackMessage: "自動メモの再生成に失敗しました" },

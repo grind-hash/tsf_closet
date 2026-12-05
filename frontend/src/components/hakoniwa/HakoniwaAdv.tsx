@@ -47,7 +47,10 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
     closeAdv,
     generateSceneImage,
     continueEvent,
+    changeLooksAfterEvent,
+    auxTextOnClick,
     busy,
+    eventProgress,
     clearError,
   } = useHakoniwa();
   const [step, setStep] = useState(0);
@@ -154,6 +157,15 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
   const suggestion = !sceneUrl && !generating ? event.scene_suggestion : null;
   const slots = SLOTS[participants.length] ?? [];
   const canContinue = canContinueEvent(event, world.day, world.residents);
+  // 指示した出来事で変わった姿を、あとから立ち絵にする(出来事と同じ操作ではつなげない構成)。
+  // 姿の変化は出来事ごとに 1 回だけ決める
+  const canChangeLooks =
+    auxTextOnClick &&
+    canContinue &&
+    event.kind === "directed" &&
+    !event.continues &&
+    !event.looks_planned;
+  const planningLooks = continuing && eventProgress?.phase === "planning";
   const malePairsText = maleBodyPairs(participants)
     .map(([a, b]) => `${a.name}${t("hakoniwa.panel.pairJoin")}${b.name}`)
     .join(t("hakoniwa.panel.listJoin"));
@@ -169,7 +181,7 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
     const text = draft.trim();
     if (!text || busy !== null) return;
     // 成功すると新しい場面が開き、入力欄は閉じる。失敗したら書いた指示を残す
-    continueEvent(event.id, text, withSceneImage);
+    continueEvent(event.id, text, withSceneImage && !auxTextOnClick);
   };
 
   const advance = () => {
@@ -337,6 +349,23 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
                   {t("hakoniwa.adv.continue")}
                 </button>
               )}
+              {canChangeLooks && !composing && (
+                <button
+                  type="button"
+                  className="hakoniwa-button hakoniwa-button--ghost"
+                  onClick={stop(() => changeLooksAfterEvent(event.id))}
+                  disabled={busy !== null}
+                >
+                  {planningLooks ? (
+                    <>
+                      <span className="hakoniwa-spinner" aria-hidden />
+                      {t("hakoniwa.adv.changingLooks")}
+                    </>
+                  ) : (
+                    t("hakoniwa.adv.changeLooks")
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 className="hakoniwa-button hakoniwa-button--ghost"
@@ -399,6 +428,13 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
                 />
                 <span className="hakoniwa-toggle__switch" aria-hidden />
               </label>
+              {auxTextOnClick && (
+                // 絵のためのタグづくりは別の操作になる。切り替えは残し、オンでも同時には描かない
+                // 理由と、あとから描く場所を示す
+                <p className="hakoniwa-note">
+                  {t("hakoniwa.adv.continueSceneLater")}
+                </p>
+              )}
               <p className="hakoniwa-note">{t("hakoniwa.adv.continueNote")}</p>
               {malePairsText && (
                 <p className="hakoniwa-note">
@@ -423,7 +459,7 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
                   {continuing ? (
                     <>
                       <span className="hakoniwa-spinner" aria-hidden />
-                      {withSceneImage
+                      {withSceneImage && !auxTextOnClick
                         ? t("hakoniwa.adv.continuingWithScene")
                         : t("hakoniwa.adv.continuing")}
                     </>

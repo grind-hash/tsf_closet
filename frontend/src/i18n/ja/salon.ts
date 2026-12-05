@@ -242,6 +242,13 @@ export const salon = {
     experienceFailed:
       "夢の場面を描けませんでした。やり直すか、このまま会計できます。",
     experienceRetry: "夢をもう一度描く",
+    experienceReady:
+      "NovelAI を使っているので、夢の場面は「夢を描く」を押したときに描きます。描かずに会計もできます。",
+    experienceDraw: "夢を描く",
+    experienceAsk: "夢の様子を聞く",
+    experienceAskHint:
+      "夢の場面を描きました。「夢の様子を聞く」を押すと、夢の中の様子を書きます。聞かずに会計もできます。",
+    experienceAsking: "夢の様子を伺っています…",
     sensitiveFallback:
       "このお客様の成人向けの依頼を作れなかったため、今回は全年齢の依頼になりました。",
     sensitiveFallbackMinor:
@@ -290,6 +297,20 @@ export const salon = {
     logExperience: "夢",
     close: "閉じる",
     preparing: "お客様をお迎えしています…",
+    requestWaiting:
+      "お客様がお見えです。「依頼を聞く」を押すと、今日の願いを伺います。",
+    askRequest: "依頼を聞く",
+    askingRequest: "お客様の願いを伺っています…",
+    requestRetry: {
+      same: "もう一度押すと、伺い直します。",
+      self: "もう一度押すと、願いの内容を変えて伺い直します。",
+      all_ages: "もう一度押すと、今回は全年齢の依頼として伺い直します。",
+    },
+    unshown: "施術が終わりました。お客様はまだ鏡を見ていません。",
+    show: "お客様に見せる",
+    showing: "お客様が鏡を見ています…",
+    showHint:
+      "見せると、お客様の反応と満足度が分かります。見せるまで、次の施術とお披露目へは進めません。",
     notFound: "この予約は見つかりません",
     closed: "この予約は接客を終えています",
   },

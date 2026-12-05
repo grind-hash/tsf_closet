@@ -79,7 +79,7 @@ export const rightPanel = {
   seedHint: "空欄 = ランダム。値を指定すると同じ画像を再現できます。",
   enableSurroundingsImage: "周囲状況画像を生成",
   enableSurroundingsImageHint:
-    "行動指示後に周囲の環境を描写した画像を追加生成します。Opusプラン以外では追加のAnlasを消費します。",
+    "行動指示後に周囲の環境を描写した画像を追加生成します。現在は停止中です（NovelAI の方針で、1回の操作で描くのは1枚までのため）。",
   surroundingsIncludePeople: "周囲画像に通行人を含める",
   surroundingsIncludePeopleHint:
     "周囲状況画像にリアクションする通行人（2‐3人）を描写します。",

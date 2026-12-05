@@ -6,9 +6,16 @@ import asyncio
 import logging
 from collections import defaultdict
 
+from .aux_text_routing import aux_text_generation
+from .cost_tracker import record_cost
+from .providers import novelai_aux_text_limited
 from .session import session_store
 
 logger = logging.getLogger(__name__)
+
+
+# 作り直しで、1 回の生成に渡すやり取りの件数
+REGENERATE_CHUNK = 30
 
 
 class PlayMemoryService:
@@ -82,8 +89,19 @@ class PlayMemoryService:
                 )
                 return False
 
-    async def regenerate(self, session_id: str, language: str = "ja") -> object:
-        """現存する全履歴と会話から自動メモを再生成する。"""
+    async def regenerate(
+        self, session_id: str, language: str = "ja", *, offset: int = 0
+    ) -> tuple[object, int | None, int]:
+        """現存する全履歴と会話から自動メモを再生成する。
+
+        Returns:
+            (保存したメモ, 続きを取り込む位置か None, まだ取り込んでいない件数)
+
+        補助の生成も制限つきで NovelAI へ向かう構成では、1 回の呼び出しで生成を 1 回
+        (やり取り REGENERATE_CHUNK 件ぶん)だけ行い、続きの位置を返す。offset が 0 なら
+        最初から作り直し、1 以上ならいまのメモに offset 件目からの続きを足す。
+        それ以外の構成では offset を使わず、最後まで続けて作る。
+        """
         async with self._locks[session_id]:
             memory = await session_store.get_play_memory(session_id)
             if memory is None:
@@ -92,22 +110,38 @@ class PlayMemoryService:
             if not timeline:
                 raise ValueError("no history available")
 
-            previous = ""
-            for start in range(0, len(timeline), 30):
-                chunk = timeline[start : start + 30]
-                interactions = [(kind, text, "") for kind, text in chunk]
+            if novelai_aux_text_limited():
+                start = offset if 0 < offset < len(timeline) else 0
+                stop = start + REGENERATE_CHUNK
                 previous = await self._generate(
-                    previous=previous,
-                    interactions=interactions,
+                    previous=(memory.system_text or "") if start else "",
+                    interactions=[
+                        (kind, text, "") for kind, text in timeline[start:stop]
+                    ],
                     language=language,
                 )
+                remaining = max(0, len(timeline) - stop)
+                next_offset = stop if remaining else None
+            else:
+                previous = ""
+                for start in range(0, len(timeline), REGENERATE_CHUNK):
+                    chunk = timeline[start : start + REGENERATE_CHUNK]
+                    interactions = [(kind, text, "") for kind, text in chunk]
+                    previous = await self._generate(
+                        previous=previous,
+                        interactions=interactions,
+                        language=language,
+                    )
+                remaining = 0
+                next_offset = None
             saved = await session_store.save_play_memory_system_text(
                 session_id, previous
             )
             if saved is None:
                 raise ValueError("session not found")
-            return saved
+            return saved, next_offset, remaining
 
+    @aux_text_generation
     async def _generate(
         self,
         *,
@@ -139,6 +173,7 @@ class PlayMemoryService:
             )
         async with self._generation_lock:
             result = await llm_service.generate_text(system_prompt, "\n".join(lines))
+        record_cost(getattr(result, "cost_usd", None))
         text = result.content.strip()
         if not text:
             raise ValueError("empty play memory response")

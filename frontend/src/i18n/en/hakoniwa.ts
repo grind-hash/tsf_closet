@@ -117,6 +117,23 @@ export const hakoniwa = {
     lookOther: "looks",
     memoPlanning: "Checking whether the memo changes how residents look…",
     scene: "Generating the scene picture…",
+    confrontation: "Writing the confrontation…",
+    reaction: "Writing the reactions…",
+  },
+  pending: {
+    label: "Scenes you have not watched yet",
+    confrontation:
+      "The residents are starting to notice that something is off about their world.",
+    watchConfrontation: "Watch the confrontation",
+    watchingConfrontation: "Writing the confrontation…",
+    transform:
+      "{{name}} has transformed. You have not watched the reactions yet.",
+    reality:
+      "The look of {{name}} was rewritten. You have not watched the reactions yet.",
+    watchReaction: "Watch the reactions",
+    watchingReaction: "Writing the reactions…",
+    reactionNote:
+      "You can go on without watching. Reactions you have not watched are gone once the day advances.",
   },
   stage: {
     loading: "Preparing the room…",
@@ -178,6 +195,10 @@ export const hakoniwa = {
     continuing: "Generating what happens next…",
     continuingWithScene: "Generating what happens next and its picture…",
     continueCancel: "Cancel",
+    continueSceneLater:
+      "You are using NovelAI, so even when this is on, the picture of the next scene is not drawn in the same step. Open the next scene, then draw it with “Draw this scene” at the top right.",
+    changeLooks: "Change portraits too",
+    changingLooks: "Checking whether looks changed…",
   },
   digest: {
     theme: "Experiment theme",
@@ -355,6 +376,8 @@ export const hakoniwa = {
     eventChangeLook: "Change portraits too",
     eventChangeLookHint:
       "When on, portraits are also generated for residents whose look changed in the event (uses image generation)",
+    eventChangeLookLater:
+      "You are using NovelAI, so even when this is on, portraits are not changed in the same step as the event. Open the scene of the event, then use “Change portraits too” at the top right of the message window.",
     eventLookNone: "Nobody's look changed in this event.",
     eventLookFailed: "The portraits could not be changed",
     eventLookPartial:
@@ -506,6 +529,8 @@ export const hakoniwa = {
     webSearchToggle: "Use web search",
     webSearchNote:
       "When on, chat searches the web (Tavily) when needed and about one daily conversation among residents uses web results. You are asked to agree to the terms when turning it on. Each search uses 1 Tavily credit. The default for new worlds is set under Dollhouse on the Settings screen.",
+    webSearchLimited:
+      "With the current settings, chat does not search the web. Whether to search and the search words are decided by a separate text generation, and with NovelAI each action runs text generation only once. Conversations among residents search with words picked from a fixed list of topics. Choose a provider other than NovelAI under “Auxiliary text generation” on the Settings screen to search in chat as well.",
     webSearchTerms: "Read the web search terms",
     webSearchUnavailable:
       "A Tavily API key is not configured, so web search will not run even when enabled.",
@@ -533,6 +558,8 @@ export const hakoniwa = {
     memoSave: "Save memo",
     memoNote:
       "What you write becomes this world's common sense (what everyone believes has always been true) and applies right away to events, greetings, conversations and reactions, ahead of the rules. If it changes how residents look (judged separately by each resident's original sex), their looks are redrawn when you save.",
+    memoNoteOnClick:
+      "What you write becomes this world’s common sense (what everyone believes has always been true) and applies right away to events, greetings, conversations and reactions, ahead of the rules. Because you are using NovelAI, whether it changes how residents look is not checked when you save. After saving, press “Check whether it changes looks” and it is judged separately by each resident’s original sex.",
     memoLookPlanning: "Checking whether the memo changes how residents look…",
     memoLookHeading: "Memo look",
     memoLookLabel: "the world memo's look",
@@ -841,6 +868,25 @@ export const hakoniwa = {
     memoriesHeading: "Remembers",
     memoriesEmpty: "No memories of big events yet.",
   },
+  draw: {
+    title: "Draw one at a time",
+    lead: "You are using NovelAI, so each press of Draw draws exactly one image.",
+    next: "Next: {{label}}",
+    progress: "{{done}} / {{total}}",
+    drawButton: "Draw ({{count}} left)",
+    drawing: "Drawing...",
+    close: "Close without drawing",
+    jobLabel: "{{name}} ({{kind}})",
+    kinds: {
+      base: "usual look",
+      dress: "dress look",
+      combo: "combined look",
+      memo: "memo look",
+      rule: "rule look: {{rule}}",
+      event: "event look",
+      chat: "transformation",
+    },
+  },
   usage: {
     title: "Your V5 allowance is used up",
     body: "Generating a look now will consume Anlas. Generate anyway?",
@@ -881,6 +927,9 @@ export const hakoniwa = {
     memo_look_failed:
       "Could not check whether the world memo changes how residents look. Please try again.",
     no_memo_look: "The world memo does not change how residents look.",
+    no_confrontation: "There is no confrontation to watch right now.",
+    reaction_not_found:
+      "These reactions can no longer be watched (reactions you have not watched are gone once the day advances).",
     too_few_residents: "A world needs at least 2 residents.",
     too_many_residents: "A world can have up to 10 residents.",
     too_many_rules: "Up to 3 rules can be active.",

@@ -251,6 +251,12 @@ class Character:
     tsf_attitude: str = ""
 
 
+# 絵と本文を別の操作で作る手番で、履歴が待っている本文の種類。
+# feeling は心境・行動の本文、request は依頼モードの採点と反応
+PENDING_TEXT_FEELING = "feeling"
+PENDING_TEXT_REQUEST = "request"
+
+
 @dataclass
 class PersistedHistory:
     """永続化された履歴レコード
@@ -272,6 +278,30 @@ class PersistedHistory:
     character_states_json: str | None = None
     # 依頼モード: この手番の評価(JSON)。依頼の無いセッション・評価しない手番は None
     request_evaluation_json: str | None = None
+    # 本文をまだ書いていない手番の、本文のプロンプト(JSON)。書き終えた手番は None
+    pending_text_json: str | None = None
+
+    @property
+    def pending_text(self) -> dict | None:
+        """待っている本文のプロンプト({kind, system_prompt, user_prompt, ...})。無ければ None。"""
+        if not self.pending_text_json:
+            return None
+        try:
+            value = json.loads(self.pending_text_json)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(value, dict) or not value.get("system_prompt"):
+            return None
+        return value
+
+    @property
+    def text_pending_kind(self) -> str | None:
+        """待っている本文の種類(feeling / request)。待っていなければ None。"""
+        pending = self.pending_text
+        if pending is None:
+            return None
+        kind = pending.get("kind")
+        return kind if kind in (PENDING_TEXT_FEELING, PENDING_TEXT_REQUEST) else None
 
     @classmethod
     def from_row(cls, row: dict) -> PersistedHistory:

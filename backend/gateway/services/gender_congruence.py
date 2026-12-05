@@ -21,6 +21,8 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
+from .aux_text_routing import aux_text_generation
+from .cost_tracker import record_cost
 from .llm_json import strip_code_fence
 from .providers import Provider, resolve_image_provider, resolve_text_provider
 
@@ -572,6 +574,7 @@ def build_congruence_user_prompt(
     )
 
 
+@aux_text_generation
 async def _evaluate_with_llm(
     *,
     instruction: str,
@@ -607,6 +610,7 @@ async def _evaluate_with_llm(
             novelai_model_override=novelai_model_override,
             max_tokens=256,
         )
+        record_cost(getattr(result, "cost_usd", None))
     except Exception as e:
         logger.warning(
             "Gender congruence LLM failed, fallback to rule: %s: %s",

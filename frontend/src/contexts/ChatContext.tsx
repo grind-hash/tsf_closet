@@ -15,9 +15,11 @@ import {
 } from "react";
 import type {
   ChatMessage,
+  FeelingPendingKind,
   InstructionType,
   PendingMessageIdentity,
 } from "../types";
+import { applyFeelingPending } from "../utils/feelingPending";
 import { readStorage, writeStorage } from "../utils/storage";
 
 // チャット状態
@@ -85,6 +87,15 @@ type ChatAction =
   | { type: "FAIL_PENDING_IDENTITY"; payload: { tempToken: string } }
   | { type: "DISCARD_PENDING_IDENTITY"; payload: { tempToken: string } }
   | { type: "REPLACE_MESSAGE_ID"; payload: { oldId: string; newId: string } }
+  | {
+      type: "SET_FEELING_PENDING";
+      payload: {
+        historyId: string;
+        kind: FeelingPendingKind | null;
+        sessionId: string;
+        createdAt: string;
+      };
+    }
   | { type: "CLEAR_INPUT" }
   | { type: "CLEAR_MESSAGES" };
 
@@ -363,6 +374,11 @@ function chatReducer(state: ChatState, action: ChatAction): ChatState {
             : message,
         ),
       };
+    case "SET_FEELING_PENDING":
+      return {
+        ...state,
+        messages: applyFeelingPending(state.messages, action.payload),
+      };
     case "CLEAR_INPUT":
       return {
         ...state,
@@ -404,6 +420,15 @@ interface ChatContextType {
   failPendingIdentity: (tempToken: string) => void;
   discardPendingIdentity: (tempToken: string) => void;
   replaceMessageId: (oldId: string, newId: string) => void;
+  /**
+   * 本文を待つ手番を決める(kind が null ならその手番の待ちを外す)。
+   * ほかの手番の待ちは外れる。
+   */
+  setFeelingPending: (
+    historyId: string,
+    kind: FeelingPendingKind | null,
+    sessionId: string,
+  ) => void;
   getMessageHistoryId: (messageId: string) => string | null;
   getLatestPendingIdentity: () => PendingMessageIdentity | null;
   highlightMessage: (messageId: string | null, duration?: number) => void;
@@ -717,6 +742,21 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     dispatch({ type: "REPLACE_MESSAGE_ID", payload: { oldId, newId } });
   }, []);
 
+  const setFeelingPending = useCallback(
+    (historyId: string, kind: FeelingPendingKind | null, sessionId: string) => {
+      dispatch({
+        type: "SET_FEELING_PENDING",
+        payload: {
+          historyId,
+          kind,
+          sessionId,
+          createdAt: new Date().toISOString(),
+        },
+      });
+    },
+    [],
+  );
+
   const getMessageHistoryId = useCallback(
     (messageId: string): string | null => {
       const message = state.messages.find((entry) => entry.id === messageId);
@@ -797,6 +837,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       failPendingIdentity,
       discardPendingIdentity,
       replaceMessageId,
+      setFeelingPending,
       getMessageHistoryId,
       getLatestPendingIdentity,
       highlightMessage,
@@ -833,6 +874,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       failPendingIdentity,
       discardPendingIdentity,
       replaceMessageId,
+      setFeelingPending,
       getMessageHistoryId,
       getLatestPendingIdentity,
       highlightMessage,

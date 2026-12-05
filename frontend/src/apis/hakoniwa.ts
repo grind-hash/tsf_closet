@@ -73,6 +73,8 @@ export interface HakoniwaEvent {
   } | null;
   /** エッチの記録に数えた組 */
   intimate_pairs?: string[][] | null;
+  /** 出来事の結果として姿が変わった住民を、もう決めたか */
+  looks_planned?: boolean;
 }
 
 export type HakoniwaAdaptationKind = "swap" | "transform";
@@ -118,6 +120,17 @@ export interface HakoniwaDissonance {
   acknowledged: boolean;
   next_stage: HakoniwaDissonanceStage | null;
   remaining: number | null;
+  /** 到達点に達していて、対面の出来事をまだ起こしていない(「対面を見る」で起こす) */
+  confrontation_pending?: boolean;
+}
+
+/** 変身・改変のあと、まだ見ていない周りの反応(「反応を見る」で 1 件ずつ作る) */
+export interface HakoniwaPendingReaction {
+  id: string;
+  resident_id: string;
+  kind: "transform" | "reality";
+  /** 変身の指定・改変の文 */
+  change_text: string;
 }
 
 export type HakoniwaArcKind = "investigation" | "swap" | "transform" | "bond";
@@ -588,6 +601,8 @@ export interface HakoniwaWorld {
   furniture_catalog: HakoniwaFurniture[];
   last_digest: HakoniwaDigest | null;
   dissonance: HakoniwaDissonance;
+  /** 変身・改変のあと、まだ見ていない周りの反応 */
+  pending_reactions?: HakoniwaPendingReaction[];
   /** 進行中と、最近閉じた物語の弧 */
   story_arcs: HakoniwaStoryArc[];
   combo_look: HakoniwaComboLook | null;
@@ -661,6 +676,15 @@ export interface HakoniwaDayResult {
   digest?: HakoniwaDigest | null;
   /** 掟の切り替えのときだけ */
   reaction?: HakoniwaRuleReaction | null;
+  cost_usd: number | null;
+}
+
+/** 「反応を見る」の結果。会話の中での変身なら、反応を足した会話の履歴も返る */
+export interface HakoniwaReactionResult {
+  world: HakoniwaWorld;
+  new_events: HakoniwaEvent[];
+  resident_id: string;
+  history: HakoniwaChatEntry[] | null;
   cost_usd: number | null;
 }
 
@@ -851,6 +875,32 @@ export function advanceHakoniwaDay(
 ): Promise<HakoniwaDayResult> {
   return requestJson<HakoniwaDayResult>(
     `${WORLDS}/${worldId}/day`,
+    jsonInit("POST", { language }),
+  );
+}
+
+/**
+ * 対面を見る: 世界の違和感が到達点に達しているとき(dissonance.confrontation_pending)、
+ * 住民が書き手へ呼びかける出来事を 1 件起こす
+ */
+export function confrontHakoniwaWorld(
+  worldId: string,
+  language: string,
+): Promise<HakoniwaDayResult> {
+  return requestJson<HakoniwaDayResult>(
+    `${WORLDS}/${worldId}/confrontation`,
+    jsonInit("POST", { language }),
+  );
+}
+
+/** 反応を見る: 変身・改変のあとの周りの反応(pending_reactions)を 1 件作る */
+export function watchHakoniwaReaction(
+  worldId: string,
+  reactionId: string,
+  language: string,
+): Promise<HakoniwaReactionResult> {
+  return requestJson<HakoniwaReactionResult>(
+    `${WORLDS}/${worldId}/reactions/${encodeURIComponent(reactionId)}`,
     jsonInit("POST", { language }),
   );
 }
@@ -1312,7 +1362,9 @@ export function declineHakoniwaInvite(
 
 /**
  * 住民と会話する。変身の指示で allowImage が偽なら実行せず needs_confirmation を返すので、
- * 確認のあと confirmedInstruction を付けて送り直す。
+ * 確認のあと confirmedInstruction を付けて送り直す。needs_confirmation と一緒に返事
+ * (reply)が返ったときは、発言と返事がもう会話に残っているので、送り直しに
+ * message_recorded を付ける(発言を二重に残さない)。
  */
 export function chatHakoniwaResident(
   worldId: string,
@@ -1321,6 +1373,7 @@ export function chatHakoniwaResident(
     message: string;
     allow_image: boolean;
     confirmed_instruction?: string;
+    message_recorded?: boolean;
   },
   language: string,
 ): Promise<HakoniwaChatResult> {

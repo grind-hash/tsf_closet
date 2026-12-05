@@ -33,8 +33,15 @@ function pointerIsFine(): boolean {
  */
 export default function HakoniwaChat() {
   const { t } = useTranslation();
-  const { world, chatResidentId, chatHistory, closeChat, sendChat, busy } =
-    useHakoniwa();
+  const {
+    world,
+    chatResidentId,
+    chatHistory,
+    closeChat,
+    sendChat,
+    watchReaction,
+    busy,
+  } = useHakoniwa();
   const [draft, setDraft] = useState("");
   const [windowHidden, setWindowHidden] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -77,6 +84,11 @@ export default function HakoniwaChat() {
   const affinityDelta =
     !sending && latest?.role === "resident" ? latest.affinity_delta : null;
   const latestAside = sending ? null : chatAsideKind(latest);
+  // この住民の変身のあと、まだ見ていない反応(押したときに 1 回だけ作る)
+  const pendingReaction =
+    world.pending_reactions?.find(
+      (reaction) => reaction.resident_id === resident.id,
+    ) ?? null;
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -213,6 +225,25 @@ export default function HakoniwaChat() {
             </p>
             {!sending && latest?.invite && (
               <HakoniwaInviteCard invite={latest.invite} name={resident.name} />
+            )}
+            {!sending && pendingReaction && (
+              <div className="hakoniwa-chat__reaction">
+                <button
+                  type="button"
+                  className="hakoniwa-button"
+                  disabled={busy !== null}
+                  onClick={() => void watchReaction(pendingReaction.id)}
+                >
+                  {busy === "reaction" ? (
+                    <>
+                      <span className="hakoniwa-spinner" aria-hidden />
+                      {t("hakoniwa.pending.watchingReaction")}
+                    </>
+                  ) : (
+                    t("hakoniwa.pending.watchReaction")
+                  )}
+                </button>
+              </div>
             )}
           </div>
           <HakoniwaMessageFooter search={sending ? null : latest?.web_search} />

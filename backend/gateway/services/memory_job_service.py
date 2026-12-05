@@ -24,6 +24,7 @@ from sqlalchemy import desc, select
 
 from ..databases.base import async_session_factory
 from ..databases.models import Session as SessionORM
+from .aux_text_routing import aux_text_generation
 from .http_client import retry_once_on_rate_limit
 from .litellm_client import LiteLLMClientError
 from .llm_service import LLMServiceError, llm_service
@@ -429,6 +430,7 @@ class MemoryJobService:
             len(chunks),
         )
 
+    @aux_text_generation
     async def _generate_text_with_retry(
         self, system_prompt: str, user_prompt: str
     ) -> str:

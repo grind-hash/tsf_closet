@@ -7,10 +7,12 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   type AdventureCreateRequest,
   type AdventureImageRegenerateOptions,
   type AdventureInputKind,
+  type AdventurePendingImageStep,
   type AdventureRun,
   type AdventureSettingsUpdateRequest,
   type AdventureSetup,
@@ -30,6 +32,7 @@ import {
   regenerateAdventureChoices,
   rewindAdventureRun,
   startAdventureEpilogue,
+  startAdventureOpening,
   streamAdventureImage,
   streamAdventureTurn,
   updateAdventureRealityRules,
@@ -50,14 +53,21 @@ import {
   readLastAdventureRunId,
   saveLastAdventureRunId,
 } from "../utils/adventureLastRun";
+import { drawingNeedsClick } from "../utils/imageGenerationPolicy";
 import {
   readStorage,
   readStorageFlag,
   writeStorageFlag,
 } from "../utils/storage";
+import { useNotification } from "./NotificationContext";
 import { useSettings } from "./SettingsContext";
 
-export type AdventurePhase = "narrative" | "clue_check" | "image_generation";
+/** scene_read は、場面を読み取ってから 1 枚描く「絵を描く」の 1 回目(画面側だけの値) */
+export type AdventurePhase =
+  | "narrative"
+  | "clue_check"
+  | "image_generation"
+  | "scene_read";
 
 // 立ち絵を毎ターン描くかのブラウザ単位設定(主人公/攻略対象で個別)。
 // トグルUIは AdventureScreen 側にあり、送信経路(選択肢・自由入力・ギフト・
@@ -123,27 +133,29 @@ interface AdventureContextValue {
     options?: AdventureTurnOptions,
   ) => Promise<void>;
   /** Anlas確認ダイアログ待ちのターン送信(romanceで精密参照ON時のみ) */
-  pendingAnlasTurn: {
-    input: string;
-    inputKind: AdventureInputKind;
-    options?: AdventureTurnOptions;
-  } | null;
+  pendingAnlasTurn: AdventurePendingConfirm | null;
   confirmPendingAnlasTurn: (suppressUntilBrowserClose: boolean) => void;
   cancelPendingAnlasTurn: () => void;
   /** V5利用上限使い切り警告の確認待ちターン送信 */
-  pendingUsageWarnTurn: {
-    input: string;
-    inputKind: AdventureInputKind;
-    options?: AdventureTurnOptions;
-  } | null;
+  pendingUsageWarnTurn: AdventurePendingConfirm | null;
   confirmPendingUsageWarnTurn: (suppressUntilBrowserClose: boolean) => void;
   cancelPendingUsageWarnTurn: () => void;
   regenerateImage: (options?: AdventureImageRegenerateOptions) => Promise<void>;
+  /**
+   * NovelAI で手番・開幕に残した絵を 1 枚描く(押した操作 1 回につき 1 枚)。
+   * V5 の利用上限・精密参照の Anlas 確認は、手番の送信ではなくここで挟む
+   */
+  drawNextImage: () => void;
   regenerateChoices: () => Promise<void>;
   /** 指定手番の完了時点まで巻き戻す(以降のターンは削除) */
   rewindRun: (turnNumber: number) => Promise<void>;
   /** 終了済み run をエピローグ(継続プレイ)へ移行する */
   startEpilogue: () => Promise<void>;
+  /**
+   * 生成待ちの開幕を作って物語を始める(恋愛シミュレーションの 2 回目の操作)。
+   * 失敗したときは待ちを残し、押し直しでもう一度作る
+   */
+  startOpening: () => Promise<void>;
   updateSettings: (settings: AdventureSettingsUpdateRequest) => Promise<void>;
   /** 付与済みの現実改変ルールを丸ごと置き換える(手番は消費しない) */
   updateRealityRules: (rules: string[]) => Promise<void>;
@@ -166,6 +178,30 @@ interface AdventureContextValue {
   activeRunPreciseReferenceAvailable: boolean;
 }
 
+/**
+ * Anlas・V5 利用上限の確認を待っている操作。drawStep があれば手番の送信ではなく、
+ * NovelAI で残した絵を 1 枚描く確認(input・inputKind は使わない)
+ */
+export interface AdventurePendingConfirm {
+  input: string;
+  inputKind: AdventureInputKind;
+  options?: AdventureTurnOptions;
+  drawStep?: AdventurePendingImageStep;
+  /**
+   * 描く絵のタグがまだ無い(場面を読み取ってから描く 1 回目)。
+   * 最初に描く絵が決まっていないので、drawStep は仮の値
+   */
+  drawUnread?: boolean;
+}
+
+/**
+ * 確認待ちの操作が精密参照を使いうるか。背景は参照を使わないが、タグがまだ無い絵は
+ * 場面を読み取るまで最初に描く絵が決まらないので、使うものとして扱う
+ */
+function drawMayUseReference(pending: AdventurePendingConfirm): boolean {
+  return pending.drawStep !== "background" || Boolean(pending.drawUnread);
+}
+
 const AdventureContext = createContext<AdventureContextValue | null>(null);
 const AdventureStreamingNarrativeContext = createContext<string>("");
 
@@ -183,7 +219,23 @@ function parsePhaseStep(
   };
 }
 
+const PENDING_IMAGE_STEPS: readonly AdventurePendingImageStep[] = [
+  "background",
+  "portrait",
+  "partner",
+  "composite",
+];
+
+function parsePendingImageSteps(value: unknown): AdventurePendingImageStep[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((step): step is AdventurePendingImageStep =>
+    PENDING_IMAGE_STEPS.includes(step as AdventurePendingImageStep),
+  );
+}
+
 export function AdventureProvider({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  const { showNotification } = useNotification();
   // API料金(OpenRouter)の累計加算と、Anlas確認のプロバイダー判定に使う
   const {
     state: settingsState,
@@ -191,6 +243,9 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     effectiveNovelaiImageModel,
   } = useSettings();
   const imageProvider = settingsState.imageProvider;
+  // NovelAI は生成ごとに人の操作が要るため、手番では描かず「描く」で 1 枚ずつ描く。
+  // 画像が NovelAI 以外でも、絵のタグづくりが NovelAI の文章へ向く構成では同じ
+  const drawImagesOnClick = drawingNeedsClick(settingsState);
   const anlasUsage = settingsState.anlasBalance?.usage ?? null;
   const [runs, setRuns] = useState<AdventureRun[]>([]);
   const [templates, setTemplates] = useState<AdventureTemplate[]>([]);
@@ -307,16 +362,10 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const [pendingAnlasTurn, setPendingAnlasTurn] = useState<{
-    input: string;
-    inputKind: AdventureInputKind;
-    options?: AdventureTurnOptions;
-  } | null>(null);
-  const [pendingUsageWarnTurn, setPendingUsageWarnTurn] = useState<{
-    input: string;
-    inputKind: AdventureInputKind;
-    options?: AdventureTurnOptions;
-  } | null>(null);
+  const [pendingAnlasTurn, setPendingAnlasTurn] =
+    useState<AdventurePendingConfirm | null>(null);
+  const [pendingUsageWarnTurn, setPendingUsageWarnTurn] =
+    useState<AdventurePendingConfirm | null>(null);
 
   const [avatarModels, setAvatarModels] = useState<AvatarModel[]>([]);
   const [companionAvatarFailed, setCompanionAvatarFailed] = useState(false);
@@ -477,6 +526,12 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
                     : current,
                 );
               }
+            } else if (event.type === "images_pending") {
+              // NovelAI: この手番の絵は描く操作を待っている(描く順)
+              const steps = parsePendingImageSteps(event.data.steps);
+              setActiveRun((current) =>
+                current ? { ...current, pending_image_steps: steps } : current,
+              );
             } else if (event.type === "background_image") {
               // romance は現在地・時間帯が変わると背景を作り直す
               const backgroundUrl = normalizeAdventureImageUrl(
@@ -525,108 +580,33 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     imageProvider === "novelai" &&
     preciseReferenceFormat(activeRunImageModel) !== null;
 
-  // Anlasを消費するのはNovelAIプロバイダーの精密参照だけ。
-  // OpenRouter/セルフホストと、精密参照に非対応のモデル(V5 節約モード)では確認しない
-  const needsPreciseReferenceConfirm = useCallback(
-    () =>
-      activeRunPreciseReferenceAvailable &&
-      activeRun?.preset === "romance" &&
-      activeRun.use_precise_reference &&
-      !readStorageFlag("session", ANLAS_WARN_SUPPRESSED_KEY),
-    [activeRun, activeRunPreciseReferenceAvailable],
-  );
-
-  // Anlas確認ガードもここで一元的に挟む
-  const submitTurn = useCallback(
-    async (
-      input: string,
-      inputKind: AdventureInputKind,
-      options?: AdventureTurnOptions,
-    ) => {
-      if (!activeRun || streaming) return;
-      // run 単位のモデル上書きを含めた実効モデルで V5 かを判定する
-      const isV5ForActiveRun =
-        imageProvider === "novelai" && isV5ImageModel(activeRunImageModel);
-      // V5 利用上限を使い切った状態での生成はAnlasを消費するため警告する
-      const usageExhausted =
-        anlasUsage != null &&
-        (anlasUsage.percent <= 0 || anlasUsage.isNegative);
-      if (
-        isV5ForActiveRun &&
-        usageExhausted &&
-        !readStorageFlag("session", V5_USAGE_WARN_SUPPRESSED_KEY)
-      ) {
-        setPendingUsageWarnTurn({ input, inputKind, options });
-        return;
-      }
-      if (needsPreciseReferenceConfirm()) {
-        setPendingAnlasTurn({ input, inputKind, options });
-        return;
-      }
-      await performSubmitTurn(input, inputKind, options);
-    },
-    [
-      activeRun,
-      streaming,
-      performSubmitTurn,
-      imageProvider,
-      activeRunImageModel,
-      anlasUsage,
-      needsPreciseReferenceConfirm,
-    ],
-  );
-
-  const confirmPendingAnlasTurn = useCallback(
-    (suppressUntilBrowserClose: boolean) => {
-      if (!pendingAnlasTurn) return;
-      if (suppressUntilBrowserClose) {
-        writeStorageFlag("session", ANLAS_WARN_SUPPRESSED_KEY, true);
-      }
-      const { input, inputKind, options } = pendingAnlasTurn;
-      setPendingAnlasTurn(null);
-      void performSubmitTurn(input, inputKind, options);
-    },
-    [pendingAnlasTurn, performSubmitTurn],
-  );
-
-  const cancelPendingAnlasTurn = useCallback(() => {
-    setPendingAnlasTurn(null);
-  }, []);
-
-  const confirmPendingUsageWarnTurn = useCallback(
-    (suppressUntilBrowserClose: boolean) => {
-      if (!pendingUsageWarnTurn) return;
-      if (suppressUntilBrowserClose) {
-        writeStorageFlag("session", V5_USAGE_WARN_SUPPRESSED_KEY, true);
-      }
-      const { input, inputKind, options } = pendingUsageWarnTurn;
-      setPendingUsageWarnTurn(null);
-      // 精密参照も使う手番なら、続けて Anlas の確認へ進む
-      if (needsPreciseReferenceConfirm()) {
-        setPendingAnlasTurn({ input, inputKind, options });
-        return;
-      }
-      void performSubmitTurn(input, inputKind, options);
-    },
-    [pendingUsageWarnTurn, performSubmitTurn, needsPreciseReferenceConfirm],
-  );
-
-  const cancelPendingUsageWarnTurn = useCallback(() => {
-    setPendingUsageWarnTurn(null);
-  }, []);
-
   const regenerateImage = useCallback(
     async (options?: AdventureImageRegenerateOptions) => {
       if (!activeRun || streaming) return;
+      const drawsNext = options?.target === "next";
+      // タグがまだ無い絵の 1 枚目は、場面の読み取りと描画が 1 つの工程として届く
+      const readsScene = drawsNext && Boolean(activeRun.pending_images_unread);
+      let drewImage = false;
+      let failed = false;
       setStreaming(true);
-      setPhase("image_generation");
+      setPhase(readsScene ? "scene_read" : "image_generation");
       setPhaseStep(null);
       setError(null);
       try {
         await streamAdventureImage(activeRun.id, options ?? null, (event) => {
+          if (
+            event.type === "image" ||
+            event.type === "portrait_image" ||
+            event.type === "partner_image" ||
+            event.type === "background_image"
+          ) {
+            drewImage = true;
+          }
           if (event.type === "status") {
-            setPhase((event.data.phase as AdventurePhase) ?? null);
-            setPhaseStep(parsePhaseStep(event.data));
+            if (!readsScene) {
+              setPhase((event.data.phase as AdventurePhase) ?? null);
+              setPhaseStep(parsePhaseStep(event.data));
+            }
           } else if (event.type === "image") {
             const imageUrl = normalizeAdventureImageUrl(event.data.image_url);
             if (imageUrl) {
@@ -701,15 +681,41 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
                   : current,
               );
             }
+          } else if (event.type === "background_image") {
+            // target: "next" で残した背景を描いたとき
+            const backgroundUrl = normalizeAdventureImageUrl(
+              event.data.image_url,
+            );
+            if (backgroundUrl) {
+              setActiveRun((current) =>
+                current
+                  ? { ...current, background_image_url: backgroundUrl }
+                  : current,
+              );
+            }
+          } else if (event.type === "images_pending") {
+            const steps = parsePendingImageSteps(event.data.steps);
+            setActiveRun((current) =>
+              current ? { ...current, pending_image_steps: steps } : current,
+            );
           } else if (event.type === "cost") {
             const cost = Number(event.data.cost_usd);
             if (Number.isFinite(cost) && cost > 0) {
               addTotalCost(cost);
             }
           } else if (event.type === "error") {
+            failed = true;
             setError(String(event.data.message ?? "Image generation failed"));
           }
         });
+        if (drawsNext) {
+          // 手番の記録(フレーム)と残りの段取りをサーバの値にそろえる
+          setActiveRun(await fetchAdventureRun(activeRun.id));
+          if (!drewImage && !failed) {
+            // 場面を読み取った結果、描き直す絵が無かった
+            showNotification("info", t("adventure.drawPending.nothingToDraw"));
+          }
+        }
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : String(caught));
       } finally {
@@ -718,8 +724,143 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
         setPhaseStep(null);
       }
     },
-    [activeRun, streaming, addTotalCost],
+    [activeRun, streaming, addTotalCost, showNotification, t],
   );
+
+  // Anlasを消費するのはNovelAIプロバイダーの精密参照だけ。
+  // OpenRouter/セルフホストと、精密参照に非対応のモデル(V5 節約モード)では確認しない
+  const needsPreciseReferenceConfirm = useCallback(
+    () =>
+      activeRunPreciseReferenceAvailable &&
+      activeRun?.preset === "romance" &&
+      activeRun.use_precise_reference &&
+      !readStorageFlag("session", ANLAS_WARN_SUPPRESSED_KEY),
+    [activeRun, activeRunPreciseReferenceAvailable],
+  );
+
+  // V5 利用上限を使い切った状態での生成はAnlasを消費するため警告する
+  // (run 単位のモデル上書きを含めた実効モデルで V5 かを判定する)
+  const needsUsageWarn = useCallback(
+    () =>
+      imageProvider === "novelai" &&
+      isV5ImageModel(activeRunImageModel) &&
+      anlasUsage != null &&
+      (anlasUsage.percent <= 0 || anlasUsage.isNegative) &&
+      !readStorageFlag("session", V5_USAGE_WARN_SUPPRESSED_KEY),
+    [imageProvider, activeRunImageModel, anlasUsage],
+  );
+
+  // Anlas確認ガードもここで一元的に挟む
+  const submitTurn = useCallback(
+    async (
+      input: string,
+      inputKind: AdventureInputKind,
+      options?: AdventureTurnOptions,
+    ) => {
+      if (!activeRun || streaming) return;
+      // 開幕がまだ無い間は手番を送らない(先に「物語を始める」)
+      if (activeRun.opening_pending) return;
+      // NovelAI で 1 枚ずつ描くときは手番で絵を描かないので、確認は描く操作で出す
+      if (!drawImagesOnClick) {
+        if (needsUsageWarn()) {
+          setPendingUsageWarnTurn({ input, inputKind, options });
+          return;
+        }
+        if (needsPreciseReferenceConfirm()) {
+          setPendingAnlasTurn({ input, inputKind, options });
+          return;
+        }
+      }
+      await performSubmitTurn(input, inputKind, options);
+    },
+    [
+      activeRun,
+      streaming,
+      performSubmitTurn,
+      drawImagesOnClick,
+      needsUsageWarn,
+      needsPreciseReferenceConfirm,
+    ],
+  );
+
+  const drawNextImage = useCallback(() => {
+    if (!activeRun || streaming) return;
+    const step = activeRun.pending_image_steps?.[0];
+    if (!step) return;
+    const pending: AdventurePendingConfirm = {
+      input: "",
+      inputKind: "choice",
+      drawStep: step,
+      drawUnread: Boolean(activeRun.pending_images_unread),
+    };
+    if (needsUsageWarn()) {
+      setPendingUsageWarnTurn(pending);
+      return;
+    }
+    if (drawMayUseReference(pending) && needsPreciseReferenceConfirm()) {
+      setPendingAnlasTurn(pending);
+      return;
+    }
+    void regenerateImage({ redraw_from_reference: false, target: "next" });
+  }, [
+    activeRun,
+    streaming,
+    needsUsageWarn,
+    needsPreciseReferenceConfirm,
+    regenerateImage,
+  ]);
+
+  const confirmPendingAnlasTurn = useCallback(
+    (suppressUntilBrowserClose: boolean) => {
+      if (!pendingAnlasTurn) return;
+      if (suppressUntilBrowserClose) {
+        writeStorageFlag("session", ANLAS_WARN_SUPPRESSED_KEY, true);
+      }
+      const { input, inputKind, options, drawStep } = pendingAnlasTurn;
+      setPendingAnlasTurn(null);
+      if (drawStep) {
+        void regenerateImage({ redraw_from_reference: false, target: "next" });
+        return;
+      }
+      void performSubmitTurn(input, inputKind, options);
+    },
+    [pendingAnlasTurn, performSubmitTurn, regenerateImage],
+  );
+
+  const cancelPendingAnlasTurn = useCallback(() => {
+    setPendingAnlasTurn(null);
+  }, []);
+
+  const confirmPendingUsageWarnTurn = useCallback(
+    (suppressUntilBrowserClose: boolean) => {
+      if (!pendingUsageWarnTurn) return;
+      if (suppressUntilBrowserClose) {
+        writeStorageFlag("session", V5_USAGE_WARN_SUPPRESSED_KEY, true);
+      }
+      const pending = pendingUsageWarnTurn;
+      setPendingUsageWarnTurn(null);
+      // 精密参照も使う手番(背景以外の絵)なら、続けて Anlas の確認へ進む
+      if (drawMayUseReference(pending) && needsPreciseReferenceConfirm()) {
+        setPendingAnlasTurn(pending);
+        return;
+      }
+      if (pending.drawStep) {
+        void regenerateImage({ redraw_from_reference: false, target: "next" });
+        return;
+      }
+      void performSubmitTurn(pending.input, pending.inputKind, pending.options);
+    },
+    [
+      pendingUsageWarnTurn,
+      performSubmitTurn,
+      needsPreciseReferenceConfirm,
+      regenerateImage,
+    ],
+  );
+
+  const cancelPendingUsageWarnTurn = useCallback(() => {
+    setPendingUsageWarnTurn(null);
+  }, []);
 
   const regenerateChoices = useCallback(async () => {
     if (!activeRun || streaming || !canActOnRun(activeRun)) return;
@@ -881,6 +1022,30 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     }
   }, [activeRun, streaming]);
 
+  const startOpening = useCallback(async () => {
+    if (!activeRun || streaming) return;
+    const runId = activeRun.id;
+    setStreaming(true);
+    setPhase("narrative");
+    setPhaseStep(null);
+    setError(null);
+    try {
+      const started = await startAdventureOpening(runId);
+      if (started.cost_usd) {
+        addTotalCost(started.cost_usd);
+      }
+      setActiveRun((current) =>
+        current && current.id === runId ? started : current,
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setStreaming(false);
+      setPhase(null);
+      setPhaseStep(null);
+    }
+  }, [activeRun, streaming, addTotalCost]);
+
   const value = useMemo<AdventureContextValue>(
     () => ({
       runs,
@@ -909,12 +1074,14 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       confirmPendingUsageWarnTurn,
       cancelPendingUsageWarnTurn,
       regenerateImage,
+      drawNextImage,
       regenerateChoices,
       updateSettings,
       updateRealityRules,
       payRealityCost,
       rewindRun,
       startEpilogue,
+      startOpening,
       clearError: () => setError(null),
       avatarModels,
       refreshAvatarModels,
@@ -949,12 +1116,14 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       confirmPendingUsageWarnTurn,
       cancelPendingUsageWarnTurn,
       regenerateImage,
+      drawNextImage,
       regenerateChoices,
       updateSettings,
       updateRealityRules,
       payRealityCost,
       rewindRun,
       startEpilogue,
+      startOpening,
       avatarModels,
       refreshAvatarModels,
       companionAvatarFailed,

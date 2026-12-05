@@ -39,6 +39,8 @@ interface CharacterChatStageProps {
   busy: boolean;
   /** 発言の処理が立ち絵工程にいる */
   drawing: boolean;
+  /** 描く前に、会話で頼まれた着替えを外見タグにしている */
+  preparingTags?: boolean;
   onGenerate: () => void;
   /** adventure 種で run に 3D モデル(VRM)が割り当てられていれば立ち絵の代わりに置く */
   avatar?: CharacterChatStageAvatar | null;
@@ -56,6 +58,7 @@ export default function CharacterChatStage({
   thread,
   busy,
   drawing,
+  preparingTags = false,
   onGenerate,
   avatar,
 }: CharacterChatStageProps) {
@@ -82,6 +85,9 @@ export default function CharacterChatStage({
     PORTRAIT_ALPHA_OPTIONS,
   );
   const working = busy || drawing;
+  // 着替えたが立ち絵はまだ描いていない(NovelAI は会話の判断では描かない)。2D 立ち絵のときだけ出す
+  const pending =
+    Boolean(thread.appearance.portrait_pending) && !avatar && !live2d && !!url;
 
   return (
     <div className="character-chat-room__stage" aria-busy={working}>
@@ -142,17 +148,33 @@ export default function CharacterChatStage({
         </div>
       )}
       <div className="character-chat-room__scrim" />
+      {pending && !working && !processing && (
+        <div className="character-chat-room__stage-status">
+          <span role="status">
+            {t("characterChat.room.portraitPendingLabel")}
+          </span>
+          <button
+            type="button"
+            className="character-chat__secondary"
+            onClick={onGenerate}
+          >
+            {t("characterChat.room.drawPendingPortrait")}
+          </button>
+        </div>
+      )}
       {(working || processing) && (
         <div className="character-chat-room__stage-status" role="status">
           <span className="character-chat__progress">
             <span />
             {working
-              ? drawing
-                ? t("characterChat.room.portraitBusy")
-                : t("characterChat.room.appearanceUpdating")
+              ? preparingTags
+                ? t("characterChat.room.changeTagsBusy")
+                : drawing
+                  ? t("characterChat.room.portraitBusy")
+                  : t("characterChat.room.appearanceUpdating")
               : ""}
           </span>
-          {working && drawing && (
+          {working && (drawing || preparingTags) && (
             <small>{t("characterChat.room.portraitBusyHint")}</small>
           )}
         </div>

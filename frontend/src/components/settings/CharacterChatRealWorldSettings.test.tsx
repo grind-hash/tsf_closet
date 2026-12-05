@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import { SettingsProvider } from "../../contexts/SettingsContext";
@@ -53,10 +54,13 @@ afterEach(() => {
 });
 
 function renderSettings() {
+  // 注記の「設定を開く」が画面を移るので、ルーターの中で描く
   return render(
-    <SettingsProvider>
-      <CharacterChatRealWorldSettings />
-    </SettingsProvider>,
+    <MemoryRouter>
+      <SettingsProvider>
+        <CharacterChatRealWorldSettings />
+      </SettingsProvider>
+    </MemoryRouter>,
   );
 }
 
@@ -144,6 +148,29 @@ describe("CharacterChatRealWorldSettings", () => {
     fireEvent.click(webSearchSwitch());
     expect(webSearchSwitch().checked).toBe(false);
     expect(weatherSwitch().checked).toBe(true);
+  });
+
+  it("explains that the web search does not run while NovelAI makes every text", async () => {
+    userSettings = {
+      nsfw_mode: false,
+      difficulty: "normal",
+      web_search_configured: true,
+      weather_configured: true,
+      novelai_aux_text_limited: true,
+    };
+    renderSettings();
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toMatch(
+      /いまの設定では、ONにしても検索は行われません/,
+    );
+    expect(note.textContent).toMatch(/「補助の文章生成」/);
+    expect(screen.getAllByRole("note")).toHaveLength(1);
+    // 送り先を変える設定へ、ボタンで行ける
+    expect(
+      screen.getByRole("button", { name: "設定の「NovelAI の利用」を開く" }),
+    ).toBeTruthy();
+    // スイッチは操作できるまま
+    expect(webSearchSwitch().disabled).toBe(false);
   });
 
   it("shows no note when the configuration cannot be fetched", async () => {

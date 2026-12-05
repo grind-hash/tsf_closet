@@ -80,6 +80,22 @@ class User(Base):
     history_lookback_count: Mapped[int] = mapped_column(
         Integer, default=10, nullable=False, server_default="10"
     )
+    # NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか。既定の 0 は
+    # 1 回の操作で 1 枚(services/novelai_generation_guard を参照)
+    novelai_auto_generation: Mapped[int] = mapped_column(
+        Integer, default=0, nullable=False, server_default="0"
+    )
+    # 補助の文章生成(計画・判定・タグ変換・要約など)を NovelAI の代わりに送る先。
+    # "openrouter" / "lmstudio" / "selfhost"。NULL は変えない
+    # (services/aux_text_routing を参照)
+    aux_text_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # LM Studio のつなぎ先(services/lmstudio_config を参照)。mode は "local"(この PC。
+    # NULL も同じ)か "remote"(LAN 内の別の PC)。base_url は remote のときの URL、
+    # model は準備で決めたモデル、api_key は設定画面で入れたトークン
+    lmstudio_mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    lmstudio_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    lmstudio_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    lmstudio_api_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     self_profile_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     memory_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Prompt Expander 専用設定（JSON）。スキーマは services/prompt_expander_service.PromptExpanderSettings
@@ -182,6 +198,9 @@ class History(Base):
     # 依頼モード: この手番の評価 {satisfaction, fit, met_preference_ids, hint}。
     # 依頼の無いセッション・評価しない手番は NULL
     request_evaluation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 絵と本文を別の操作で作る手番: 本文をまだ書いていない間だけ、1 回目の操作で
+    # 組み立てた本文のプロンプトを持つ(PendingTurnText)。書き終えたら NULL に戻す
+    pending_text_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         default=func.current_timestamp(), nullable=False
     )

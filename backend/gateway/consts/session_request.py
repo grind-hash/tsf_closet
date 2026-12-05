@@ -56,3 +56,11 @@ REQUEST_CLUE_LEVEL_DEFAULT: str = "normal"
 
 # 評価に失敗した手番も手数として数えるため、履歴へこの印を残す(満足度には使わない)
 REQUEST_EVALUATION_FAILED: dict[str, bool] = {"failed": True}
+# 絵と本文を別の操作で作る構成で、まだ依頼主に見せていない(採点していない)手番の印。
+# 見せるまでは採点なしの手番として手数に数え、見せずに次へ進んだ手番はそのまま残る
+REQUEST_EVALUATION_PENDING: dict[str, bool] = {"failed": True, "pending": True}
+# 採点の JSON と反応の本文を 1 回の生成で受けるときの出力の上限
+REQUEST_REACTION_MAX_TOKENS: int = 2048
+# 成人向けの依頼を 1 回の操作で 1 回ずつ試すときの段階(成人向け → 動機を自分の憧れに
+# 変えた成人向け → 全年齢)
+REQUEST_STAGES: tuple[str, ...] = ("adult", "self", "all_ages")

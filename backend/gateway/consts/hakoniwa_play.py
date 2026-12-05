@@ -316,6 +316,9 @@ HAKONIWA_CHAT_MESSAGE_MAX = 500
 HAKONIWA_CHAT_REPLY_MAX = 640
 HAKONIWA_CHAT_HISTORY_MAX = 40
 HAKONIWA_CHAT_HISTORY_CONTEXT = 12
+
+# 変身・改変のあと、あとから見る反応として残しておく件数の上限
+HAKONIWA_PENDING_REACTIONS_MAX = 6
 # 会話の外での住民の発言(一言・タッチの反応)。会話の履歴に残し、会話で食い違わないようにする。
 # 出来事へ渡す会話からは除く
 HAKONIWA_CHAT_ASIDE_KINDS = ("greeting", "touch")

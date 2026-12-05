@@ -1,6 +1,6 @@
 """FastAPI アプリケーションの組み立て。
 
-ライフサイクル（DB 初期化・旧カスタムキャラクターの取り込みと終了）、CORS、各ルーターの登録、SPA 静的配信を行う。
+ライフサイクル（DB 初期化・旧カスタムキャラクターの取り込みと終了）、NovelAI 画像生成の枠、CORS、各ルーターの登録、SPA 静的配信を行う。
 エンドポイントの実装は routes/ に置き、ここには追加しない。"""
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .databases import close_database, init_database
@@ -29,6 +29,7 @@ from .routes import (
     game_router,
     hakoniwa_router,
     history_router,
+    lmstudio_router,
     memory_router,
     novelai_router,
     openai_images_router,
@@ -38,6 +39,11 @@ from .routes import (
     system_router,
 )
 from .services.character_preset_portrait import import_custom_characters
+from .services.novelai_generation_guard import (
+    NovelAIImageAllowanceMiddleware,
+    NovelAIManualActionRequired,
+)
+from .services.settings_service import settings_service
 from .settings.app_settings import configure_logging, settings
 
 # ログ設定を適用
@@ -65,6 +71,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         if imported:
             logger.info("Imported %d legacy custom characters", len(imported))
 
+    # 「NovelAI でも以前の動きを使う」と「補助の文章生成」の保存値を反映する
+    try:
+        await settings_service.load_generation_settings()
+    except Exception:
+        logger.exception("Failed to load the generation settings")
+
     yield
 
     # 終了時: クリーンアップ
@@ -78,6 +90,22 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+# NovelAI の画像生成をリクエストごとに 1 回までに数える(novelai_generation_guard 参照)
+app.add_middleware(NovelAIImageAllowanceMiddleware)
+
+
+@app.exception_handler(NovelAIManualActionRequired)
+async def novelai_manual_action_required_handler(
+    _request: Request, error: NovelAIManualActionRequired
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": {"error": error.code, "code": error.code, "message": str(error)}
+        },
+    )
+
 
 # CORS設定 (開発時にポート3000からのリクエストを許可)
 app.add_middleware(
@@ -162,6 +190,9 @@ app.include_router(memory_router, prefix="/api")
 
 # AivisSpeech 連携ルーター
 app.include_router(aivisspeech_router, prefix="/api")
+
+# LM Studio の準備(設定画面「補助の文章生成」の送り先)
+app.include_router(lmstudio_router, prefix="/api")
 
 # Prompt Expander（実験的機能: 自然言語→NovelAI プロンプト拡張と画像生成）
 app.include_router(prompt_expander_router, prefix="/api")

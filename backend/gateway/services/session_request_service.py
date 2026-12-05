@@ -16,6 +16,8 @@ import contextlib
 import logging
 import random
 import re
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import (
@@ -52,17 +54,28 @@ from ..consts.session_request import (
     REQUEST_QUESTION_LIMIT_DEFAULT,
     REQUEST_QUESTION_LIMIT_MAX,
     REQUEST_QUESTION_MAX,
+    REQUEST_REACTION_MAX_TOKENS,
+    REQUEST_STAGES,
     REQUEST_TURN_LIMIT_MAX,
     REQUEST_WISH_MAX,
 )
 from ..models import PersistedSession
 from .adult_content_guard import find_minor_markers, has_minor_markers
+from .aux_text_routing import aux_text_generation
 from .characters import character_manager
 from .clothing_layers import split_worn_under_layers
 from .cost_tracker import begin_cost_tracking, record_cost
 from .custom_sessions import load_custom_session_metadata
-from .llm_json import StructuredOutputError, generate_validated, validate_model_json
+from .llm_json import (
+    SECTION_MARKER,
+    JsonSectionStream,
+    StructuredOutputError,
+    generate_validated,
+    validate_model_json,
+    validate_optional_json,
+)
 from .llm_service import llm_service
+from .providers import novelai_main_text_limited
 from .session import session_store
 from .session_request_prompts import (
     EXPERIENCE_IMAGE_OUTFIT_RULE,
@@ -71,6 +84,7 @@ from .session_request_prompts import (
     build_request_feeling_context,
     build_request_generation_prompt,
     build_request_question_prompt,
+    build_request_reaction_prompt,
     crush_partner_words,
 )
 
@@ -130,11 +144,26 @@ def pick_sensitive_candidates(
 
 
 class SessionRequestError(Exception):
-    """依頼の作成を受け付けられないときの例外。"""
+    """依頼の作成を受け付けられないときの例外。
 
-    def __init__(self, code: str, message: str) -> None:
+    next_stage は、生成に失敗したときに次の操作で試す段階(REQUEST_STAGES)。
+    同じ段階をもう一度試すだけなら None。
+    """
+
+    def __init__(
+        self, code: str, message: str, *, next_stage: str | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
+        self.next_stage = next_stage
+
+
+@dataclass
+class RequestReaction:
+    """採点と反応を 1 回の生成で作った結果。評価は採点が読めなければ None。"""
+
+    text: str = ""
+    evaluation: dict[str, Any] | None = None
 
 
 def _clip(value: Any, limit: int) -> str:
@@ -1055,6 +1084,7 @@ class SessionRequestService:
         previous_visit: dict[str, Any] | None = None,
         sensitive: bool = False,
         target_body: str | None = None,
+        stage: str | None = None,
     ) -> tuple[dict[str, Any], float]:
         """依頼を生成して保存し、(公開ビュー, API 料金 USD) を返す。
 
@@ -1068,6 +1098,11 @@ class SessionRequestService:
         sensitive_fallback_reason(minor_markers / generation_failed)に入れる。
         target_body(female / male)は願う体(サロンの来客の種類)。前回の姿のまま来た
         お客様には効かせない(いまの姿の体のまま次を願う)。
+
+        本文の生成が制限つきで NovelAI へ向かう構成では、1 回の呼び出しで生成を 1 回だけ
+        試す。JSON にならなければ SessionRequestError(generation_failed)を送出し、
+        成人向けの依頼では次に試す段階を next_stage に入れる。呼び出し側は次の操作で
+        stage にそれを渡す(成人向け → 動機を自分の憧れに変えた成人向け → 全年齢)。
         """
         if target_body not in ("female", "male") or previous_visit is not None:
             target_body = None
@@ -1152,7 +1187,15 @@ class SessionRequestService:
                 else None,
             )
 
-        if sensitive:
+        if novelai_main_text_limited():
+            generated, staged_reason = await self._generate_one_stage(
+                generate_request,
+                sensitive=sensitive,
+                motive=motive,
+                stage=stage,
+            )
+            fallback_reason = fallback_reason or staged_reason
+        elif sensitive:
             try:
                 generated = await generate_request(True, motive)
             except StructuredOutputError as error:
@@ -1206,6 +1249,51 @@ class SessionRequestService:
         view["sensitive_fallback"] = fallback_reason is not None
         view["sensitive_fallback_reason"] = fallback_reason
         return view, tracker.total_usd
+
+    @staticmethod
+    async def _generate_one_stage(
+        generate_request: Any,
+        *,
+        sensitive: bool,
+        motive: str,
+        stage: str | None,
+    ) -> tuple[GeneratedRequest, str | None]:
+        """依頼の生成を 1 回だけ試し、(依頼, 全年齢に切り替えた理由か None) を返す。
+
+        JSON にならなければ、次に試す段階を添えた SessionRequestError を送出する。
+        """
+        current = stage if sensitive and stage in REQUEST_STAGES else None
+        if current is None:
+            current = "adult" if sensitive else "all_ages"
+        try:
+            if current == "all_ages":
+                generated = await generate_request(False, motive)
+                return generated, "generation_failed" if sensitive else None
+            generated = await generate_request(
+                True, "self" if current == "self" else motive
+            )
+            return generated, None
+        except StructuredOutputError as error:
+            next_stage: str | None = None
+            if current == "adult":
+                # 意中の相手の呼び方だけが合わないなら、動機を自分の憧れにして作り直す
+                wording_only = motive == "crush" and _parses_without_crush_check(
+                    error.repaired or error.raw
+                )
+                next_stage = "self" if wording_only else "all_ages"
+            elif current == "self":
+                next_stage = "all_ages"
+            logger.warning(
+                "Request generation failed at stage %s (next=%s): %s",
+                current,
+                next_stage,
+                error,
+            )
+            raise SessionRequestError(
+                "generation_failed",
+                "依頼を受け取れませんでした",
+                next_stage=next_stage,
+            ) from error
 
     async def ask_question(
         self,
@@ -1274,6 +1362,7 @@ class SessionRequestService:
         )
         return view, tracker.total_usd
 
+    @aux_text_generation
     async def evaluate_turn(
         self,
         request: dict[str, Any],
@@ -1324,6 +1413,80 @@ class SessionRequestService:
             look_is_tags=look_is_tags,
             language=language,
             questions=request.get("questions", []),
+        )
+
+    async def stream_reaction_with_evaluation(
+        self,
+        request: dict[str, Any],
+        reaction: RequestReaction,
+        *,
+        feeling_system: str,
+        feeling_user: str,
+        current_look: str,
+        instruction: str,
+        language: str,
+        novelai_model: str | None,
+        previous_look: str | None = None,
+        look_is_tags: bool = False,
+        previous_evaluation: dict[str, Any] | None = None,
+    ) -> AsyncGenerator[str, None]:
+        """この手番の姿の採点と、採点に合った本人の反応を 1 回の生成で作る。
+
+        補助の生成も NovelAI へ向かう構成で、採点(evaluate_turn)と反応を別々に
+        呼ばないための経路。反応の本文だけを少しずつ返し、終わったら reaction に本文と
+        評価を入れる。採点の JSON が読めなければ評価は None で、反応はそのまま使う。
+        feeling_system / feeling_user は依頼のブロックを足す前の心境のプロンプト。
+        生成そのものの失敗は呼び出し側へ送る。
+        """
+        visible_look = split_worn_under_layers(current_look)[0]
+        visible_previous = split_worn_under_layers(previous_look or "")[0] or None
+        preferences = request.get("preferences", [])
+        questions = request.get("questions", [])
+        system_prompt, user_prompt = build_request_reaction_prompt(
+            feeling_system=feeling_system,
+            feeling_user=feeling_user,
+            marker=SECTION_MARKER,
+            wish=request["wish"],
+            preferences=preferences,
+            current_look=visible_look,
+            instruction=instruction,
+            language=language,
+            previous_look=visible_previous,
+            questions=questions,
+            sensitive=bool(request.get("sensitive")),
+            emphasize_hints=bool(request.get("emphasize_hints")),
+            previous_fit=(previous_evaluation or {}).get("fit"),
+            previous_met_count=len(previous_evaluation.get("met_preference_ids", []))
+            if previous_evaluation
+            else None,
+        )
+        sections = JsonSectionStream("head")
+        async for chunk in llm_service.generate_feeling_stream(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            novelai_model_override=novelai_model,
+            max_tokens=REQUEST_REACTION_MAX_TOKENS,
+            usage_callback=record_cost,
+        ):
+            visible = sections.feed(chunk)
+            if visible:
+                yield visible
+        rest = sections.flush()
+        if rest:
+            yield rest
+        reaction.text, raw_evaluation = sections.finish()
+        output = validate_optional_json(RequestEvaluationOutput, raw_evaluation)
+        if output is None:
+            logger.warning("Request evaluation was not readable in the reaction")
+            reaction.evaluation = None
+            return
+        reaction.evaluation = evaluation_record(
+            output,
+            preferences,
+            look_text=f"{visible_previous or ''}\n{visible_look}",
+            look_is_tags=look_is_tags,
+            language=language,
+            questions=questions,
         )
 
 
