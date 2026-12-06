@@ -19,7 +19,7 @@ import {
   type HakoniwaPlayerPresence,
 } from "../apis/hakoniwa";
 import { getMemoryText as fetchMemoryTextApi } from "../apis/memory";
-import type { SelfProfile } from "../apis/settings";
+import type { SelfProfile, UserSettingsUpdate } from "../apis/settings";
 import {
   getSelfProfile as fetchSelfProfileApi,
   fetchUserSettings,
@@ -1019,87 +1019,140 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   }, [state.fontFamily]);
 
   // アクション関数
-  const setDifficulty = useCallback(
-    async (difficulty: "easy" | "normal" | "hard") => {
-      dispatch({ type: "SET_DIFFICULTY", payload: difficulty });
-      // バックエンドに保存
+
+  // 最新の状態。保存に失敗したときに戻す値と、戻してよいかの判定に使う
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  // 項目ごとの、保存を待っている件数と、待ち始める前の値(戻し先)
+  const pendingSavesRef = useRef(
+    new Map<string, { count: number; fallback: unknown }>(),
+  );
+
+  /**
+   * 画面の値を先に変えてから、バックエンドへ保存する。
+   * 保存に失敗したら、画面の値を保存前の値へ戻す(画面とバックエンドを食い違わせない)。
+   * 保存を待つあいだに別の値へ変えていたら、その新しい変更は残す。
+   * 同じ項目を続けて変えて保存がどれも失敗したときは、続けて変える前の値まで戻す。
+   */
+  const saveSetting = useCallback(
+    async <T,>(
+      name: string,
+      update: UserSettingsUpdate,
+      select: (current: SettingsState) => T,
+      next: T,
+      apply: (value: T) => void,
+    ): Promise<void> => {
+      const pending = pendingSavesRef.current;
+      const entry = pending.get(name) ?? {
+        count: 0,
+        fallback: select(stateRef.current),
+      };
+      entry.count += 1;
+      pending.set(name, entry);
+      apply(next);
       try {
-        await updateUserSettings({ difficulty });
+        await updateUserSettings(update);
+        // 保存できた値を、以後の戻し先にする
+        entry.fallback = next;
       } catch (error) {
-        console.error("Failed to save difficulty to backend:", error);
+        if (Object.is(select(stateRef.current), next)) {
+          apply(entry.fallback as T);
+        }
+        console.error(`Failed to save ${name} to backend:`, error);
+      } finally {
+        entry.count -= 1;
+        if (entry.count === 0) {
+          pending.delete(name);
+        }
       }
     },
     [],
   );
+  const setDifficulty = useCallback(
+    (difficulty: "easy" | "normal" | "hard") =>
+      saveSetting(
+        "difficulty",
+        { difficulty },
+        (current) => current.difficulty,
+        difficulty,
+        (value) => dispatch({ type: "SET_DIFFICULTY", payload: value }),
+      ),
+    [saveSetting],
+  );
 
-  const setBloomCalcMethod = useCallback(async (method: "legacy" | "new") => {
-    dispatch({ type: "SET_BLOOM_CALC_METHOD", payload: method });
-    // バックエンドに保存
-    try {
-      await updateUserSettings({ bloom_calc_method: method });
-    } catch (error) {
-      console.error("Failed to save bloom_calc_method to backend:", error);
-    }
-  }, []);
+  const setBloomCalcMethod = useCallback(
+    (method: "legacy" | "new") =>
+      saveSetting(
+        "bloom_calc_method",
+        { bloom_calc_method: method },
+        (current) => current.bloomCalcMethod,
+        method,
+        (value) => dispatch({ type: "SET_BLOOM_CALC_METHOD", payload: value }),
+      ),
+    [saveSetting],
+  );
 
   const setFeelingMode = useCallback(
-    async (mode: "legacy" | "gender_aware") => {
-      dispatch({ type: "SET_FEELING_MODE", payload: mode });
-      try {
-        await updateUserSettings({ feeling_mode: mode });
-      } catch (error) {
-        console.error("Failed to save feeling_mode to backend:", error);
-      }
-    },
-    [],
+    (mode: "legacy" | "gender_aware") =>
+      saveSetting(
+        "feeling_mode",
+        { feeling_mode: mode },
+        (current) => current.feelingMode,
+        mode,
+        (value) => dispatch({ type: "SET_FEELING_MODE", payload: value }),
+      ),
+    [saveSetting],
   );
 
   const setGenderCongruenceLlmEnabled = useCallback(
-    async (enabled: boolean) => {
-      dispatch({ type: "SET_GENDER_CONGRUENCE_LLM_ENABLED", payload: enabled });
-      try {
-        await updateUserSettings({ gender_congruence_llm_enabled: enabled });
-      } catch (error) {
-        console.error(
-          "Failed to save gender_congruence_llm_enabled to backend:",
-          error,
-        );
-      }
-    },
-    [],
+    (enabled: boolean) =>
+      saveSetting(
+        "gender_congruence_llm_enabled",
+        { gender_congruence_llm_enabled: enabled },
+        (current) => current.genderCongruenceLlmEnabled,
+        enabled,
+        (value) =>
+          dispatch({
+            type: "SET_GENDER_CONGRUENCE_LLM_ENABLED",
+            payload: value,
+          }),
+      ),
+    [saveSetting],
   );
 
-  const setNsfwMode = useCallback(async (enabled: boolean) => {
-    dispatch({ type: "SET_NSFW_MODE", payload: enabled });
-    // バックエンドに保存
-    try {
-      await updateUserSettings({ nsfw_mode: enabled });
-    } catch (error) {
-      console.error("Failed to save nsfw_mode to backend:", error);
-    }
-  }, []);
+  const setNsfwMode = useCallback(
+    (enabled: boolean) =>
+      saveSetting(
+        "nsfw_mode",
+        { nsfw_mode: enabled },
+        (current) => current.nsfwMode,
+        enabled,
+        (value) => dispatch({ type: "SET_NSFW_MODE", payload: value }),
+      ),
+    [saveSetting],
+  );
 
-  const setLanguage = useCallback(async (language: UiLanguage) => {
-    dispatch({ type: "SET_LANGUAGE", payload: language });
-    void i18n.changeLanguage(language);
-    try {
-      await updateUserSettings({ language });
-    } catch (error) {
-      console.error("Failed to save language to backend:", error);
-    }
-  }, []);
+  const setLanguage = useCallback(
+    (language: UiLanguage) =>
+      // 戻すときは表示の言語も保存前の言語へ戻す
+      saveSetting(
+        "language",
+        { language },
+        (current) => current.language,
+        language,
+        (value) => {
+          dispatch({ type: "SET_LANGUAGE", payload: value });
+          void i18n.changeLanguage(value);
+        },
+      ),
+    [saveSetting],
+  );
 
-  const toggleNsfw = useCallback(async () => {
-    // 現在の状態をトグル
-    const newValue = !state.nsfwMode;
-    dispatch({ type: "SET_NSFW_MODE", payload: newValue });
-    // バックエンドに保存
-    try {
-      await updateUserSettings({ nsfw_mode: newValue });
-    } catch (error) {
-      console.error("Failed to save nsfw_mode to backend:", error);
-    }
-  }, [state.nsfwMode]);
+  const toggleNsfw = useCallback(
+    () => setNsfwMode(!stateRef.current.nsfwMode),
+    [setNsfwMode],
+  );
 
   const setImageProvider = useCallback(
     (provider: "selfhost" | "openrouter" | "novelai") => {
@@ -1329,121 +1382,158 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setNovelaiTextModel = useCallback(async (model: string) => {
-    dispatch({ type: "SET_NOVELAI_TEXT_MODEL", payload: model });
-    try {
-      await updateUserSettings({ novelai_text_model: model });
-    } catch (error) {
-      console.error("Failed to save novelai_text_model to backend:", error);
-    }
-  }, []);
+  const setNovelaiTextModel = useCallback(
+    (model: string) =>
+      saveSetting(
+        "novelai_text_model",
+        { novelai_text_model: model },
+        (current) => current.novelaiTextModel,
+        model,
+        (value) => dispatch({ type: "SET_NOVELAI_TEXT_MODEL", payload: value }),
+      ),
+    [saveSetting],
+  );
 
   const setNovelaiTier = useCallback((tier: number | null) => {
     dispatch({ type: "SET_NOVELAI_TIER", payload: tier });
   }, []);
 
-  const setNovelaiImageModel = useCallback(async (model: string) => {
-    dispatch({ type: "SET_NOVELAI_IMAGE_MODEL", payload: model });
-    try {
-      await updateUserSettings({ novelai_image_model: model });
-    } catch (error) {
-      console.error("Failed to save novelai_image_model to backend:", error);
-    }
-  }, []);
+  const setNovelaiImageModel = useCallback(
+    (model: string) =>
+      saveSetting(
+        "novelai_image_model",
+        { novelai_image_model: model },
+        (current) => current.novelaiImageModel,
+        model,
+        (value) =>
+          dispatch({ type: "SET_NOVELAI_IMAGE_MODEL", payload: value }),
+      ),
+    [saveSetting],
+  );
 
-  const setNovelaiCuratedImageModel = useCallback(async (model: string) => {
-    dispatch({ type: "SET_NOVELAI_CURATED_IMAGE_MODEL", payload: model });
-    try {
-      await updateUserSettings({ novelai_curated_image_model: model });
-    } catch (error) {
-      console.error(
-        "Failed to save novelai_curated_image_model to backend:",
-        error,
+  const setNovelaiCuratedImageModel = useCallback(
+    (model: string) =>
+      saveSetting(
+        "novelai_curated_image_model",
+        { novelai_curated_image_model: model },
+        (current) => current.novelaiCuratedImageModel,
+        model,
+        (value) =>
+          dispatch({ type: "SET_NOVELAI_CURATED_IMAGE_MODEL", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setTtsEnabled = useCallback(
+    (enabled: boolean) =>
+      saveSetting(
+        "tts_enabled",
+        { tts_enabled: enabled },
+        (current) => current.ttsEnabled,
+        enabled,
+        (value) => dispatch({ type: "SET_TTS_ENABLED", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setTtsUseGpu = useCallback(
+    (enabled: boolean) =>
+      saveSetting(
+        "tts_use_gpu",
+        { tts_use_gpu: enabled },
+        (current) => current.ttsUseGpu,
+        enabled,
+        (value) => dispatch({ type: "SET_TTS_USE_GPU", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setTtsEngineDir = useCallback(
+    (engineDir: string) =>
+      saveSetting(
+        "tts_engine_dir",
+        { tts_engine_dir: engineDir },
+        (current) => current.ttsEngineDir,
+        engineDir,
+        (value) => dispatch({ type: "SET_TTS_ENGINE_DIR", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setTtsEnginePort = useCallback(
+    (port: number) =>
+      saveSetting(
+        "tts_engine_port",
+        { tts_engine_port: port },
+        (current) => current.ttsEnginePort,
+        port,
+        (value) => dispatch({ type: "SET_TTS_ENGINE_PORT", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setTtsModelDir = useCallback(
+    (modelDir: string) =>
+      saveSetting(
+        "tts_model_dir",
+        { tts_model_dir: modelDir },
+        (current) => current.ttsModelDir,
+        modelDir,
+        (value) => dispatch({ type: "SET_TTS_MODEL_DIR", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setTtsSpeakerId = useCallback(
+    (speakerId: string | null) =>
+      saveSetting(
+        "tts_speaker_id",
+        { tts_speaker_id: speakerId ?? "" },
+        (current) => current.ttsSpeakerId,
+        speakerId,
+        (value) => dispatch({ type: "SET_TTS_SPEAKER_ID", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setTtsStyleId = useCallback(
+    (styleId: string | null) =>
+      saveSetting(
+        "tts_style_id",
+        { tts_style_id: styleId ?? "" },
+        (current) => current.ttsStyleId,
+        styleId,
+        (value) => dispatch({ type: "SET_TTS_STYLE_ID", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setTtsOutputFormat = useCallback(
+    (format: "wav") =>
+      saveSetting(
+        "tts_output_format",
+        { tts_output_format: format },
+        (current) => current.ttsOutputFormat,
+        format,
+        (value) => dispatch({ type: "SET_TTS_OUTPUT_FORMAT", payload: value }),
+      ),
+    [saveSetting],
+  );
+
+  const setHistoryLookbackCount = useCallback(
+    (count: number) => {
+      const clamped = Math.max(5, Math.min(20, Math.trunc(count)));
+      return saveSetting(
+        "history_lookback_count",
+        { history_lookback_count: clamped },
+        (current) => current.historyLookbackCount,
+        clamped,
+        (value) =>
+          dispatch({ type: "SET_HISTORY_LOOKBACK_COUNT", payload: value }),
       );
-    }
-  }, []);
-
-  const setTtsEnabled = useCallback(async (enabled: boolean) => {
-    dispatch({ type: "SET_TTS_ENABLED", payload: enabled });
-    try {
-      await updateUserSettings({ tts_enabled: enabled });
-    } catch (error) {
-      console.error("Failed to save tts_enabled to backend:", error);
-    }
-  }, []);
-
-  const setTtsUseGpu = useCallback(async (enabled: boolean) => {
-    dispatch({ type: "SET_TTS_USE_GPU", payload: enabled });
-    try {
-      await updateUserSettings({ tts_use_gpu: enabled });
-    } catch (error) {
-      console.error("Failed to save tts_use_gpu to backend:", error);
-    }
-  }, []);
-
-  const setTtsEngineDir = useCallback(async (engineDir: string) => {
-    dispatch({ type: "SET_TTS_ENGINE_DIR", payload: engineDir });
-    try {
-      await updateUserSettings({ tts_engine_dir: engineDir });
-    } catch (error) {
-      console.error("Failed to save tts_engine_dir to backend:", error);
-    }
-  }, []);
-
-  const setTtsEnginePort = useCallback(async (port: number) => {
-    dispatch({ type: "SET_TTS_ENGINE_PORT", payload: port });
-    try {
-      await updateUserSettings({ tts_engine_port: port });
-    } catch (error) {
-      console.error("Failed to save tts_engine_port to backend:", error);
-    }
-  }, []);
-
-  const setTtsModelDir = useCallback(async (modelDir: string) => {
-    dispatch({ type: "SET_TTS_MODEL_DIR", payload: modelDir });
-    try {
-      await updateUserSettings({ tts_model_dir: modelDir });
-    } catch (error) {
-      console.error("Failed to save tts_model_dir to backend:", error);
-    }
-  }, []);
-
-  const setTtsSpeakerId = useCallback(async (speakerId: string | null) => {
-    dispatch({ type: "SET_TTS_SPEAKER_ID", payload: speakerId });
-    try {
-      await updateUserSettings({ tts_speaker_id: speakerId ?? "" });
-    } catch (error) {
-      console.error("Failed to save tts_speaker_id to backend:", error);
-    }
-  }, []);
-
-  const setTtsStyleId = useCallback(async (styleId: string | null) => {
-    dispatch({ type: "SET_TTS_STYLE_ID", payload: styleId });
-    try {
-      await updateUserSettings({ tts_style_id: styleId ?? "" });
-    } catch (error) {
-      console.error("Failed to save tts_style_id to backend:", error);
-    }
-  }, []);
-
-  const setTtsOutputFormat = useCallback(async (format: "wav") => {
-    dispatch({ type: "SET_TTS_OUTPUT_FORMAT", payload: format });
-    try {
-      await updateUserSettings({ tts_output_format: format });
-    } catch (error) {
-      console.error("Failed to save tts_output_format to backend:", error);
-    }
-  }, []);
-
-  const setHistoryLookbackCount = useCallback(async (count: number) => {
-    const clamped = Math.max(5, Math.min(20, Math.trunc(count)));
-    dispatch({ type: "SET_HISTORY_LOOKBACK_COUNT", payload: clamped });
-    try {
-      await updateUserSettings({ history_lookback_count: clamped });
-    } catch (error) {
-      console.error("Failed to save history_lookback_count to backend:", error);
-    }
-  }, []);
+    },
+    [saveSetting],
+  );
 
   const refreshNovelaiTextPolicy = useCallback(async () => {
     try {
