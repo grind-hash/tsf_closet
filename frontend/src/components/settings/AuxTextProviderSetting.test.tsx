@@ -245,7 +245,7 @@ describe("AuxTextProviderSetting", () => {
       [
         "OPENROUTER_API_KEY=",
         "OPENROUTER_LLM_MODEL=x-ai/grok-4.3",
-        "OPENROUTER_LLM_TIMEOUT=60",
+        "OPENROUTER_LLM_TIMEOUT=120",
       ].join("\n"),
     );
     expect(openrouter.textContent).toContain("配布版は config.env");
