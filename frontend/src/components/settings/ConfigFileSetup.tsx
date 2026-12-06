@@ -17,7 +17,7 @@ const CONFIG_LINES: Record<ConfigFileProvider, string> = {
   openrouter: [
     "OPENROUTER_API_KEY=",
     "OPENROUTER_LLM_MODEL=x-ai/grok-4.3",
-    "OPENROUTER_LLM_TIMEOUT=60",
+    "OPENROUTER_LLM_TIMEOUT=120",
   ].join("\n"),
   selfhost: [
     "LITELLM_BASE_URL=http://127.0.0.1:4000",

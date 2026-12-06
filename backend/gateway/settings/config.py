@@ -280,7 +280,7 @@ class Settings:
         "OPENROUTER_VISION_MODEL", "mistralai/ministral-14b-2512"
     )
     openrouter_llm_model: str = os.getenv("OPENROUTER_LLM_MODEL", "x-ai/grok-4.3")
-    openrouter_llm_timeout: float = float(os.getenv("OPENROUTER_LLM_TIMEOUT", "60"))
+    openrouter_llm_timeout: float = float(os.getenv("OPENROUTER_LLM_TIMEOUT", "120"))
 
     # キャラクター設定
     characters_dir: Path = _resolve_path(
