@@ -110,6 +110,7 @@ from .hakoniwa_generation import (
     template_event,
 )
 from .hakoniwa_images import (
+    base_look,
     copy_portrait,
     delete_world_images,
     generate_avatar_bytes,
@@ -117,6 +118,7 @@ from .hakoniwa_images import (
     image_model_options,
     image_path,
     image_url,
+    look_reference_bytes,
     resident_image_urls,
     resolve_image_model,
     save_image,
@@ -134,6 +136,7 @@ from .providers import (
     image_generation_needs_click,
     novelai_aux_text_limited,
     novelai_main_text_limited,
+    resolve_image_provider,
 )
 from .real_world_lookup import web_search_configured
 from .session import DEFAULT_USER_ID, session_store
@@ -1447,6 +1450,8 @@ class HakoniwaService:
             if layered:
                 transformation = resident.get("transformation") or {}
                 base = str(transformation.get("tags") or "")
+                # 描き直しに添える参照画像は、タグの元にした姿の画像にそろえる
+                reference_look: dict[str, Any] = {"file": transformation.get("image")}
                 gender = logic.tags_gender(base) or logic.resident_gender(resident)
                 instruction = (
                     _dress_layer_instruction(resident)
@@ -1466,6 +1471,11 @@ class HakoniwaService:
                     or (str(resident.get("dress_tags") or "") if dress else "")
                     or str(resident.get("base_tags") or _source_base_tags(resident))
                 )
+                reference_look = (
+                    {"file": logic.memo_look_entry(resident).get("image")}
+                    if memo_tags
+                    else base_look(resident, dress=dress)
+                )
                 instruction = rule_instruction
             tags = await convert_change_to_tags(
                 instruction, base, novelai_model=novelai_model
@@ -1480,7 +1490,12 @@ class HakoniwaService:
                 else logic.ensure_gender_token(tags, gender)
             )
             try:
-                data = await self._generate_image(state, user_settings, tags)
+                data = await self._generate_image(
+                    state,
+                    user_settings,
+                    tags,
+                    reference=(world_id, resident, reference_look),
+                )
             except HakoniwaError:
                 failed += 1
                 continue
@@ -1969,13 +1984,25 @@ class HakoniwaService:
         state: dict[str, Any],
         user_settings: dict[str, Any],
         tags: str,
+        reference: tuple[str, dict[str, Any], dict[str, Any]] | None = None,
     ) -> bytes:
+        """立ち絵を1枚生成する。
+
+        reference は (世界 id, 住民, 姿)。NovelAI 以外では、その姿の画像を添えて
+        同じ人物・絵柄のまま描き直させる(NovelAI はタグだけで描くので読まない)。
+        """
         image_model = resolve_image_model(state, user_settings)
+        reference_bytes = (
+            look_reference_bytes(*reference)
+            if reference is not None and str(resolve_image_provider()) != "novelai"
+            else None
+        )
         try:
             return await generate_avatar_bytes(
                 tags,
                 image_model=image_model,
                 nsfw_mode=bool(user_settings.get("nsfw_mode")),
+                reference_bytes=reference_bytes,
             )
         except Exception as error:
             logger.warning(
@@ -2024,7 +2051,12 @@ class HakoniwaService:
                         )
                     tags = logic.ensure_gender_token(derived, gender)
                     updates["dress_tags"] = tags
-            data = await self._generate_image(state, user_settings, tags)
+            data = await self._generate_image(
+                state,
+                user_settings,
+                tags,
+                reference=(world_id, resident, base_look(resident)),
+            )
             filename = save_image(world_id, f"{variant}_{resident_id}", data)
             updates["avatar_image" if variant == "base" else "dress_image"] = filename
             async with async_session_factory() as db:
@@ -2184,7 +2216,12 @@ class HakoniwaService:
         resident = logic.find_resident(state, resident_id)
         body = logic.body_of(state, resident)
         tags = logic.ensure_gender_token(tags, logic.resident_gender(body))
-        data = await self._generate_image(state, user_settings, tags)
+        data = await self._generate_image(
+            state,
+            user_settings,
+            tags,
+            reference=(world_id, body, logic.own_look(state, body)),
+        )
         filename = save_image(world_id, f"tf_{body['id']}", data)
         return logic.set_transformation(
             state,

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from io import BytesIO
+from pathlib import Path
 from unittest.mock import ANY
 
 import pytest
@@ -67,7 +68,7 @@ def client(isolated_db, monkeypatch, tmp_path, llm_outputs) -> TestClient:
         db.commit()
     monkeypatch.setattr(settings, "history_images_dir", tmp_path / "history_images")
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         return _png()
 
     monkeypatch.setattr(service_module, "generate_avatar_bytes", fake_avatar)
@@ -391,6 +392,47 @@ def test_transform_fails_cleanly_when_tags_cannot_be_made(client: TestClient) ->
     assert response.json()["detail"]["error"] == "tag_conversion_failed"
     after = client.get(f"/api/hakoniwa/worlds/{world['id']}").json()
     assert after["events"] == []
+
+
+@pytest.mark.parametrize(
+    ("provider", "uses_reference"), [("openrouter", True), ("novelai", False)]
+)
+def test_transform_redraws_from_the_current_look_except_on_novelai(
+    client: TestClient, monkeypatch, provider, uses_reference
+) -> None:
+    """NovelAI 以外では、いまの姿の画像を添えて同じ人物・絵柄のまま描き直させる。"""
+    world = _create(client, ["aoi", "ren"])
+    path = f"/api/hakoniwa/worlds/{world['id']}"
+    references: list[bytes | None] = []
+    drawn = [_png(), b"\x89PNG second"]
+
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
+        references.append(reference_bytes)
+        return drawn[len(references) - 1]
+
+    monkeypatch.setattr(service_module, "resolve_image_provider", lambda: provider)
+    monkeypatch.setattr(service_module, "generate_avatar_bytes", fake_avatar)
+
+    async def convert(instruction, base_tags, *, novelai_model):
+        return "1girl, long black hair, blue dress"
+
+    monkeypatch.setattr(service_module, "convert_change_to_tags", convert)
+
+    for instruction in ("女性の姿に", "髪だけ銀色に"):
+        response = client.post(
+            f"{path}/residents/ren/transform", json={"instruction": instruction}
+        )
+        assert response.status_code == 200, response.text
+
+    if uses_reference:
+        bundled = (
+            Path(__file__).resolve().parents[3]
+            / "frontend/public/hakoniwa-assets/avatar_ren.png"
+        ).read_bytes()
+        # 1回目は同梱の立ち絵、2回目は1回目の変身の画像を添える
+        assert references == [bundled, drawn[0]]
+    else:
+        assert references == [None, None]
 
 
 @pytest.mark.parametrize("initial_look", ["transform", "dress"])
@@ -720,7 +762,7 @@ def test_rule_look_generates_one_resident_at_a_time(
     running = {"now": 0, "max": 0}
     captured: list[str] = []
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         running["now"] += 1
         running["max"] = max(running["max"], running["now"])
         captured.append(tags)
@@ -765,7 +807,7 @@ def test_rule_look_on_novelai_refuses_drawing_everyone_in_one_request(
     wid = world["id"]
     rule = _custom_rule(client, wid, appearance_tags="maid outfit")
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         return _png()
 
     monkeypatch.setattr(service_module, "generate_avatar_bytes", fake_avatar)
@@ -788,7 +830,7 @@ def test_chat_transform_on_novelai_waits_for_the_draw_click(
     )
     drawn: list[str] = []
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         drawn.append(tags)
         return _png()
 
@@ -823,7 +865,7 @@ def test_rule_look_for_one_resident_saves_each_time(
     wid = world["id"]
     rule = _custom_rule(client, wid, appearance_tags="maid outfit")
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         return _png()
 
     monkeypatch.setattr(service_module, "generate_avatar_bytes", fake_avatar)
@@ -855,7 +897,7 @@ def test_world_memo_look_is_planned_then_drawn_one_by_one(
     wid = world["id"]
     captured: list[str] = []
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         captured.append(tags)
         return _png()
 
@@ -916,7 +958,7 @@ def test_world_memo_look_differs_by_original_sex(
     wid = world["id"]
     captured: list[str] = []
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         captured.append(tags)
         return _png()
 
@@ -1039,7 +1081,7 @@ def test_body_changing_rule_look_sets_gender_token(
 
     captured: list[str] = []
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         captured.append(tags)
         return _png()
 
@@ -1975,7 +2017,7 @@ def test_event_looks_are_planned_once_then_drawn_one_by_one(
 ):
     drawn: list[str] = []
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         drawn.append(tags)
         return _png()
 

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 import uuid
@@ -36,6 +37,8 @@ from .portrait_generation import generate_portrait_bytes
 from .preset_sessions import portrait_png_bytes
 from .prompts import enhance_prompt_for_novelai
 from .providers import resolve_image_provider
+
+logger = logging.getLogger(__name__)
 
 _FILENAME = re.compile(r"^[a-z0-9_\-]+\.png$")
 _WORLD_ID = re.compile(r"^[0-9a-f\-]{8,64}$")
@@ -103,6 +106,61 @@ def look_url(
     return None
 
 
+def base_look(resident: dict[str, Any], *, dress: bool = False) -> dict[str, Any]:
+    """住民の通常の姿(dress なら、生成済みのドレス姿があればその姿)。
+
+    look_url / look_reference_bytes に渡す形({kind, file, bundled})で返す。
+    """
+    if dress and (resident.get("dress_image") or resident.get("source") == "preset"):
+        return {
+            "kind": "dress",
+            "file": resident.get("dress_image"),
+            "bundled": resident.get("source") == "preset"
+            and not resident.get("dress_image"),
+        }
+    return {
+        "kind": "base",
+        "file": resident.get("avatar_image"),
+        "bundled": resident.get("source") == "preset",
+    }
+
+
+def _bundled_asset_dirs() -> tuple[Path, ...]:
+    """同梱素材(hakoniwa-assets)を探すフォルダ。
+
+    開発時は frontend/public(画面に出している素材)、配布版はビルドを写した backend/static。
+    開発機の backend/static に古いビルドが残っていても、画面と同じ素材を先に使う。
+    """
+    backend_dir = Path(__file__).resolve().parents[2]
+    return (
+        backend_dir.parent / "frontend" / "public" / "hakoniwa-assets",
+        backend_dir / "static" / "hakoniwa-assets",
+    )
+
+
+def look_reference_bytes(
+    world_id: str, resident: dict[str, Any], look: dict[str, Any]
+) -> bytes | None:
+    """姿の画像を、立ち絵の描き直しに添える参照画像(PNG)として読む。無ければ None。"""
+    try:
+        if look.get("file"):
+            return portrait_png_bytes(image_path(world_id, str(look["file"])))
+        if look.get("bundled") and resident.get("preset_id"):
+            suffix = "_dress" if look.get("kind") == "dress" else ""
+            name = f"avatar_{resident['preset_id']}{suffix}.png"
+            for directory in _bundled_asset_dirs():
+                path = directory / name
+                if path.is_file():
+                    return portrait_png_bytes(path)
+    except (HakoniwaError, OSError, ValueError) as error:
+        logger.warning(
+            "Hakoniwa reference image unavailable: %s: %s",
+            type(error).__name__,
+            error,
+        )
+    return None
+
+
 def resident_image_urls(
     world_id: str, state: dict[str, Any], resident: dict[str, Any]
 ) -> dict[str, Any]:
@@ -110,11 +168,6 @@ def resident_image_urls(
     by_id = {item["id"]: item for item in state["residents"]}
     look = display_look(state, resident)
     owner = by_id.get(look["owner"], resident)
-    base_look = {
-        "kind": "base",
-        "file": resident.get("avatar_image"),
-        "bundled": resident.get("source") == "preset",
-    }
     dress_look = {
         "kind": "dress",
         "file": resident.get("dress_image"),
@@ -127,7 +180,7 @@ def resident_image_urls(
         "display_kind": look["kind"],
         "display_owner_id": look["owner"],
         "own_avatar_url": look_url(world_id, resident, own),
-        "avatar_url": look_url(world_id, resident, base_look),
+        "avatar_url": look_url(world_id, resident, base_look(resident)),
         "dress_avatar_url": look_url(world_id, resident, dress_look),
     }
 
@@ -277,21 +330,29 @@ def isolate_single_figure(data: bytes) -> bytes:
 
 
 async def generate_avatar_bytes(
-    tags: str, *, image_model: str, nsfw_mode: bool
+    tags: str,
+    *,
+    image_model: str,
+    nsfw_mode: bool,
+    reference_bytes: bytes | None = None,
 ) -> bytes:
     """全身の立ち絵を1枚生成する(V5 はアルファ透過、それ以外は白背景)。
+
+    reference_bytes(いまの姿の画像)は NovelAI 以外のときだけ添える。添えると、その画像の
+    人物と絵柄のまま描き直させる(ADV・キャラチャットと同じ指示)。NovelAI はタグだけで描く。
 
     NovelAI にはタグだけを送る(raw_prompt)。共通の接尾辞の「no before/after panels,
     no side-by-side comparison, no twins」のような英文は、タグのモデルでは否定が効かず
     その語に引っ張られて、同じ人物が横に2人並ぶ絵になりやすいため。重複を避ける語は
     ネガティブ側にだけ置く。それでも2人並んだときは、1人だけを中央に置き直す。
     """
+    provider = str(resolve_image_provider())
     data = await generate_portrait_bytes(
         tags=f"{tags.rstrip(', ')}, {AVATAR_POSE_TAGS}",
         nsfw_mode=nsfw_mode,
-        provider=resolve_image_provider(),
+        provider=provider,
         image_model=image_model,
-        reference_bytes=None,
+        reference_bytes=None if provider == "novelai" else reference_bytes,
         extra_negative=AVATAR_EXTRA_NEGATIVE,
         transparent_background=True,
         raw_prompt=True,

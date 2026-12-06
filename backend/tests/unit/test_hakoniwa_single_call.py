@@ -60,7 +60,7 @@ def drawn(monkeypatch) -> list[str]:
     """描いた絵のタグ(描いた枚数を数える)。"""
     images: list[str] = []
 
-    async def fake_avatar(tags, *, image_model, nsfw_mode):
+    async def fake_avatar(tags, *, image_model, nsfw_mode, reference_bytes=None):
         images.append(tags)
         return _png()
 

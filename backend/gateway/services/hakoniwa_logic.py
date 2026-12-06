@@ -680,12 +680,17 @@ def memo_look_status(state: dict[str, Any]) -> dict[str, Any] | None:
     )
 
 
+def memo_look_entry(resident: dict[str, Any]) -> dict[str, Any]:
+    """住民のメモの姿の記録(画像・タグなど)。無ければ空。"""
+    return (resident.get("memo_images") or {}).get(MEMO_LOOK_KEY) or {}
+
+
 def current_memo_look_tags(state: dict[str, Any], resident: dict[str, Any]) -> str:
     """住民のメモの姿のタグ(いまのメモで生成済みのときだけ。掟の姿の元にする)。"""
     source = _memo_source(state, resident)
     if source is None:
         return ""
-    entry = (resident.get("memo_images") or {}).get(MEMO_LOOK_KEY) or {}
+    entry = memo_look_entry(resident)
     if entry.get("image") and look_entry_is_current(entry, *source):
         return str(entry.get("tags") or "")
     return ""
