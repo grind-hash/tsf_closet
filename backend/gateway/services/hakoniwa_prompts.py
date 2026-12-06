@@ -2755,19 +2755,22 @@ def fusion_plan_prompts(
         "world rule or change of outfit: blend from these, never from an earlier "
         "look. current_form, when present, says what that source has been "
         "transformed into. world_facts, when present, are things this world takes "
-        "as having always been true about that source: treat them as the source's "
-        "real life, work and nature, ahead of age, job and personality wherever "
-        "they differ. A source with a life field is itself the result of an "
-        "earlier fusion and is one person now: use its life, way_of_speaking and "
-        "current look as that one person's, with its share.\n"
+        "as having always been true about that source and that still hold today: "
+        "treat them as the source's real life, work and nature, ahead of age, job "
+        "and personality wherever they differ. A source with a life field is "
+        "itself the result of an earlier fusion and is one person now: use its "
+        "life, way_of_speaking and current look as that one person's, with its "
+        "share.\n"
         "Blend them into ONE natural, believable adult person. The larger the "
         "share, the more of that source shows in the face, body, speech and life; "
         "every source must still be recognisable somewhere, though a source with a "
         "small share may show as just one small detail. Follow the instruction "
         "wherever it speaks; it wins over the shares.\n"
         "Fields:\n"
-        "gender: female or male, the sex of the one fused body (normally the main "
-        "source's body_sex unless the instruction says otherwise).\n"
+        "gender: female or male, the sex of the one fused body. When the request "
+        "names a default sex, use it unless the instruction explicitly asks for "
+        "another sex; when it names none, decide from the blend. Write the "
+        "appearance for that sex.\n"
         "gender_label: a special name for the gender in this world only when the "
         "instruction gives one; otherwise an empty string.\n"
         f"age: the apparent age as a short phrase such as {age_example}; always an "
@@ -2794,9 +2797,11 @@ def fusion_plan_prompts(
         f"about {HAKONIWA_TAGS_SUGGESTED_COUNT} tags: the age, hair, eyes, face and "
         "body features, then clothes and accessories, comma-separated on one line. "
         "It is one person in one body: never write tags for the number or sex of "
-        "people (1girl, 1boy, solo, 2girls, multiple girls, woman, man) because the "
-        "system adds them, and never tags for two people, twins, clones, extra "
-        "heads or extra limbs. Mixed traits on one body such as two-tone hair or "
+        "people (1girl, 1boy, solo, 2girls, multiple girls, woman, man, male focus, "
+        "bishounen, bishoujo) because the system adds them, and never tags for two "
+        "people, twins, clones, extra heads or extra limbs. Describe only the "
+        "person: never tags for the background, place, scenery, lighting, camera "
+        "angle or pose. Mixed traits on one body such as two-tone hair or "
         "heterochromia are welcome when they suit the blend.\n"
         f"Write age, job, personality, pronoun, voice, story and appearance in "
         f"{lang}; appearance_tags are always English.{chinese_rule} Inside the "
@@ -2810,6 +2815,14 @@ def fusion_plan_prompts(
     user_prompt = (
         f"Source residents:\n{json.dumps(sources, ensure_ascii=False, indent=1)}\n"
     )
+    main = next((item for item in sources if item.get("role") == "main"), None)
+    if main:
+        # 割合が主の住民がはっきりしているときは、体の性別の既定を Python で決めて伝える
+        # (伝えないと、割合の小さい住民の性別に寄ることがある)
+        user_prompt += (
+            f"Default sex of the fused body: {main['body_sex']} (the main "
+            "source's), unless the instruction asks for another.\n"
+        )
     user_prompt += (
         f"Instruction from the player: {json.dumps(instruction, ensure_ascii=False)}"
         if instruction

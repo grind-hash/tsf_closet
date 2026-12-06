@@ -67,6 +67,12 @@ def _fused_world(*, origin="event", weights=None):
     )
 
 
+def _listed(user: str) -> list[dict]:
+    """計画のプロンプトに載せた、融合する住民の一覧。"""
+    body = user.split("Source residents:\n")[1]
+    return json.JSONDecoder().raw_decode(body)[0]
+
+
 def _stub(monkeypatch, *outputs: str) -> list[tuple[str, str]]:
     """文章生成を差し替える。返り値は呼ばれた (system, user) の一覧。"""
     calls: list[tuple[str, str]] = []
@@ -235,9 +241,7 @@ class TestPlanFusion:
         )
 
         system, user = calls[0]
-        listed = json.loads(
-            user.split("Source residents:\n")[1].split("\nInstruction")[0]
-        )
+        listed = _listed(user)
         assert [
             (item["name"], item["share_percent"], item["role"]) for item in listed
         ] == [
@@ -250,6 +254,104 @@ class TestPlanFusion:
         assert "猫耳を生やす" in user
         # 名前は出させない
         assert '"name"' not in system
+
+    @pytest.mark.asyncio
+    async def test_scenery_and_other_sex_tags_are_dropped(self, monkeypatch):
+        state = _world("ritsu", "aoi", "tamako")
+        _stub(
+            monkeypatch,
+            json.dumps(
+                {
+                    **PLAN,
+                    "appearance_tags": "androgynous, bishounen, male focus, silver hair, "
+                    "witch hat, cafe interior, foliage, soft lighting, white background",
+                },
+                ensure_ascii=False,
+            ),
+        )
+
+        profile = await _plan(state, "ritsu", ["aoi", "tamako"])
+
+        # 女性の体に合わない性別のタグと、背景・光のタグは立ち絵の土台に残さない
+        assert (
+            profile["base_tags"] == "1girl, solo, androgynous, silver hair, witch hat"
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tags", "expected"),
+        [
+            # 先に書かれた長さにそろえる
+            (
+                "ash blonde hair, bob cut, long hair, blue eyes",
+                "ash blonde hair, bob cut, blue eyes",
+            ),
+            (
+                "long hair, black hair, two-tone hair, bob cut, hime cut",
+                "long hair, black hair, two-tone hair, hime cut",
+            ),
+            # 色が付いたタグは、長さの語だけを外して色を残す
+            (
+                "very long hair, silver hair, ash blonde bob cut, short brown hair",
+                "very long hair, silver hair, ash blonde hair, brown hair",
+            ),
+            # 長さがぶつかっていないタグ・髪以外の long / short はそのまま
+            (
+                "shoulder length hair, bob cut, long sleeves, short skirt",
+                "shoulder length hair, bob cut, long sleeves, short skirt",
+            ),
+            (
+                "long hair, very long hair, short sleeves, shorts",
+                "long hair, very long hair, short sleeves, shorts",
+            ),
+        ],
+    )
+    async def test_conflicting_hair_lengths_keep_the_first(
+        self, monkeypatch, tags, expected
+    ):
+        state = _world("ritsu", "aoi", "tamako")
+        _stub(
+            monkeypatch,
+            json.dumps({**PLAN, "appearance_tags": tags}, ensure_ascii=False),
+        )
+
+        profile = await _plan(state, "ritsu", ["aoi", "tamako"])
+
+        assert profile["base_tags"] == f"1girl, solo, {expected}"
+
+    @pytest.mark.asyncio
+    async def test_quote_marks_are_removed_from_the_texts(self, monkeypatch):
+        state = _world("ritsu", "aoi", "tamako")
+        _stub(
+            monkeypatch,
+            json.dumps(
+                {**PLAN, "voice": "明るい口調で、語尾を「〜だね」「〜だよ」で締める"},
+                ensure_ascii=False,
+            ),
+        )
+
+        profile = await _plan(state, "ritsu", ["aoi", "tamako"])
+
+        # 「」を残すと、この文を載せた先の生成で出力の JSON が壊れることがある
+        assert profile["voice"] == "明るい口調で、語尾を〜だね、〜だよで締める"
+
+    @pytest.mark.asyncio
+    async def test_default_sex_follows_a_clear_main_source(self, monkeypatch):
+        state = _world("ritsu", "aoi", "tamako")
+        calls = _stub(monkeypatch, json.dumps(PLAN, ensure_ascii=False))
+
+        await _plan(
+            state,
+            "ritsu",
+            ["aoi", "tamako"],
+            weights={"ritsu": 60, "aoi": 30, "tamako": 10},
+        )
+        await _plan(state, "ritsu", ["aoi", "tamako"])
+
+        # 割合が主の住民がはっきりしていれば、その体の性別を既定として伝える
+        assert "Default sex of the fused body: male" in calls[0][1]
+        # 均等なら既定は伝えず、混ぜ方から決めさせる
+        assert "Default sex of the fused body" not in calls[1][1]
 
     @pytest.mark.asyncio
     async def test_sources_use_the_look_and_facts_of_the_moment(self, monkeypatch):
@@ -271,12 +373,7 @@ class TestPlanFusion:
 
         await _plan(state, "ritsu", ["aoi", "tamako"])
 
-        listed = {
-            item["name"]: item
-            for item in json.loads(
-                calls[0][1].split("Source residents:\n")[1].split("\nInstruction")[0]
-            )
-        }
+        listed = {item["name"]: item for item in _listed(calls[0][1])}
         # 姿は最初のタグではなく、変身したいまの姿のタグ。変身の説明も添える
         assert listed["高瀬 葵"]["look_tags"] == "1girl, silver hair, cat ears, maid"
         assert listed["高瀬 葵"]["current_form"] == "猫耳のメイド"
@@ -305,9 +402,7 @@ class TestPlanFusion:
         await _plan(state, "fusion_1", ["ren"], weights={"fusion_1": 70, "ren": 30})
 
         user = calls[0][1]
-        listed = json.loads(
-            user.split("Source residents:\n")[1].split("\nInstruction")[0]
-        )
+        listed = _listed(user)
         # 控えている元の住民へは開かず、融合した住民のいまの姿と身の上を1人ぶんとして渡す
         assert [(item["name"], item["share_percent"]) for item in listed] == [
             ("九条 薫", 70),

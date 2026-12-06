@@ -1028,23 +1028,95 @@ class FusionPlanOutput(BaseModel):
         return value
 
 
+# 体の性別と食い違う、性別を表すタグ(元の住民の姿のタグから持ち込まれる)
+_OTHER_SEX_TAGS = {
+    "female": frozenset({"male focus", "bishounen", "otoko no ko"}),
+    "male": frozenset({"female focus", "bishoujo"}),
+}
+# 人物ではなく、場所・背景・光を表すタグ(立ち絵の土台になるタグには入れない)
+_SCENERY_TAG = re.compile(
+    r"(?:^|\s)(?:background|backdrop|lighting|interior|exterior|scenery|indoors|"
+    r"outdoors|sunlight|foliage)$",
+    re.IGNORECASE,
+)
+
+
+# 髪の長さを表す語(長さがぶつかったタグから外す)
+_HAIR_LENGTH_WORDS = frozenset(
+    {"very", "absurdly", "long", "short", "bob", "cut", "pixie", "hair"}
+)
+
+
+def _hair_length(tag: str) -> str:
+    """タグが表す髪の長さ("long" / "short")。長さを決めないタグは空文字。"""
+    words = set(tag.replace("_", " ").lower().split())
+    long_hair = "long" in words and "hair" in words
+    short_hair = ("short" in words and "hair" in words) or bool(
+        words & {"bob", "pixie"}
+    )
+    if long_hair == short_hair:
+        return ""
+    return "long" if long_hair else "short"
+
+
+def _one_hair_length(tags: list[str]) -> list[str]:
+    """長い髪と短い髪のタグが混ざっていたら、先に書かれた側の長さにそろえる。
+
+    元の住民の髪型を両方とも書いてくることがあり、そのままだと絵ごとに髪の長さが変わる。
+    ぶつかった側のタグは長さの語だけを外す(色が付いたタグは色を残す)。
+    """
+    chosen = next((length for tag in tags if (length := _hair_length(tag))), "")
+    result: list[str] = []
+    for tag in tags:
+        length = _hair_length(tag)
+        if not length or length == chosen:
+            result.append(tag)
+            continue
+        rest = [
+            word
+            for word in tag.replace("_", " ").split()
+            if word.lower() not in _HAIR_LENGTH_WORDS
+        ]
+        recolored = " ".join([*rest, "hair"])
+        if rest and recolored.lower() not in {item.lower() for item in tags}:
+            result.append(recolored)
+    return result
+
+
 def _fusion_tags(raw: str, gender: str) -> str | None:
-    """融合した住民の姿のタグ。人数・性別のタグを外し、体の性別のトークンと solo を先頭に置く。"""
+    """融合した住民の姿のタグ。人数・性別のタグを外し、体の性別のトークンと solo を先頭に置く。
+
+    体の性別と食い違う性別のタグと、背景・光のタグも外し、髪の長さを1つにそろえる。
+    """
     tags = clean_tags(raw)
     if not tags:
         return None
-    kept = [
-        tag
-        for tag in tags.split(", ")
-        if tag and not _PERSON_TAG.match(tag.replace("_", " "))
-    ]
+    other_sex = _OTHER_SEX_TAGS.get(gender, frozenset())
+    kept = []
+    for tag in tags.split(", "):
+        plain = tag.replace("_", " ").strip().lower()
+        if (
+            not plain
+            or _PERSON_TAG.match(plain)
+            or plain in other_sex
+            or _SCENERY_TAG.search(plain)
+        ):
+            continue
+        kept.append(tag)
+    kept = _one_hair_length(kept)
     if not kept:
         return None
     return set_gender_token(", ".join(["solo", *kept]), gender)
 
 
+# 文の中の引用符。話し方の見本などに書かれると、この文を載せた先の生成で、
+# 出力の JSON の区切りに書き写されて壊れることがある
+_QUOTE_MARKS = str.maketrans("", "", '「」『』"“”')
+
+
 def _fusion_text(value: Any, limit: int, language: str) -> str:
     text = " ".join(str(value).split()) if isinstance(value, str) else ""
+    text = text.replace("」「", "、").replace("』『", "、").translate(_QUOTE_MARKS)
     return _cut_at_sentence(normalize_output(text, language), limit)
 
 
