@@ -669,14 +669,27 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (loadedLanguage.current === language) return;
     loadedLanguage.current = language;
+    // 読み直しの途中で世界を閉じた・切り替えた、または言語をさらに切り替えたときは、
+    // 遅れて届いた結果を反映しない(閉じた世界が開き直されるのを防ぐ)
+    const isLatestLanguage = () => loadedLanguage.current === language;
     if (worldId) {
       void fetchHakoniwaWorld(worldId, language)
-        .then(setWorld)
-        .catch(() => {});
+        .then((loaded) => {
+          if (!isLatestLanguage()) return;
+          if (currentWorldIdRef.current !== worldId) return;
+          setWorld(loaded);
+        })
+        .catch((error: unknown) => {
+          console.warn("Failed to reload the hakoniwa world:", error);
+        });
     }
     void fetchHakoniwaCatalog(language)
-      .then(setCatalog)
-      .catch(() => {});
+      .then((loaded) => {
+        if (isLatestLanguage()) setCatalog(loaded);
+      })
+      .catch((error: unknown) => {
+        console.warn("Failed to reload the hakoniwa catalog:", error);
+      });
   }, [language, worldId]);
 
   const closeWorld = useCallback(() => {
