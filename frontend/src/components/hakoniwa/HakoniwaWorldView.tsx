@@ -5,6 +5,7 @@ import {
   type HakoniwaPanelTab,
   useHakoniwa,
 } from "../../contexts/HakoniwaContext";
+import { useSettings } from "../../contexts/SettingsContext";
 import { useAdventureBgm } from "../../hooks/useAdventureBgm";
 import { ROUTES } from "../../routes";
 import { readStorage, writeStorage } from "../../utils/storage";
@@ -43,6 +44,7 @@ function isPanelTab(value: string | null): value is HakoniwaPanelTab {
 /** 世界の画面: 左に部屋(ステージ)、右に年代記・住民・掟・設定のパネル */
 export default function HakoniwaWorldView({ worldId }: { worldId: string }) {
   const { t } = useTranslation();
+  const { state: settingsState } = useSettings();
   const navigate = useNavigate();
   const {
     world,
@@ -197,6 +199,17 @@ export default function HakoniwaWorldView({ worldId }: { worldId: string }) {
             </span>
           )}
           <HakoniwaActivityIndicator />
+          {/* OpenRouter など従量課金の構成では、通常プレイ・ADV と同じ累計の API 料金を出す */}
+          {settingsState.showCost && (
+            <span
+              className="hakoniwa-world__cost"
+              title={t("gameplay.apiCost")}
+              data-testid="hakoniwa-api-cost"
+            >
+              {t("gameplay.apiCost")}:{" "}
+              <strong>${settingsState.totalCost.toFixed(4)}</strong>
+            </span>
+          )}
           <HakoniwaBgmControl bgm={bgm} />
         </header>
 

@@ -891,6 +891,20 @@
   color: var(--hk-accent-strong);
 }
 
+.hakoniwa-world__cost {
+  padding: 2px 10px;
+  border: 1px solid var(--hk-border-strong);
+  border-radius: 999px;
+  color: var(--hk-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.hakoniwa-world__cost strong {
+  color: var(--hk-text);
+  font-variant-numeric: tabular-nums;
+}
+
 .hakoniwa-world__body {
   display: grid;
   flex: 1 1 auto;
