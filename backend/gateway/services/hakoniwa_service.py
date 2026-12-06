@@ -275,7 +275,6 @@ def _fusion_view(
             }
             for source in sources
         ],
-        "lost": [dict(item) for item in record.get("lost") or []],
         "memo_missing": fusion.memo_fusion_missing(state, resident),
     }
 
@@ -2492,7 +2491,7 @@ class HakoniwaService:
     ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
         """融合の本体(人物像づくり・立ち絵・融合の出来事・場面・違和感)。世界のロックの中で呼ぶ。
 
-        戻り値は (状態, 積んだ出来事, {resident_id, image_failed, lost})。
+        戻り値は (状態, 積んだ出来事, {resident_id, image_failed})。
         人物像を作れなければ状態を変えずに失敗する。立ち絵を作れなかったときは融合を
         反映したまま image_failed を返す(人物像の作り直しは文章をもう 1 回送ることになるため。
         立ち絵は「立ち絵を生成」で描き直せる)。
@@ -2569,11 +2568,7 @@ class HakoniwaService:
             rng,
         )
         new_events = [state["events"][-1]]
-        result = {
-            "resident_id": new_id,
-            "image_failed": image_failed,
-            "lost": [str(item["name"]) for item in outcome["lost"]],
-        }
+        result = {"resident_id": new_id, "image_failed": image_failed}
         if origin == "memo":
             return state, new_events, result
         if novelai_aux_text_limited():

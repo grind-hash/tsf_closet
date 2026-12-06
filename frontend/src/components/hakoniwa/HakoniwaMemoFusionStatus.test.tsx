@@ -127,7 +127,7 @@ describe("HakoniwaMemoFusionStatus", () => {
     expect(applyMemoFusion).toHaveBeenCalledWith(0);
   });
 
-  it("元の姿が上限を超える組は、失われる住民を確かめてから融合させる", () => {
+  it("融合している住民を含む組も、確認なしでそのまま融合させる", () => {
     const { applyMemoFusion } = setup(
       {
         planned: true,
@@ -149,7 +149,6 @@ describe("HakoniwaMemoFusionStatus", () => {
                 { id: "tamako", name: "タマコ", weight: 30, fused_day: 1 },
                 { id: "ren", name: "レン", weight: 50, fused_day: 3 },
               ],
-              lost: [],
             },
           },
           { id: "shiori", name: "シオリ", fusion: null },
@@ -158,10 +157,7 @@ describe("HakoniwaMemoFusionStatus", () => {
     );
     render(<HakoniwaMemoFusionStatus />);
     fireEvent.click(screen.getByRole("button", { name: "融合させる" }));
-    expect(applyMemoFusion).not.toHaveBeenCalled();
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/アオイの元の姿が失われ/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "融合させる" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(applyMemoFusion).toHaveBeenCalledWith(0);
   });
 });

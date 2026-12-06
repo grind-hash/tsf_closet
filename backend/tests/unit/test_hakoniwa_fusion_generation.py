@@ -252,20 +252,85 @@ class TestPlanFusion:
         assert '"name"' not in system
 
     @pytest.mark.asyncio
-    async def test_refusion_passes_the_current_fused_form(self, monkeypatch):
-        state = _fused_world()
+    async def test_sources_use_the_look_and_facts_of_the_moment(self, monkeypatch):
+        state = _world("ritsu", "aoi", "tamako")
+        state = logic.set_transformation(
+            state,
+            "aoi",
+            {
+                "description": "猫耳のメイド",
+                "tags": "1girl, silver hair, cat ears, maid",
+                "image": "transform_aoi.png",
+                "day": 1,
+            },
+        )
+        state, _ = logic.add_reality(
+            state, "tamako", "ずっと前から看護師として働いている"
+        )
         calls = _stub(monkeypatch, json.dumps(PLAN, ensure_ascii=False))
 
-        await _plan(state, "fusion_1", ["ren"])
+        await _plan(state, "ritsu", ["aoi", "tamako"])
+
+        listed = {
+            item["name"]: item
+            for item in json.loads(
+                calls[0][1].split("Source residents:\n")[1].split("\nInstruction")[0]
+            )
+        }
+        # 姿は最初のタグではなく、変身したいまの姿のタグ。変身の説明も添える
+        assert listed["高瀬 葵"]["look_tags"] == "1girl, silver hair, cat ears, maid"
+        assert listed["高瀬 葵"]["current_form"] == "猫耳のメイド"
+        # 住民の改変は、その住民の常識として渡す
+        assert listed["大島 珠子"]["world_facts"] == [
+            "ずっと前から看護師として働いている"
+        ]
+        assert "current_form" not in listed["九条 薫"]
+        assert "world_facts" not in listed["九条 薫"]
+
+    @pytest.mark.asyncio
+    async def test_refusion_blends_the_fused_resident_as_it_is_now(self, monkeypatch):
+        state = _fused_world()
+        state = logic.set_transformation(
+            state,
+            "fusion_1",
+            {
+                "description": "銀髪の魔女",
+                "tags": "1girl, solo, silver hair, witch hat",
+                "image": "transform_fusion.png",
+                "day": 2,
+            },
+        )
+        calls = _stub(monkeypatch, json.dumps(PLAN, ensure_ascii=False))
+
+        await _plan(state, "fusion_1", ["ren"], weights={"fusion_1": 70, "ren": 30})
 
         user = calls[0][1]
-        assert "already fused" in user
-        assert PROFILE["story"] in user
-        # 元の住民は4人。上限を超える1人は計画に渡さない
         listed = json.loads(
-            user.split("Source residents:\n")[1].split("\nSome of them")[0]
+            user.split("Source residents:\n")[1].split("\nInstruction")[0]
         )
-        assert len(listed) == 3
+        # 控えている元の住民へは開かず、融合した住民のいまの姿と身の上を1人ぶんとして渡す
+        assert [(item["name"], item["share_percent"]) for item in listed] == [
+            ("九条 薫", 70),
+            ("苑田 蓮", 30),
+        ]
+        fused = listed[0]
+        assert fused["look_tags"] == "1girl, solo, silver hair, witch hat"
+        assert fused["current_form"] == "銀髪の魔女"
+        assert fused["life"] == PROFILE["story"]
+        assert fused["way_of_speaking"] == PROFILE["voice"]
+        assert fused["job"] == PROFILE["job"]
+        assert "life" not in listed[1]
+        assert "高瀬 葵" not in user
+
+    @pytest.mark.asyncio
+    async def test_refusion_may_keep_a_stashed_pronoun(self, monkeypatch):
+        state = _fused_world()
+        _stub(monkeypatch, json.dumps({**PLAN, "pronoun": "僕"}, ensure_ascii=False))
+
+        profile = await _plan(state, "fusion_1", ["ren"])
+
+        # 融合した住民の一人称は「あたし」でも、控えている九条 薫の「僕」を選べる
+        assert profile["pronoun"] == "僕"
 
 
 class TestFusionNote:

@@ -354,9 +354,7 @@ export interface HakoniwaIntimacy {
   first_day: number | null;
 }
 
-/** 融合で保てる元の姿の数(超えた分は失われ、元に戻しても戻らない) */
-export const HAKONIWA_FUSION_SOURCES_MAX = 3;
-/** 1回の融合で、中心の住民と一緒に融合できる相手の数 */
+/** 1回の融合で、中心の住民と一緒に融合できる相手の数(融合は何度でも重ねられる) */
 export const HAKONIWA_FUSION_PARTNERS_MAX = 2;
 export const HAKONIWA_FUSION_INSTRUCTION_MAX = 500;
 
@@ -379,9 +377,8 @@ export interface HakoniwaFusion {
   /** 1つの人生として語る、混ざった身の上 */
   story: string;
   voice: string;
+  /** 控えている元の住民。融合を重ねても全員ぶん残る */
   sources: HakoniwaFusionSource[];
-  /** 融合を重ねて失われた元の姿(元に戻しても戻らない) */
-  lost: { id: string; name: string; day: number }[];
   /** 世界のメモで起こした融合の記述が、いまのメモから無くなっている */
   memo_missing: boolean;
 }
@@ -761,8 +758,6 @@ export interface HakoniwaFusionResult {
   resident_id: string;
   /** 立ち絵を作れなかった(融合は反映済み。あとで描き直せる) */
   image_failed: boolean;
-  /** この融合で失われた元の姿の名前 */
-  lost: string[];
   cost_usd: number | null;
 }
 

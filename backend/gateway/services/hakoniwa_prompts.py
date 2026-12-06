@@ -83,6 +83,7 @@ from .hakoniwa_logic import (
     tags_gender,
     transform_layer,
 )
+from .hakoniwa_scene import look_tags
 from .llm_json import SECTION_MARKER
 from .session_request_prompts import ADULT_CONTENT_RULE
 
@@ -2663,50 +2664,71 @@ def _fusion_role(weight: int, top: int, even: bool) -> str:
     return "trace"
 
 
-def fusion_source_entries(
-    sources: list[dict[str, Any]], language: str
+def fusion_member_entries(
+    state: dict[str, Any],
+    members: list[dict[str, Any]],
+    weights: dict[str, int],
+    language: str,
 ) -> list[dict[str, Any]]:
-    """融合の計画に渡す、元の住民の一覧(控えた時点の人物像と姿)。"""
-    weights = [int(item.get("weight") or 0) for item in sources]
-    top = max(weights, default=0)
-    even = top - min(weights, default=0) <= 2
+    """融合の計画に渡す、融合する住民の一覧(いまの人物像と、いま見えている姿)。
+
+    姿は最初のタグではなく、いま見えている姿(変身・掟・ドレスを含む)のタグ。変身の説明と
+    住民の改変も添える(姿のタグだけでは、職業や経歴が最初のプロフィールから作られる)。
+    すでに融合している住民は、控えている元の住民へは開かず、いまの1人として渡す
+    (融合のあとの指示・変身・改変で変わった姿と身の上を、割合どおりに混ぜさせるため)。
+    """
+    shares = [int(weights.get(member["id"], 0)) for member in members]
+    top = max(shares, default=0)
+    even = top - min(shares, default=0) <= 2
     entries = []
-    for item, weight in zip(sources, weights, strict=True):
-        resident = item["resident"]
-        text = resident_text(resident, language)
+    for member, share in zip(members, shares, strict=True):
+        text = resident_text(member, language)
         tags = [
-            tag.strip()
-            for tag in str((item.get("look") or {}).get("tags") or "").split(",")
-            if tag.strip()
+            tag.strip() for tag in look_tags(state, member).split(",") if tag.strip()
         ]
         entry = {
             "name": text["name"],
-            "share_percent": weight,
-            "role": _fusion_role(weight, top, even),
-            "body_sex": tags_gender(", ".join(tags)) or resident_gender(resident),
+            "share_percent": share,
+            "role": _fusion_role(share, top, even),
+            "body_sex": tags_gender(", ".join(tags)) or resident_gender(member),
             "age": text["age"],
             "job": text["job"],
             "personality": text["personality"],
             "first_person": text["pronoun"],
             "look_tags": ", ".join(tags[:HAKONIWA_FUSION_SOURCE_TAGS_MAX]),
         }
-        greetings = text.get("greetings") or []
-        if greetings:
-            entry["speech_sample"] = str(greetings[0])
+        transformation = current_transformation(state, member) or {}
+        description = str(transformation.get("description") or "").strip()
+        if description:
+            entry["current_form"] = description[:HAKONIWA_TRANSFORM_DESC_PROMPT_MAX]
+        facts = [
+            str(item["text"])[:HAKONIWA_REALITY_PROMPT_MAX]
+            for item in realities(member)
+            if str(item.get("text") or "").strip()
+        ]
+        if facts:
+            entry["world_facts"] = facts
+        fusion = member.get("fusion") if fusion_sources(member) else None
+        if fusion:
+            # 融合した住民は、1つの人生としての身の上と話し方を持っている
+            entry["life"] = str(fusion.get("story") or "")
+            entry["way_of_speaking"] = str(fusion.get("voice") or "")
+        else:
+            greetings = text.get("greetings") or []
+            if greetings:
+                entry["speech_sample"] = str(greetings[0])
         entries.append(entry)
     return entries
 
 
 def fusion_plan_prompts(
     sources: list[dict[str, Any]],
-    merged: list[dict[str, str]],
     instruction: str,
     language: str,
 ) -> tuple[str, str]:
     """融合した住民の人物像と姿を作らせるプロンプト。
 
-    sources は fusion_source_entries の一覧。merged は、すでに融合している住民が混ざるときの
-    その住民のいまの姿 [{name, look_tags, story}]。名前は出させない(Python で決める)。
+    sources は fusion_member_entries の一覧。名前は出させない(Python で決める)。
     """
     lang = response_language(language)
     pronoun_rule = (
@@ -2726,12 +2748,22 @@ def fusion_plan_prompts(
     system_prompt = (
         "You design one resident of a miniature world: the single person that "
         "results when several residents fuse into one body. You are given the "
-        "source residents as JSON (share_percent is how much of each goes into the "
-        "result; role sums that up as main, strong, light, trace, or equal) and an "
-        "optional instruction from the player.\n"
+        "source residents as JSON, each as they are right now (share_percent is how "
+        "much of each goes into the result; role sums that up as main, strong, "
+        "light, trace, or equal) and an optional instruction from the player.\n"
+        "look_tags are how a source looks at this moment, after any transformation, "
+        "world rule or change of outfit: blend from these, never from an earlier "
+        "look. current_form, when present, says what that source has been "
+        "transformed into. world_facts, when present, are things this world takes "
+        "as having always been true about that source: treat them as the source's "
+        "real life, work and nature, ahead of age, job and personality wherever "
+        "they differ. A source with a life field is itself the result of an "
+        "earlier fusion and is one person now: use its life, way_of_speaking and "
+        "current look as that one person's, with its share.\n"
         "Blend them into ONE natural, believable adult person. The larger the "
         "share, the more of that source shows in the face, body, speech and life; "
-        "every source must still be recognisable somewhere. Follow the instruction "
+        "every source must still be recognisable somewhere, though a source with a "
+        "small share may show as just one small detail. Follow the instruction "
         "wherever it speaks; it wins over the shares.\n"
         "Fields:\n"
         "gender: female or male, the sex of the one fused body (normally the main "
@@ -2778,12 +2810,6 @@ def fusion_plan_prompts(
     user_prompt = (
         f"Source residents:\n{json.dumps(sources, ensure_ascii=False, indent=1)}\n"
     )
-    if merged:
-        user_prompt += (
-            "Some of them are already fused. The fused forms standing here now "
-            "(keep what suits from their current look and life):\n"
-            f"{json.dumps(merged, ensure_ascii=False, indent=1)}\n"
-        )
     user_prompt += (
         f"Instruction from the player: {json.dumps(instruction, ensure_ascii=False)}"
         if instruction

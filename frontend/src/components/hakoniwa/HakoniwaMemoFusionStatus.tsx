@@ -1,13 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  HAKONIWA_FUSION_SOURCES_MAX,
-  type HakoniwaMemoFusionGroup,
-  type HakoniwaResident,
-} from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
-import ConfirmDialog from "../ui/ConfirmDialog";
-import { fusionOutcome, fusionShares } from "./fusionCast";
 
 const REASON_KEYS = {
   member_missing: "hakoniwa.memoFusion.reasonMissing",
@@ -23,16 +16,11 @@ export default function HakoniwaMemoFusionStatus() {
   const { t } = useTranslation();
   const { world, busy, playbackQueue, planMemoFusion, applyMemoFusion } =
     useHakoniwa();
-  const [confirmLost, setConfirmLost] = useState<{
-    index: number;
-    names: string;
-  } | null>(null);
   // 押した組だけを進行中の表示にする
   const [applying, setApplying] = useState<number | null>(null);
   if (!world) return null;
   const memoFusion = world.memo_fusion ?? { planned: true, groups: [] };
   const locked = busy !== null || playbackQueue.length > 0;
-  const join = (names: string[]) => names.join(t("hakoniwa.panel.listJoin"));
 
   if (busy === "memoFusion") {
     return (
@@ -60,33 +48,9 @@ export default function HakoniwaMemoFusionStatus() {
     );
   }
 
-  /** この組を融合させると失われる元の姿の名前(無ければ空) */
-  const lostNames = (group: HakoniwaMemoFusionGroup) => {
-    const members = group.resident_ids
-      .map((id) => world.residents.find((item) => item.id === id))
-      .filter((item): item is HakoniwaResident => item !== undefined);
-    const ids = members.map((item) => item.id);
-    const shares =
-      Object.keys(group.weights).length > 0
-        ? group.weights
-        : fusionShares(ids, null);
-    return fusionOutcome(members, shares, world.day).lost.map(
-      (item) => item.name,
-    );
-  };
-
   const apply = (index: number) => {
     setApplying(index);
     applyMemoFusion(index);
-  };
-
-  const handleApply = (group: HakoniwaMemoFusionGroup) => {
-    const lost = lostNames(group);
-    if (lost.length > 0) {
-      setConfirmLost({ index: group.index, names: join(lost) });
-    } else {
-      apply(group.index);
-    }
   };
 
   return (
@@ -129,7 +93,7 @@ export default function HakoniwaMemoFusionStatus() {
                 <button
                   type="button"
                   className="hakoniwa-button hakoniwa-button--primary"
-                  onClick={() => handleApply(group)}
+                  onClick={() => apply(group.index)}
                   disabled={locked}
                 >
                   {busy === "fusion" && applying === group.index ? (
@@ -154,24 +118,6 @@ export default function HakoniwaMemoFusionStatus() {
       {memoFusion.groups.length > 0 && (
         <p className="hakoniwa-note">{t("hakoniwa.memoFusion.note")}</p>
       )}
-      <ConfirmDialog
-        open={confirmLost !== null}
-        title={t("hakoniwa.fusion.lostTitle")}
-        confirmLabel={t("hakoniwa.fusion.run")}
-        cancelLabel={t("hakoniwa.residentForm.cancel")}
-        onCancel={() => setConfirmLost(null)}
-        onConfirm={() => {
-          if (confirmLost) apply(confirmLost.index);
-          setConfirmLost(null);
-        }}
-      >
-        <p>
-          {t("hakoniwa.fusion.lostBody", {
-            max: HAKONIWA_FUSION_SOURCES_MAX,
-            names: confirmLost?.names ?? "",
-          })}
-        </p>
-      </ConfirmDialog>
     </div>
   );
 }

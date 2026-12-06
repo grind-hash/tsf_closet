@@ -1,25 +1,30 @@
 import { describe, expect, it } from "vitest";
 import type { HakoniwaResident } from "../../apis/hakoniwa";
-import { fusionOutcome, fusionShares, splitPercent } from "./fusionCast";
+import {
+  fusionMainMember,
+  fusionShares,
+  headCount,
+  splitPercent,
+} from "./fusionCast";
 
 function resident(
   id: string,
   name: string,
-  sources: {
-    id: string;
-    name: string;
-    weight: number;
-    fused_day: number;
-  }[] = [],
+  sourceIds: string[] = [],
 ): HakoniwaResident {
   return {
     id,
     name,
     fusion:
-      sources.length > 0
+      sourceIds.length > 0
         ? {
-            sources: sources.map((source) => ({ ...source, avatar_url: null })),
-            lost: [],
+            sources: sourceIds.map((sourceId) => ({
+              id: sourceId,
+              name: sourceId,
+              weight: Math.floor(100 / sourceIds.length),
+              fused_day: 1,
+              avatar_url: null,
+            })),
           }
         : null,
   } as unknown as HakoniwaResident;
@@ -56,54 +61,33 @@ describe("fusionShares", () => {
   });
 });
 
-describe("fusionOutcome", () => {
+describe("fusionMainMember", () => {
   const aoi = resident("aoi", "アオイ");
   const ren = resident("ren", "レン");
-  const shiori = resident("shiori", "シオリ");
 
   it("名前は割合が最大の住民から。同じ割合なら中心の住民", () => {
-    expect(fusionOutcome([aoi, ren], { aoi: 50, ren: 50 }, 2).name).toBe(
+    expect(fusionMainMember([aoi, ren], { aoi: 50, ren: 50 }).name).toBe(
       "アオイ",
     );
-    expect(fusionOutcome([aoi, ren], { aoi: 30, ren: 70 }, 2).name).toBe(
+    expect(fusionMainMember([aoi, ren], { aoi: 30, ren: 70 }).name).toBe(
       "レン",
     );
   });
+});
 
-  it("ふつうの住民どうしなら、今日の姿として全員が残る", () => {
-    const outcome = fusionOutcome(
-      [aoi, ren, shiori],
-      { aoi: 34, ren: 33, shiori: 33 },
-      4,
-    );
-    expect(outcome.lost).toEqual([]);
-    expect(outcome.kept.map((item) => [item.id, item.weight])).toEqual([
-      ["aoi", 34],
-      ["ren", 33],
-      ["shiori", 33],
-    ]);
-    expect(outcome.kept.every((item) => item.fusedDay === 4)).toBe(true);
+describe("headCount", () => {
+  it("融合した住民は、控えている元の住民の人数で数える", () => {
+    expect(
+      headCount([
+        resident("fusion_2", "タマコ", ["aoi", "tamako", "ren", "shiori"]),
+        resident("ritsu", "リツ"),
+      ]),
+    ).toBe(5);
   });
 
-  it("融合している住民は元の住民へ開き、上限を超えたら古い順(同じ日は割合の小さい順)に失う", () => {
-    const fused = resident("fusion_2", "タマコ", [
-      { id: "aoi", name: "アオイ", weight: 20, fused_day: 1 },
-      { id: "tamako", name: "タマコ", weight: 30, fused_day: 1 },
-      { id: "ren", name: "レン", weight: 50, fused_day: 3 },
-    ]);
-    const outcome = fusionOutcome(
-      [fused, shiori],
-      { fusion_2: 50, shiori: 50 },
-      5,
-    );
-    expect(outcome.name).toBe("タマコ");
-    expect(outcome.lost.map((item) => item.name)).toEqual(["アオイ"]);
+  it("融合していなければ住民の数と同じ", () => {
     expect(
-      outcome.kept.map((item) => [item.id, item.weight, item.fusedDay]),
-    ).toEqual([
-      ["tamako", 17, 1],
-      ["ren", 28, 3],
-      ["shiori", 55, 5],
-    ]);
+      headCount([resident("aoi", "アオイ"), resident("ren", "レン")]),
+    ).toBe(2);
   });
 });

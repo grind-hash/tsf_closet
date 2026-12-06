@@ -50,7 +50,6 @@ from ..consts.hakoniwa_fusion import (
     HAKONIWA_FUSION_AGE_MAX,
     HAKONIWA_FUSION_JOB_MAX,
     HAKONIWA_FUSION_PRONOUN_MAX,
-    HAKONIWA_FUSION_SOURCE_TAGS_MAX,
     HAKONIWA_FUSION_STORY_MAX,
     HAKONIWA_FUSION_VOICE_MAX,
     HAKONIWA_MEMO_FUSION_GROUPS_MAX,
@@ -104,8 +103,8 @@ from .hakoniwa_prompts import (
     event_look_prompts,
     event_system_prompt,
     event_user_prompt,
+    fusion_member_entries,
     fusion_plan_prompts,
-    fusion_source_entries,
     greeting_prompts,
     invite_event_prompts,
     invite_plan_prompts,
@@ -121,7 +120,7 @@ from .hakoniwa_prompts import (
     transform_tags_prompts,
 )
 from .hakoniwa_random import name_key
-from .hakoniwa_scene import SceneAction, look_tags
+from .hakoniwa_scene import SceneAction
 from .hakoniwa_text import SIMPLIFIED_ONLY_CHARS, normalize_output
 from .llm_json import (
     extract_json_object,
@@ -1108,31 +1107,21 @@ async def plan_fusion(
 ) -> dict[str, str]:
     """融合した住民の人物像と姿を作る(hakoniwa_fusion.fuse_residents の profile)。
 
-    outcome は hakoniwa_fusion.fusion_outcome の結果(割合が最大の住民と、残る元の住民)。
-    生成に失敗したら HakoniwaError(定型の人物像では埋めない)。
+    outcome は hakoniwa_fusion.fusion_outcome の結果(割合が最大の住民・住民ごとの割合・
+    元の住民の控え)。材料は融合する住民のいまの姿と人物像で、すでに融合している住民も
+    いまの1人として混ぜる。生成に失敗したら HakoniwaError(定型の人物像では埋めない)。
     """
     members = [find_resident(state, member_id) for member_id in member_ids]
     main = find_resident(state, outcome["main_id"])
-    sources = outcome["sources"]
-    # すでに融合している住民が混ざるときは、その住民のいまの姿と身の上も渡す
-    merged = [
-        {
-            "name": resident_name(member, language),
-            "look_tags": ", ".join(
-                look_tags(state, member).split(", ")[:HAKONIWA_FUSION_SOURCE_TAGS_MAX]
-            ),
-            "life": str((member.get("fusion") or {}).get("story") or ""),
-            "first_person": str(resident_text(member, language)["pronoun"]),
-        }
-        for member in members
-        if fusion_sources(member)
-    ]
+    # 一人称は、控えている元の住民のものも選べる
     pronouns = {
         str(resident_text(resident, language)["pronoun"])
-        for resident in [*members, *(item["resident"] for item in sources)]
+        for resident in [*members, *(item["resident"] for item in outcome["sources"])]
     } - {""}
     system_prompt, user_prompt = fusion_plan_prompts(
-        fusion_source_entries(sources, language), merged, instruction, language
+        fusion_member_entries(state, members, outcome["weights"], language),
+        instruction,
+        language,
     )
 
     async def generate(system: str, user: str) -> str:

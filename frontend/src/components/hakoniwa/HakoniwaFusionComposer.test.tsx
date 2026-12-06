@@ -147,14 +147,13 @@ describe("HakoniwaFusionComposer", () => {
     expect(runButton().disabled).toBe(true);
   });
 
-  it("元の姿が上限を超える融合は、失われる住民を名指しで確かめてから進める", () => {
+  it("融合した住民にさらに相手を足すときも、確認なしでそのまま融合させる", () => {
     const fused = resident("fusion_1", "タマコ", {
       fusion: {
         day: 3,
         origin: "event",
         story: "",
         memo_missing: false,
-        lost: [],
         sources: [
           { id: "aoi", name: "アオイ", weight: 20, fused_day: 1 },
           { id: "tamako", name: "タマコ", weight: 30, fused_day: 1 },
@@ -165,14 +164,15 @@ describe("HakoniwaFusionComposer", () => {
     const { fuse } = setup([fused, shiori], { day: 5 });
     render(<HakoniwaFusionComposer resident={fused} />);
     fireEvent.click(chip("シオリ"));
-    expect(screen.getByText(/この融合ではアオイの元の姿が失われ/)).toBeTruthy();
+    expect(screen.getByText(/融合を何度重ねても/)).toBeTruthy();
 
     fireEvent.click(runButton());
-    expect(fuse).not.toHaveBeenCalled();
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/アオイの元の姿が失われ/)).toBeTruthy();
-    fireEvent.click(within(dialog).getByRole("button", { name: "融合させる" }));
-    expect(fuse).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(fuse).toHaveBeenCalledWith("fusion_1", {
+      partnerIds: ["shiori"],
+      instruction: "",
+      weights: null,
+    });
   });
 
   it("融合した住民は元の住民の一覧を出し、確かめてから元に戻す", () => {
@@ -182,7 +182,6 @@ describe("HakoniwaFusionComposer", () => {
         origin: "memo",
         story: "カフェで働きながら大学に通っている",
         memo_missing: true,
-        lost: [{ id: "tamako", name: "タマコ", day: 4 }],
         sources: [
           { id: "aoi", name: "アオイ", weight: 60, fused_day: 2 },
           { id: "ren", name: "レン", weight: 40, fused_day: 2 },
@@ -197,7 +196,6 @@ describe("HakoniwaFusionComposer", () => {
     expect(within(sources).getByText("40%")).toBeTruthy();
     expect(within(sources).getAllByText("2日目の姿")).toHaveLength(2);
     expect(screen.getByText(/カフェで働きながら/)).toBeTruthy();
-    expect(screen.getByText(/失われた元の姿: タマコ/)).toBeTruthy();
     expect(
       screen.getByText(/メモから融合の記述がなくなっています/),
     ).toBeTruthy();
@@ -207,9 +205,6 @@ describe("HakoniwaFusionComposer", () => {
     const dialog = screen.getByRole("dialog");
     expect(
       within(dialog).getByText(/会話・好感度・変身・記録は残りません/),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByText(/タマコは元の姿が失われている/),
     ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "戻す" }));
     expect(releaseFusion).toHaveBeenCalledWith("fusion_1");

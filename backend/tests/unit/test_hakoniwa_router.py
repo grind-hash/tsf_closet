@@ -2481,7 +2481,6 @@ def test_fusion_merges_residents_and_releases_them(
     fused_id = body["resident_id"]
     assert [r["id"] for r in body["world"]["residents"]] == [fused_id, "ren"]
     assert body["image_failed"] is False
-    assert body["lost"] == []
     fused = _resident(body["world"], fused_id)
     # 名前は割合が最大の住民から引き継ぎ、人数のタグは体の性別のトークンに置き換える
     assert fused["name"] == "九条 薫"
@@ -2593,7 +2592,7 @@ def test_fusion_stays_when_the_portrait_fails(
     assert _resident(redrawn.json()["world"], fused_id)["avatar_url"]
 
 
-def test_repeated_fusion_reports_the_lost_original(
+def test_repeated_fusion_keeps_every_original(
     client: TestClient, llm_outputs: list
 ) -> None:
     world = _create(client, ["ritsu", "aoi", "tamako", "ren"])
@@ -2604,11 +2603,16 @@ def test_repeated_fusion_reports_the_lost_original(
 
     second = _fuse(client, wid, first["resident_id"], ["ren"]).json()
 
-    # 元の姿は3人ぶんまで。4人目が混ざると、割合の小さい1人が失われる
-    assert len(second["lost"]) == 1
+    # 3人で融合した住民にもう1人足しても、元の住民は全員ぶん控えている
+    assert "lost" not in second
     fused = _resident(second["world"], second["resident_id"])
-    assert len(fused["fusion"]["sources"]) == 3
-    assert [item["name"] for item in fused["fusion"]["lost"]] == second["lost"]
+    assert [item["id"] for item in fused["fusion"]["sources"]] == [
+        "ritsu",
+        "aoi",
+        "tamako",
+        "ren",
+    ]
+    assert "lost" not in fused["fusion"]
     assert sum(item["weight"] for item in fused["fusion"]["sources"]) == 100
     assert [r["id"] for r in second["world"]["residents"]] == [second["resident_id"]]
     # 住民が1人になっても、1日は進められる
@@ -2621,7 +2625,7 @@ def test_repeated_fusion_reports_the_lost_original(
         f"/api/hakoniwa/worlds/{wid}/residents/{second['resident_id']}/fusion/release",
         json={},
     ).json()
-    assert len(released["resident_ids"]) == 3
+    assert released["resident_ids"] == ["ritsu", "aoi", "tamako", "ren"]
 
 
 def test_memo_fusion_is_read_then_applied_by_button(

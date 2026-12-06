@@ -577,14 +577,6 @@ class HakoniwaFusionSource(BaseModel):
     avatar_url: str | None = Field(None, description="控えた時点の姿")
 
 
-class HakoniwaFusionLost(BaseModel):
-    """融合を重ねて失われた元の姿(元に戻しても戻らない)。"""
-
-    id: str
-    name: str
-    day: int
-
-
 class HakoniwaFusion(BaseModel):
     day: int
     origin: Literal["event", "memo"] = Field(
@@ -594,7 +586,6 @@ class HakoniwaFusion(BaseModel):
     story: str = Field("", description="1つの人生として語る、混ざった身の上")
     voice: str = Field("", description="話し方の要約")
     sources: list[HakoniwaFusionSource]
-    lost: list[HakoniwaFusionLost] = Field(default_factory=list)
     memo_missing: bool = Field(
         False,
         description="世界のメモで起こした融合の記述が、いまのメモから無くなっている",
@@ -1122,9 +1113,6 @@ class HakoniwaFusionResponse(BaseModel):
     resident_id: str = Field(..., description="融合した住民の id")
     image_failed: bool = Field(
         False, description="立ち絵を作れなかった(融合は反映済み。あとで描き直せる)"
-    )
-    lost: list[str] = Field(
-        default_factory=list, description="この融合で失われた元の姿の名前"
     )
     cost_usd: float | None = None
 

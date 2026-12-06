@@ -22,9 +22,7 @@ from ..consts.hakoniwa import (
 from ..consts.hakoniwa_fusion import (
     HAKONIWA_FORMER_RESIDENTS_MAX,
     HAKONIWA_FUSION_INSTRUCTION_MAX,
-    HAKONIWA_FUSION_LOST_MAX,
     HAKONIWA_FUSION_PARTNERS_MAX,
-    HAKONIWA_FUSION_SOURCES_MAX,
     HAKONIWA_FUSION_WEIGHT_MAX,
     HAKONIWA_FUSION_WEIGHT_MIN,
     HAKONIWA_MEMO_FUSION_MARKERS,
@@ -181,7 +179,7 @@ def flatten_sources(
     """融合する住民を、元の住民の控えの並びにする。
 
     すでに融合している住民は、控えている元の住民へ開く(割合は掛け合わせる)。
-    割合は整える前の値(合計は 100 と限らない)。
+    割合は整える前の値(端数があり、合計は 100 と限らない)。
     """
     flat: list[dict[str, Any]] = []
     for member_id in member_ids:
@@ -198,62 +196,28 @@ def flatten_sources(
     return flat
 
 
-def trim_sources(
-    sources: list[dict[str, Any]], day: int, language: str
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """元の姿を上限まで残し、(残る控え, 失われる住民 [{id, name, day}]) を返す。
-
-    超えた分は、融合した日が古い順(同じ日なら割合が小さい順)に失われる。
-    残る控えの割合は合計 100 にそろえ直す。
-    """
-    overflow = len(sources) - HAKONIWA_FUSION_SOURCES_MAX
-    dropped: set[int] = set()
-    if overflow > 0:
-        order = sorted(
-            range(len(sources)),
-            key=lambda index: (
-                _int(sources[index].get("fused_day")),
-                float(sources[index].get("weight") or 0),
-                index,
-            ),
-        )
-        dropped = set(order[:overflow])
-    kept = [
-        deepcopy(item) for index, item in enumerate(sources) if index not in dropped
-    ]
-    shares = _split_percent([float(item.get("weight") or 0) for item in kept])
-    for item, share in zip(kept, shares, strict=True):
-        item["weight"] = share
-    lost = [
-        {
-            "id": str(sources[index]["resident"].get("id") or ""),
-            "name": logic.resident_name(sources[index]["resident"], language),
-            "day": day,
-        }
-        for index in sorted(dropped)
-    ]
-    return kept, lost
-
-
 def fusion_outcome(
     state: dict[str, Any],
     member_ids: list[str],
     weights: dict[str, int],
     language: str,
 ) -> dict[str, Any]:
-    """融合の結果の見通し {main_id, name, sources, lost}。
+    """融合の結果の見通し {main_id, name, weights, sources}。
 
-    name は割合が最大の住民の名前。sources は残る控え、lost は失われる元の住民。
+    name は割合が最大の住民の名前。weights は融合する住民(いまの姿)ごとの割合。
+    sources は元の住民の控え(割合は合計 100)。融合を重ねても控えは減らさない
+    (元に戻すと全員が戻る)。
     """
     main_id = main_member_id(member_ids, weights)
-    sources, lost = trim_sources(
-        flatten_sources(state, member_ids, weights), _day(state), language
-    )
+    sources = flatten_sources(state, member_ids, weights)
+    shares = _split_percent([float(item.get("weight") or 0) for item in sources])
+    for item, share in zip(sources, shares, strict=True):
+        item["weight"] = share
     return {
         "main_id": main_id,
         "name": logic.resident_name(logic.find_resident(state, main_id), language),
+        "weights": dict(weights),
         "sources": sources,
-        "lost": lost,
     }
 
 
@@ -387,11 +351,9 @@ def fuse_residents(
 
     new_state = deepcopy(state)
     former = dict(new_state.get("former_residents") or {})
-    carried_lost: list[dict[str, Any]] = []
     for member in members:
         member_id = member["id"]
         former[member_id] = _former_record(state, member)
-        carried_lost.extend((member.get("fusion") or {}).get("lost") or [])
         relations = logic.detach_resident(new_state, member_id)
         if member_id in sources:
             # 一緒に融合する住民どうしの値は、それぞれの控えのエントリに残っている
@@ -428,7 +390,6 @@ def fuse_residents(
             "story": str(profile.get("story") or ""),
             "voice": str(profile.get("voice") or ""),
             "sources": outcome["sources"],
-            "lost": [*carried_lost, *outcome["lost"]][-HAKONIWA_FUSION_LOST_MAX:],
         },
     )
     for other in new_state["residents"]:

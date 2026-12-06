@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import {
   HAKONIWA_FUSION_INSTRUCTION_MAX,
   HAKONIWA_FUSION_PARTNERS_MAX,
-  HAKONIWA_FUSION_SOURCES_MAX,
   type HakoniwaResident,
   hakoniwaMediaUrl,
 } from "../../apis/hakoniwa";
@@ -16,7 +15,7 @@ import {
   FUSION_WEIGHT_MAX,
   FUSION_WEIGHT_MIN,
   FUSION_WEIGHT_STEP,
-  fusionOutcome,
+  fusionMainMember,
   fusionShares,
 } from "./fusionCast";
 import HakoniwaPortrait from "./HakoniwaPortrait";
@@ -27,8 +26,8 @@ interface HakoniwaFusionComposerProps {
 
 /**
  * 住民パネルの「融合」: 選んだ住民と溶け合って 1 人の住民になる。
- * 元の住民は控えておき、融合した住民のパネルから元に戻せる。控えられる元の姿には上限があり、
- * 超える融合では失われる住民を確認してから進める。
+ * 元の住民は控えておき、融合した住民のパネルから元に戻せる。融合した住民をさらに融合させても、
+ * 元の住民は全員ぶん控える。
  */
 export default function HakoniwaFusionComposer({
   resident,
@@ -46,7 +45,6 @@ export default function HakoniwaFusionComposer({
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [useWeights, setUseWeights] = useState(false);
   const [weights, setWeights] = useState<Record<string, number>>({});
-  const [confirmLost, setConfirmLost] = useState(false);
   const [confirmRelease, setConfirmRelease] = useState(false);
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -70,7 +68,7 @@ export default function HakoniwaFusionComposer({
     members.map((item) => item.id),
     useWeights ? weights : null,
   );
-  const outcome = fusionOutcome(members, shares, world.day);
+  const fusedName = fusionMainMember(members, shares).name;
   const swappedCandidates = candidates.filter((item) => item.swapped_with);
   const selfSwapped = resident.swapped_with !== null;
   const locked = busy !== null || playbackQueue.length > 0;
@@ -104,12 +102,6 @@ export default function HakoniwaFusionComposer({
     });
   };
 
-  const handleRun = () => {
-    if (!ready) return;
-    if (outcome.lost.length > 0) setConfirmLost(true);
-    else start();
-  };
-
   return (
     <>
       {fusion && (
@@ -120,11 +112,16 @@ export default function HakoniwaFusionComposer({
           <ul className="hakoniwa-fusion__sources" aria-labelledby={sourcesId}>
             {fusion.sources.map((source) => (
               <li key={source.id} className="hakoniwa-fusion__source">
-                <HakoniwaPortrait
-                  src={hakoniwaMediaUrl(source.avatar_url)}
-                  alt=""
-                  className="hakoniwa-directive__face"
-                />
+                {source.avatar_url ? (
+                  <HakoniwaPortrait
+                    src={hakoniwaMediaUrl(source.avatar_url)}
+                    alt=""
+                    className="hakoniwa-directive__face"
+                  />
+                ) : (
+                  // 立ち絵の無い住民も、名前の列がそろうように顔の枠だけ置く
+                  <span className="hakoniwa-directive__face" aria-hidden />
+                )}
                 <span className="hakoniwa-fusion__source-name">
                   {source.name}
                 </span>
@@ -140,13 +137,6 @@ export default function HakoniwaFusionComposer({
           {fusion.story && (
             <p className="hakoniwa-note">
               {t("hakoniwa.fusion.story", { story: fusion.story })}
-            </p>
-          )}
-          {fusion.lost.length > 0 && (
-            <p className="hakoniwa-note hakoniwa-note--warning">
-              {t("hakoniwa.fusion.lostList", {
-                names: join(fusion.lost.map((item) => item.name)),
-              })}
             </p>
           )}
           {fusion.memo_missing && (
@@ -233,7 +223,7 @@ export default function HakoniwaFusionComposer({
           {candidates.length === 0
             ? t("hakoniwa.fusion.noCandidates")
             : partners.length > 0
-              ? t("hakoniwa.fusion.nameNote", { name: outcome.name })
+              ? t("hakoniwa.fusion.nameNote", { name: fusedName })
               : t("hakoniwa.fusion.partnersEmpty")}
         </p>
       )}
@@ -296,18 +286,10 @@ export default function HakoniwaFusionComposer({
           <p className="hakoniwa-note">{t("hakoniwa.fusion.weightsNote")}</p>
         </div>
       )}
-      {ready && outcome.lost.length > 0 && (
-        <p className="hakoniwa-note hakoniwa-note--warning">
-          {t("hakoniwa.fusion.lostWarning", {
-            max: HAKONIWA_FUSION_SOURCES_MAX,
-            names: join(outcome.lost.map((item) => item.name)),
-          })}
-        </p>
-      )}
       <button
         type="button"
         className="hakoniwa-button hakoniwa-button--primary"
-        onClick={handleRun}
+        onClick={start}
         disabled={!ready || locked}
       >
         {busy === "fusion" ? (
@@ -325,24 +307,6 @@ export default function HakoniwaFusionComposer({
         )}
       </p>
 
-      <ConfirmDialog
-        open={confirmLost}
-        title={t("hakoniwa.fusion.lostTitle")}
-        confirmLabel={t("hakoniwa.fusion.run")}
-        cancelLabel={t("hakoniwa.residentForm.cancel")}
-        onCancel={() => setConfirmLost(false)}
-        onConfirm={() => {
-          setConfirmLost(false);
-          start();
-        }}
-      >
-        <p>
-          {t("hakoniwa.fusion.lostBody", {
-            max: HAKONIWA_FUSION_SOURCES_MAX,
-            names: join(outcome.lost.map((item) => item.name)),
-          })}
-        </p>
-      </ConfirmDialog>
       {fusion && (
         <ConfirmDialog
           open={confirmRelease}
@@ -360,13 +324,6 @@ export default function HakoniwaFusionComposer({
               names: join(fusion.sources.map((item) => item.name)),
             })}
           </p>
-          {fusion.lost.length > 0 && (
-            <p>
-              {t("hakoniwa.fusion.releaseLost", {
-                names: join(fusion.lost.map((item) => item.name)),
-              })}
-            </p>
-          )}
         </ConfirmDialog>
       )}
     </>

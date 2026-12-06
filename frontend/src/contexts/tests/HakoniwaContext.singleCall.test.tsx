@@ -262,7 +262,6 @@ describe("HakoniwaContext: 1 回の操作で文章 1 回", () => {
       new_events: [fused],
       resident_id: "fusion_1",
       image_failed: false,
-      lost: [],
       cost_usd: null,
     });
 

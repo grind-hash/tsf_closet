@@ -5,9 +5,8 @@
 
 from __future__ import annotations
 
-# 融合した住民が保てる元の姿の数。超えた分は古いものから失われ、元に戻しても戻らない
-HAKONIWA_FUSION_SOURCES_MAX = 3
-# 1回の融合で、中心の住民と一緒に融合する相手の上限
+# 1回の融合で、中心の住民と一緒に融合する相手の上限。
+# 融合は何度でも重ねられ、元の住民は全員ぶん控える(世界の住民の上限は控えも数える)
 HAKONIWA_FUSION_PARTNERS_MAX = 2
 # 融合の指示(混ぜ方・姿の希望)の長さ
 HAKONIWA_FUSION_INSTRUCTION_MAX = 500
@@ -17,10 +16,8 @@ HAKONIWA_FUSION_VOICE_MAX = 80
 HAKONIWA_FUSION_AGE_MAX = 20
 HAKONIWA_FUSION_JOB_MAX = 40
 HAKONIWA_FUSION_PRONOUN_MAX = 8
-# 融合の計画に渡す、元の住民の姿のタグの数(1人あたり)
+# 融合の計画に渡す、融合する住民のいまの姿のタグの数(1人あたり)
 HAKONIWA_FUSION_SOURCE_TAGS_MAX = 40
-# 失われた元の姿の記録(名前だけ)を残す件数
-HAKONIWA_FUSION_LOST_MAX = 10
 # 割合の入力の範囲(合計は 100 にそろえ直す)
 HAKONIWA_FUSION_WEIGHT_MIN = 1
 HAKONIWA_FUSION_WEIGHT_MAX = 100

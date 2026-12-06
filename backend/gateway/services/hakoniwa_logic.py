@@ -19,8 +19,7 @@ random.Random を渡す。状態の形:
 融合(hakoniwa_fusion)で足す項目:
     住民の fusion: {day, origin: event | memo, instruction, story, voice,
         sources: [{resident: 控えた住民エントリ, weight, fused_day, look, memories,
-                   chat_history, relations_from}],
-        lost: [{id, name, day}]}
+                   chat_history, relations_from}]}
     former_residents: {住民 id: {name, preset_id, look, day}}(いまは居ない住民の名前と顔)
     memo_fusion: {memo, groups: [{member_ids, weights, note}]}(世界のメモから読み取った融合)
 
@@ -92,9 +91,7 @@ from ..consts.hakoniwa import (
 from ..consts.hakoniwa_fusion import (
     HAKONIWA_FORMER_RESIDENTS_MAX,
     HAKONIWA_FUSION_INSTRUCTION_MAX,
-    HAKONIWA_FUSION_LOST_MAX,
     HAKONIWA_FUSION_ORIGINS,
-    HAKONIWA_FUSION_SOURCES_MAX,
     HAKONIWA_FUSION_STORY_MAX,
     HAKONIWA_FUSION_VOICE_MAX,
     HAKONIWA_FUSION_WEIGHT_MAX,
@@ -1083,11 +1080,9 @@ def _normalize_fusion(value: Any) -> dict[str, Any] | None:
                 },
             }
         )
-    sources = sources[:HAKONIWA_FUSION_SOURCES_MAX]
     if not sources:
         return None
     origin = value.get("origin")
-    lost = value.get("lost")
     return {
         "day": max(1, _int_or_zero(value.get("day"))),
         "origin": origin if origin in HAKONIWA_FUSION_ORIGINS else "event",
@@ -1097,15 +1092,6 @@ def _normalize_fusion(value: Any) -> dict[str, Any] | None:
         "story": str(value.get("story") or "")[:HAKONIWA_FUSION_STORY_MAX],
         "voice": str(value.get("voice") or "")[:HAKONIWA_FUSION_VOICE_MAX],
         "sources": sources,
-        "lost": [
-            {
-                "id": str(item.get("id") or ""),
-                "name": str(item.get("name") or ""),
-                "day": max(1, _int_or_zero(item.get("day"))),
-            }
-            for item in (lost if isinstance(lost, list) else [])
-            if isinstance(item, dict) and item.get("name")
-        ][-HAKONIWA_FUSION_LOST_MAX:],
     }
 
 

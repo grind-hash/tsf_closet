@@ -283,6 +283,9 @@ export const hakoniwa = {
     heading: "Residents",
     addCustom: "Write a new resident",
     addCharacter: "Bring in a character",
+    full: "A world can have up to {{max}} residents.",
+    fullFused:
+      "A world can have up to {{max}} residents. A fused resident counts as the originals kept inside it ({{count}} now).",
     mood: "Mood",
     playerAffinity: "Feelings toward {{name}}",
     moodLabels: {
@@ -926,8 +929,6 @@ export const hakoniwa = {
     sourceDay: "as of day {{day}}",
     sourceWeight: "{{weight}}%",
     story: "Background: {{story}}",
-    lostList:
-      "Lost originals: {{names}} (they do not come back when you split)",
     memoMissing:
       "The world memo no longer mentions this fusion. It is not undone automatically. Press “Split back into the originals” to undo it.",
     release: "Split back into the originals",
@@ -935,17 +936,11 @@ export const hakoniwa = {
     releaseConfirm: "Split",
     releaseBody:
       "The fusion is undone and {{names}} return as they were when they fused. Conversations, affinity, transformations and records from the time they were fused are not kept (only the current place carries over). Chronicle events stay.",
-    releaseLost: "{{names}} do not return, because their originals were lost.",
-    lostWarning:
-      "Up to {{max}} originals can be kept. This fusion loses the originals of {{names}}, and they will not come back when you split.",
-    lostTitle: "Originals will be lost",
-    lostBody:
-      "Up to {{max}} originals can be kept. If you fuse now, the originals of {{names}} are lost and “Split back into the originals” will not bring them back.",
     run: "Fuse",
     running: "Generating the fused look…",
-    note: "The chosen residents melt into a single resident, and one portrait is generated. Nearby residents' reactions are added to the chronicle. The originals are kept, so you can split them back from this section of the fused resident.",
+    note: "The chosen residents melt into a single resident, and one portrait is generated. Nearby residents' reactions are added to the chronicle. Every original is kept however many times you fuse, so you can split everyone back from this section of the fused resident.",
     noteLater:
-      "The chosen residents melt into a single resident, and one portrait is generated. Because you are using NovelAI, the reaction scene is not written together with the fusion. After fusing, use “Watch the reactions” to write it. The originals are kept, so you can split them back from this section of the fused resident.",
+      "The chosen residents melt into a single resident, and one portrait is generated. Because you are using NovelAI, the reaction scene is not written together with the fusion. After fusing, use “Watch the reactions” to write it. Every original is kept however many times you fuse, so you can split everyone back from this section of the fused resident.",
     imageFailed:
       "The residents fused, but the portrait could not be generated. Use “Generate the usual look” on the Looks & edit tab to draw it again.",
     badge: "Fused",
@@ -1007,7 +1002,8 @@ export const hakoniwa = {
     reaction_not_found:
       "These reactions can no longer be watched (reactions you have not watched are gone once the day advances).",
     too_few_residents: "A world needs at least 2 residents.",
-    too_many_residents: "A world can have up to 10 residents.",
+    too_many_residents:
+      "A world can have up to 10 residents (a fused resident counts as the originals kept inside it).",
     too_many_rules: "Up to 3 rules can be active.",
     too_many_custom_rules: "You can write up to 20 rules.",
     duplicate_resident: "That character is already a resident.",

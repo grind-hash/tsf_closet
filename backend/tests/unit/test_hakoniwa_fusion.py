@@ -6,7 +6,7 @@ import random
 
 import pytest
 
-from gateway.consts.hakoniwa_fusion import HAKONIWA_FUSION_SOURCES_MAX
+from gateway.consts.hakoniwa import HAKONIWA_MAX_RESIDENTS
 from gateway.services import hakoniwa_fusion as fusion
 from gateway.services import hakoniwa_invite as invite
 from gateway.services import hakoniwa_logic as logic
@@ -290,29 +290,75 @@ class TestRepeatedFusion:
             (item["resident"]["id"], item["weight"], item["fused_day"])
             for item in fused["fusion"]["sources"]
         ] == [("aoi", 30, 1), ("tamako", 30, 1), ("ren", 40, 3)]
-        assert fused["fusion"]["lost"] == []
         # 名前は、この融合で割合が最大だった住民(先に融合していた住民)から引き継ぐ
         assert fused["name"] == "高瀬 葵"
 
-    def test_oldest_source_is_lost_beyond_the_limit(self):
+    def test_every_original_is_kept_however_often_fused(self):
         state = _fuse(_rich_world(), "aoi", ["tamako"], {"aoi": 40, "tamako": 60})
         state = {**state, "day": 3}
         state = _fuse(state, "fusion_1", ["ren"], new_id="fusion_2")
         state = {**state, "day": 5}
-        members = fusion.validate_members(state, "fusion_2", ["shiori"])
-        weights = fusion.normalize_weights(members, None)
-        outcome = fusion.fusion_outcome(state, members, weights, "ja")
-        # 融合した日がいちばん古い2人のうち、割合の小さい葵が失われる
-        assert [item["name"] for item in outcome["lost"]] == ["高瀬 葵"]
-        assert len(outcome["sources"]) == HAKONIWA_FUSION_SOURCES_MAX
-        assert sum(item["weight"] for item in outcome["sources"]) == 100
-
         state = _fuse(state, "fusion_2", ["shiori"], new_id="fusion_3")
         fused = _by_id(state)["fusion_3"]
-        assert [item["name"] for item in fused["fusion"]["lost"]] == ["高瀬 葵"]
+        # 3回重ねても、元の住民は全員ぶんを融合した日の姿で控えている
+        assert [
+            (item["resident"]["id"], item["weight"], item["fused_day"])
+            for item in fused["fusion"]["sources"]
+        ] == [("aoi", 10, 1), ("tamako", 15, 1), ("ren", 25, 3), ("shiori", 50, 5)]
+        assert logic.head_count(state) == 4
+
         released, restored_ids = fusion.release_fusion(state, "fusion_3")
-        assert sorted(restored_ids) == ["ren", "shiori", "tamako"]
-        assert "aoi" not in _by_id(released)
+        assert restored_ids == ["aoi", "tamako", "ren", "shiori"]
+        assert set(_by_id(released)) == {"aoi", "tamako", "ren", "shiori"}
+
+    def test_a_full_world_can_fuse_into_one_and_come_back(self):
+        state = _world("aoi", "shiori", "tamako", "ren", "ritsu")
+        extras = []
+        while logic.head_count(state) < HAKONIWA_MAX_RESIDENTS:
+            extra = logic.custom_resident(
+                name=f"住民{len(extras) + 1}",
+                personality="物静かで几帳面。",
+                gender="female",
+                appearance_text="黒髪のショートヘア",
+                base_tags="1girl, black hair, short hair",
+            )
+            extras.append(extra["id"])
+            state = logic.add_resident(state, extra)
+        everyone = [resident["id"] for resident in state["residents"]]
+
+        center = everyone[0]
+        rest = everyone[1:]
+        step = 0
+        while rest:
+            partners, rest = rest[:2], rest[2:]
+            step += 1
+            state = _fuse(state, center, partners, new_id=f"fusion_{step}")
+            center = f"fusion_{step}"
+
+        # 世界の住民の上限(控えも数える)まで、誰も失わずに1人へ融合できる
+        assert [resident["id"] for resident in state["residents"]] == [center]
+        sources = _by_id(state)[center]["fusion"]["sources"]
+        assert [item["resident"]["id"] for item in sources] == everyone
+        assert sum(item["weight"] for item in sources) == 100
+        assert all(item["weight"] >= 1 for item in sources)
+        assert logic.head_count(state) == HAKONIWA_MAX_RESIDENTS
+        with pytest.raises(HakoniwaError) as error:
+            logic.add_resident(
+                state,
+                logic.custom_resident(
+                    name="11人目",
+                    personality="明るい。",
+                    gender="female",
+                    appearance_text="金髪",
+                    base_tags="1girl, blonde hair",
+                ),
+            )
+        assert error.value.code == "too_many_residents"
+        state = logic.finish_day(state, random.Random(0))
+
+        released, restored_ids = fusion.release_fusion(state, center)
+        assert restored_ids == everyone
+        assert [resident["id"] for resident in released["residents"]] == everyone
 
     def test_release_returns_everyone_at_once(self):
         state = _fuse(_rich_world(), "aoi", ["tamako"], new_id="fusion_1")
