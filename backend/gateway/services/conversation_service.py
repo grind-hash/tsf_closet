@@ -18,8 +18,6 @@ from .characters import character_manager
 from .conversation import (
     build_conversation_prompt,
     get_fallback_response,
-    get_stage_display_name,
-    get_stage_name,
     is_response_language_valid,
 )
 from .custom_sessions import load_custom_session_metadata
@@ -291,44 +289,6 @@ class ConversationService:
 
     def _fallback_response(self, ctx: ChatContext) -> str:
         return get_fallback_response(ctx.stats.bloom, ctx.pronoun, ctx.stats.nsfw_mode)
-
-    @staticmethod
-    def _stage_display(ctx: ChatContext) -> str:
-        if ctx.session.transformation_count == 0:
-            return "未変身"
-        return get_stage_display_name(get_stage_name(ctx.stats.bloom))
-
-    async def chat(self, ctx: ChatContext) -> dict[str, Any]:
-        """応答を一括生成して保存する（POST /chat）。"""
-        response_text = ""
-        try:
-            response_text = (
-                await self.generate_with_language_retry(
-                    llm_service=llm_service,
-                    system_prompt=ctx.system_prompt,
-                    user_prompt=ctx.user_prompt,
-                    language=ctx.language,
-                    novelai_model_override=ctx.novelai_text_model,
-                )
-                or ""
-            )
-        except Exception:
-            response_text = ""
-        if not response_text:
-            response_text = self._fallback_response(ctx)
-
-        char_conversation_id, play_memory_update = await self._record_reply(
-            ctx, response_text
-        )
-        return {
-            "session_id": ctx.session_id,
-            "character_response": response_text,
-            "psychological_state": self._stage_display(ctx),
-            "language": ctx.language,
-            "user_conversation_id": ctx.user_conversation_id,
-            "character_conversation_id": char_conversation_id,
-            "play_memory_update": play_memory_update,
-        }
 
     async def chat_stream(
         self, ctx: ChatContext

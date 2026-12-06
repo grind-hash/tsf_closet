@@ -406,7 +406,7 @@ Selected endpoints are listed below. For current request and response schemas, s
 | `GET`    | `/session`      | Get active session                                        |
 | `GET`    | `/sessions`     | List sessions (paginated)                                 |
 | `DELETE` | `/session`      | Reset session                                             |
-| `POST`   | `/chat`         | Chat with character                                       |
+| `GET`    | `/chat/stream`  | Chat with character (SSE streaming)                       |
 | `GET`    | `/endings`      | List endings                                              |
 | `GET`    | `/masks`        | Get mask list                                             |
 
