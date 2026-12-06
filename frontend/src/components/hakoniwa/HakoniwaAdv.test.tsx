@@ -16,6 +16,9 @@ vi.mock("../../hooks/useTransparentImages", () => ({
   useTransparentImages: () => ({}),
 }));
 vi.mock("./HakoniwaBgmControl", () => ({ default: () => null }));
+vi.mock("../favoritePrompts/FavoritePromptButtons", () => ({
+  FavoritePromptInsertButton: () => null,
+}));
 vi.mock("./HakoniwaErrorBanner", () => ({ default: () => null }));
 
 const bgm = {} as UseAdventureBgmResult;

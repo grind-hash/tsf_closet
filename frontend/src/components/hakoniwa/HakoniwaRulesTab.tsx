@@ -113,21 +113,31 @@ export default function HakoniwaRulesTab() {
         </section>
       )}
       <ul className="hakoniwa-rules__list">
-        {world.rule_cards.map((card) => (
-          <RuleRow
-            key={card.id}
-            card={card}
-            nameOf={(id) =>
-              world.rule_cards.find((item) => item.id === id)?.name ?? id
-            }
-            disabled={locked || (!card.active && activeCount >= MAX_ACTIVE)}
-            lookDisabled={locked}
-            onToggle={(active) => void toggleRule(card.id, active)}
-            onEdit={() => setEditing(card)}
-            onDelete={() => setDeleting(card)}
-            onLook={setConfirmLook}
-          />
-        ))}
+        {world.rule_cards.map((card) => {
+          // 入れ替わりは相手が要る。住民が融合して1人のときは、理由を添えて止める
+          const needsPartner =
+            card.id === "swap" && world.residents.length < 2 && !card.active;
+          return (
+            <RuleRow
+              key={card.id}
+              card={card}
+              nameOf={(id) =>
+                world.rule_cards.find((item) => item.id === id)?.name ?? id
+              }
+              note={needsPartner ? t("hakoniwa.rules.swapNeedsTwo") : null}
+              disabled={
+                locked ||
+                needsPartner ||
+                (!card.active && activeCount >= MAX_ACTIVE)
+              }
+              lookDisabled={locked}
+              onToggle={(active) => void toggleRule(card.id, active)}
+              onEdit={() => setEditing(card)}
+              onDelete={() => setDeleting(card)}
+              onLook={setConfirmLook}
+            />
+          );
+        })}
       </ul>
       <ConfirmDialog
         open={confirmLook !== null}
@@ -329,6 +339,7 @@ export function LookControls({
 function RuleRow({
   card,
   nameOf,
+  note,
   disabled,
   lookDisabled,
   onToggle,
@@ -338,6 +349,8 @@ function RuleRow({
 }: {
   card: HakoniwaRuleCard;
   nameOf: (id: string) => string;
+  /** いまは切り替えられない理由(切り替えられるなら null) */
+  note: string | null;
   disabled: boolean;
   lookDisabled: boolean;
   onToggle: (active: boolean) => void;
@@ -367,6 +380,7 @@ function RuleRow({
         />
         <span className="hakoniwa-toggle__switch" aria-hidden />
       </label>
+      {note && <p className="hakoniwa-note">{note}</p>}
       {card.synergies && card.synergies.length > 0 && (
         <ul className="hakoniwa-rule__synergies">
           {card.synergies.map((synergy) => (

@@ -16,6 +16,14 @@ random.Random を渡す。状態の形:
      events: [{id, day, title, narration, lines, participants, mood_delta,
                affinity_delta, source, kind?, change_text?, instruction?, favorite}]}
 
+融合(hakoniwa_fusion)で足す項目:
+    住民の fusion: {day, origin: event | memo, instruction, story, voice,
+        sources: [{resident: 控えた住民エントリ, weight, fused_day, look, memories,
+                   chat_history, relations_from}],
+        lost: [{id, name, day}]}
+    former_residents: {住民 id: {name, preset_id, look, day}}(いまは居ない住民の名前と顔)
+    memo_fusion: {memo, groups: [{member_ids, weights, note}]}(世界のメモから読み取った融合)
+
 プリセット住民の名前・性格などは、状態に値が無ければ consts の ja / en から言語で引く。
 世界の違和感・適応と名残・記憶・物語の弧の項目は hakoniwa_story を参照。
 """
@@ -80,6 +88,19 @@ from ..consts.hakoniwa import (
     HAKONIWA_TRANSFORMATION_HISTORY_MAX,
     HAKONIWA_TRIO_GROUP_CHANCE,
     ROMANCE_RULE_IDS,
+)
+from ..consts.hakoniwa_fusion import (
+    HAKONIWA_FORMER_RESIDENTS_MAX,
+    HAKONIWA_FUSION_INSTRUCTION_MAX,
+    HAKONIWA_FUSION_LOST_MAX,
+    HAKONIWA_FUSION_ORIGINS,
+    HAKONIWA_FUSION_SOURCES_MAX,
+    HAKONIWA_FUSION_STORY_MAX,
+    HAKONIWA_FUSION_VOICE_MAX,
+    HAKONIWA_FUSION_WEIGHT_MAX,
+    HAKONIWA_FUSION_WEIGHT_MIN,
+    HAKONIWA_MEMO_FUSION_GROUPS_MAX,
+    HAKONIWA_MEMO_FUSION_NOTE_MAX,
 )
 from . import hakoniwa_play as play
 from . import hakoniwa_story as story
@@ -975,6 +996,189 @@ def display_look(state: dict[str, Any], resident: dict[str, Any]) -> dict[str, A
     return {**own_look(state, owner), "owner": owner["id"]}
 
 
+# --- 融合(状態の読み取りと正規化。書き換えは hakoniwa_fusion) ---
+
+
+def fusion_sources(resident: dict[str, Any]) -> list[dict[str, Any]]:
+    """融合した住民が控えている元の住民。融合していなければ空。"""
+    fusion = resident.get("fusion")
+    if not isinstance(fusion, dict):
+        return []
+    return [item for item in fusion.get("sources") or [] if isinstance(item, dict)]
+
+
+def is_fused(resident: dict[str, Any]) -> bool:
+    return bool(fusion_sources(resident))
+
+
+def head_count(state: dict[str, Any]) -> int:
+    """住民の頭数。融合した住民は、控えている元の住民の人数で数える。
+
+    融合を解くと元の住民が全員戻るので、人数の上限はこの数で見る。
+    """
+    return sum(max(1, len(fusion_sources(resident))) for resident in state["residents"])
+
+
+def known_resident_ids(state: dict[str, Any]) -> set[str]:
+    """いまの住民と、融合した住民が控えている元の住民の id。
+
+    控えている住民は融合を解くと戻るので、同じ id の住民は加えられない。
+    """
+    ids: set[str] = set()
+    for resident in state["residents"]:
+        ids.add(str(resident["id"]))
+        ids.update(
+            str(source["resident"].get("id")) for source in fusion_sources(resident)
+        )
+    return ids
+
+
+def _normalize_look_record(value: Any) -> dict[str, Any]:
+    look = value if isinstance(value, dict) else {}
+    return {
+        "kind": str(look.get("kind") or "base"),
+        "file": str(look["file"]) if look.get("file") else None,
+        "bundled": look.get("bundled") is True,
+        "tags": str(look.get("tags") or ""),
+    }
+
+
+def _normalize_fusion(value: Any) -> dict[str, Any] | None:
+    """融合の記録を整える。元の住民の控えが1件も読めなければ、融合していない扱いにする。"""
+    if not isinstance(value, dict):
+        return None
+    sources: list[dict[str, Any]] = []
+    raw_sources = value.get("sources")
+    for item in raw_sources if isinstance(raw_sources, list) else []:
+        resident = item.get("resident") if isinstance(item, dict) else None
+        if not isinstance(resident, dict) or not resident.get("id"):
+            continue
+        relations = item.get("relations_from")
+        sources.append(
+            {
+                "resident": dict(resident),
+                "weight": _clamp(
+                    _int_or_zero(item.get("weight")),
+                    HAKONIWA_FUSION_WEIGHT_MIN,
+                    HAKONIWA_FUSION_WEIGHT_MAX,
+                ),
+                "fused_day": max(1, _int_or_zero(item.get("fused_day"))),
+                "look": _normalize_look_record(item.get("look")),
+                "memories": [
+                    dict(entry)
+                    for entry in item.get("memories") or []
+                    if isinstance(entry, dict)
+                ],
+                "chat_history": [
+                    dict(entry)
+                    for entry in item.get("chat_history") or []
+                    if isinstance(entry, dict)
+                ],
+                "relations_from": {
+                    str(key): dict(entry)
+                    for key, entry in (
+                        relations.items() if isinstance(relations, dict) else []
+                    )
+                    if isinstance(entry, dict)
+                },
+            }
+        )
+    sources = sources[:HAKONIWA_FUSION_SOURCES_MAX]
+    if not sources:
+        return None
+    origin = value.get("origin")
+    lost = value.get("lost")
+    return {
+        "day": max(1, _int_or_zero(value.get("day"))),
+        "origin": origin if origin in HAKONIWA_FUSION_ORIGINS else "event",
+        "instruction": str(value.get("instruction") or "")[
+            :HAKONIWA_FUSION_INSTRUCTION_MAX
+        ],
+        "story": str(value.get("story") or "")[:HAKONIWA_FUSION_STORY_MAX],
+        "voice": str(value.get("voice") or "")[:HAKONIWA_FUSION_VOICE_MAX],
+        "sources": sources,
+        "lost": [
+            {
+                "id": str(item.get("id") or ""),
+                "name": str(item.get("name") or ""),
+                "day": max(1, _int_or_zero(item.get("day"))),
+            }
+            for item in (lost if isinstance(lost, list) else [])
+            if isinstance(item, dict) and item.get("name")
+        ][-HAKONIWA_FUSION_LOST_MAX:],
+    }
+
+
+def _normalize_former_residents(
+    value: Any, current_ids: set[str]
+) -> dict[str, dict[str, Any]]:
+    """いまは居ない住民の名前と顔。戻ってきた住民は外し、新しいものから上限まで残す。"""
+    entries = [
+        (
+            str(key),
+            {
+                "name": str(item.get("name") or ""),
+                "preset_id": str(item["preset_id"]) if item.get("preset_id") else None,
+                "look": _normalize_look_record(item.get("look")),
+                "day": max(1, _int_or_zero(item.get("day"))),
+            },
+        )
+        for key, item in (value.items() if isinstance(value, dict) else [])
+        if isinstance(item, dict) and str(key) not in current_ids
+    ]
+    return dict(entries[-HAKONIWA_FORMER_RESIDENTS_MAX:])
+
+
+def former_resident_name(
+    state: dict[str, Any], resident_id: str | None, language: str
+) -> str | None:
+    """いまは居ない住民(融合で控えに回った住民など)の名前。記録が無ければ None。"""
+    entry = (state.get("former_residents") or {}).get(str(resident_id or ""))
+    if not isinstance(entry, dict):
+        return None
+    return resident_name(entry, language) or None
+
+
+def _normalize_memo_fusion(value: Any) -> dict[str, Any] | None:
+    """世界のメモから読み取った融合の組を整える。"""
+    if not isinstance(value, dict) or not isinstance(value.get("memo"), str):
+        return None
+    groups: list[dict[str, Any]] = []
+    raw_groups = value.get("groups")
+    for item in raw_groups if isinstance(raw_groups, list) else []:
+        if not isinstance(item, dict):
+            continue
+        raw_members = item.get("member_ids")
+        member_ids = [
+            str(member)
+            for member in (raw_members if isinstance(raw_members, list) else [])
+            if member
+        ]
+        if len(member_ids) < 2:
+            continue
+        raw_weights = item.get("weights")
+        weights = [
+            _clamp(
+                _int_or_zero(weight),
+                HAKONIWA_FUSION_WEIGHT_MIN,
+                HAKONIWA_FUSION_WEIGHT_MAX,
+            )
+            for weight in (raw_weights if isinstance(raw_weights, list) else [])
+        ]
+        groups.append(
+            {
+                "member_ids": member_ids,
+                # 人数とそろわない割合は捨てる(均等に混ぜる)
+                "weights": weights if len(weights) == len(member_ids) else [],
+                "note": str(item.get("note") or "")[:HAKONIWA_MEMO_FUSION_NOTE_MAX],
+            }
+        )
+    return {
+        "memo": value["memo"],
+        "groups": groups[:HAKONIWA_MEMO_FUSION_GROUPS_MAX],
+    }
+
+
 # --- 世界の作成 ---
 
 
@@ -1024,6 +1228,8 @@ def _base_resident(**fields: Any) -> dict[str, Any]:
         "remnant": None,
         # プリセット住民の設定の版(HAKONIWA_PRESET_REVISIONS)。自作の住民は 1 のまま
         "preset_revision": 1,
+        # 融合した住民だけが持つ、元の住民の控え(hakoniwa_fusion)。ふつうの住民は None
+        "fusion": None,
     }
     resident.update(fields)
     return resident
@@ -1369,9 +1575,14 @@ def normalize_state(state: dict[str, Any]) -> dict[str, Any]:
                 for key, value in (images.items() if isinstance(images, dict) else [])
                 if isinstance(value, dict) and value.get("image")
             }
+        entry["fusion"] = _normalize_fusion(resident.get("fusion"))
         entry = upgrade_preset_resident(entry)
         normalized["residents"].append(entry)
     ids = {resident["id"] for resident in normalized["residents"]}
+    normalized["former_residents"] = _normalize_former_residents(
+        state.get("former_residents"), ids
+    )
+    normalized["memo_fusion"] = _normalize_memo_fusion(state.get("memo_fusion"))
     for resident in normalized["residents"]:
         resident["intimacy"] = {
             key: value
@@ -1416,6 +1627,12 @@ def set_rule(
         }
         if card_id == "swap":
             ids = [resident["id"] for resident in new_state["residents"]]
+            if len(ids) < 2:
+                # 融合で住民が1人になった世界では、入れ替わる相手がいない
+                raise HakoniwaError(
+                    "swap_needs_two_residents",
+                    "入れ替わりの掟は、住民が2人以上いるときに使えます",
+                )
             new_state["swap_pair"] = rng.sample(ids, 2)
             # 入れ替わった二人は、新しい体への適応を始める
             for resident in new_state["residents"]:
@@ -1541,12 +1758,15 @@ def active_custom_rules(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def add_resident(state: dict[str, Any], resident: dict[str, Any]) -> dict[str, Any]:
-    """住民を加え、既存の全住民と好感度 0 で結ぶ。"""
-    if len(state["residents"]) >= HAKONIWA_MAX_RESIDENTS:
+    """住民を加え、既存の全住民と好感度 0 で結ぶ。
+
+    人数の上限は頭数(融合した住民は元の人数)で見る。融合を解いたとき必ず収まるようにする。
+    """
+    if head_count(state) >= HAKONIWA_MAX_RESIDENTS:
         raise HakoniwaError(
             "too_many_residents", f"住民は{HAKONIWA_MAX_RESIDENTS}人までです"
         )
-    if any(item["id"] == resident["id"] for item in state["residents"]):
+    if resident["id"] in known_resident_ids(state):
         raise HakoniwaError("duplicate_resident", "同じ住民がすでにいます")
     new_state = deepcopy(state)
     entry = deepcopy(resident)
@@ -1747,20 +1967,40 @@ def _count_intimacy(residents: dict[str, dict[str, Any]], pairs: Any, day: int) 
             _set_intimacy(resident, partner, count, day)
 
 
+def detach_resident(
+    state: dict[str, Any], resident_id: str
+) -> dict[str, dict[str, Any]]:
+    """住民を一覧から外し、ほかの住民が持つその住民への好感度・記録を外す。
+
+    渡した state を書き換える(呼び出し側が複製したものを渡す)。外した値を
+    {ほかの住民 id: {affinity, intimacy}} で返す。融合ではこれを控え、戻すときに使う。
+    """
+    state["residents"] = [
+        item for item in state["residents"] if item["id"] != resident_id
+    ]
+    relations: dict[str, dict[str, Any]] = {}
+    for item in state["residents"]:
+        affinity = item["affinities"].pop(resident_id, None)
+        intimacy = (item.get("intimacy") or {}).pop(resident_id, None)
+        if affinity is not None or intimacy:
+            relations[item["id"]] = {"affinity": affinity, "intimacy": intimacy}
+    if state.get("last_pair") and resident_id in state["last_pair"]:
+        state["last_pair"] = None
+    return relations
+
+
 def remove_resident(state: dict[str, Any], resident_id: str) -> dict[str, Any]:
-    """住民を外す。好感度の参照を消し、入れ替わり中なら入れ替わりを解く。"""
+    """住民を外す。好感度の参照を消し、入れ替わり中なら入れ替わりを解く。
+
+    融合した住民を外すと、控えている元の住民も一緒に居なくなる。
+    """
     find_resident(state, resident_id)
     if len(state["residents"]) <= HAKONIWA_MIN_RESIDENTS:
         raise HakoniwaError(
             "too_few_residents", f"住民は{HAKONIWA_MIN_RESIDENTS}人以上必要です"
         )
     new_state = deepcopy(state)
-    new_state["residents"] = [
-        item for item in new_state["residents"] if item["id"] != resident_id
-    ]
-    for item in new_state["residents"]:
-        item["affinities"].pop(resident_id, None)
-        (item.get("intimacy") or {}).pop(resident_id, None)
+    detach_resident(new_state, resident_id)
     if new_state.get("swap_pair") and resident_id in new_state["swap_pair"]:
         # 残った相手は自分の体へ戻る
         for item in new_state["residents"]:
@@ -1771,8 +2011,6 @@ def remove_resident(state: dict[str, Any], resident_id: str) -> dict[str, Any]:
         new_state["active_rules"] = [
             card_id for card_id in new_state["active_rules"] if card_id != "swap"
         ]
-    if new_state.get("last_pair") and resident_id in new_state["last_pair"]:
-        new_state["last_pair"] = None
     return play.forget_chat(story.forget_resident(new_state, resident_id), resident_id)
 
 

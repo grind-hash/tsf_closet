@@ -10,7 +10,9 @@ import { useTranslation } from "react-i18next";
 import { HAKONIWA_PLAYER_PARTNER, hakoniwaMediaUrl } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import type { UseAdventureBgmResult } from "../../hooks/useAdventureBgm";
+import { useInsertAtCaret } from "../../hooks/useInsertAtCaret";
 import { useTransparentImages } from "../../hooks/useTransparentImages";
+import { FavoritePromptInsertButton } from "../favoritePrompts/FavoritePromptButtons";
 import { advLogScenes, advScript } from "./advLog";
 import { canContinueEvent, EVENT_TEXT_MAX, maleBodyPairs } from "./eventCast";
 import HakoniwaBgmControl from "./HakoniwaBgmControl";
@@ -52,6 +54,7 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
     busy,
     eventProgress,
     clearError,
+    residentName,
   } = useHakoniwa();
   const [step, setStep] = useState(0);
   // 読んだいちばん先の幕。「前へ」で戻っても、読んだ幕をログから消さない
@@ -128,6 +131,7 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
     [participants],
   );
   const transparent = useTransparentImages(urls, ALPHA_OPTIONS);
+  const insertFavoritePrompt = useInsertAtCaret(draftRef, draft, setDraft, " ");
 
   if (!world || !event) return null;
 
@@ -149,7 +153,7 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
     speaker === HAKONIWA_PLAYER_PARTNER
       ? world.player_name || t("hakoniwa.chat.you")
       : speaker
-        ? (world.residents.find((item) => item.id === speaker)?.name ?? "")
+        ? (residentName(speaker) ?? "")
         : "";
   const speakerName = nameOf(current.speaker);
   const generating = busy === "scene";
@@ -400,16 +404,24 @@ export default function HakoniwaAdv({ bgm }: HakoniwaAdvProps) {
           </div>
           {composing ? (
             <div className="hakoniwa-adv__compose">
-              <textarea
-                ref={draftRef}
-                aria-label={t("hakoniwa.adv.continueHeading")}
-                rows={3}
-                maxLength={EVENT_TEXT_MAX}
-                value={draft}
-                placeholder={t("hakoniwa.adv.continuePlaceholder")}
-                disabled={continuing}
-                onChange={(changeEvent) => setDraft(changeEvent.target.value)}
-              />
+              <div className="hakoniwa-adv__compose-field">
+                <textarea
+                  ref={draftRef}
+                  aria-label={t("hakoniwa.adv.continueHeading")}
+                  rows={3}
+                  maxLength={EVENT_TEXT_MAX}
+                  value={draft}
+                  placeholder={t("hakoniwa.adv.continuePlaceholder")}
+                  disabled={continuing}
+                  onChange={(changeEvent) => setDraft(changeEvent.target.value)}
+                />
+                <FavoritePromptInsertButton
+                  onInsert={insertFavoritePrompt}
+                  className="hakoniwa-favorite"
+                  iconSize={16}
+                  disabled={continuing}
+                />
+              </div>
               <label className="hakoniwa-toggle hakoniwa-adv__scene-toggle">
                 <span>
                   <strong>{t("hakoniwa.adv.continueWithScene")}</strong>

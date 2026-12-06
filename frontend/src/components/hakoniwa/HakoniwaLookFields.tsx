@@ -1,6 +1,8 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { HakoniwaTagsOutcome } from "../../contexts/HakoniwaContext";
+import { useInsertAtCaret } from "../../hooks/useInsertAtCaret";
+import { FavoritePromptInsertButton } from "../favoritePrompts/FavoritePromptButtons";
 
 /** タグの長さの上限(バックエンドの HAKONIWA_TAGS_MAX_LENGTH・プレイの appearance_tags と同じ) */
 const TAGS_MAX_LENGTH = 2000;
@@ -54,6 +56,8 @@ export default function HakoniwaLookFields({
   const { t } = useTranslation();
   const descriptionId = useId();
   const tagsId = useId();
+  const tagsRef = useRef<HTMLTextAreaElement | null>(null);
+  const insertFavoritePrompt = useInsertAtCaret(tagsRef, tags, onTagsChange);
   const [making, setMaking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // タグを最後に作った(開いたときは保存済みの)説明。変えたら作り直しを促す
@@ -116,8 +120,14 @@ export default function HakoniwaLookFields({
               {t("hakoniwa.lookFields.required")}
             </span>
           )}
+          <FavoritePromptInsertButton
+            onInsert={insertFavoritePrompt}
+            className="hakoniwa-favorite hakoniwa-favorite--end"
+            iconSize={16}
+          />
         </div>
         <textarea
+          ref={tagsRef}
           id={tagsId}
           className="hakoniwa-look-fields__tags"
           rows={3}

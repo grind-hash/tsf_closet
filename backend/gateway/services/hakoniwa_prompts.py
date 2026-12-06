@@ -37,6 +37,14 @@ from ..consts.hakoniwa import (
     WORLD_BRIEF,
     event_location,
 )
+from ..consts.hakoniwa_fusion import (
+    HAKONIWA_FUSION_PARTNERS_MAX,
+    HAKONIWA_FUSION_SOURCE_TAGS_MAX,
+    HAKONIWA_FUSION_STORY_MAX,
+    HAKONIWA_FUSION_VOICE_MAX,
+    HAKONIWA_MEMO_FUSION_GROUPS_MAX,
+    HAKONIWA_MEMO_FUSION_NOTE_MAX,
+)
 from ..consts.hakoniwa_play import (
     HAKONIWA_CHAT_HISTORY_CONTEXT,
     HAKONIWA_CHAT_REPLY_MAX,
@@ -60,6 +68,7 @@ from .hakoniwa_logic import (
     combo_tags,
     current_transformation,
     custom_rule,
+    fusion_sources,
     is_feminine_transformation,
     is_male_in_feminine_form,
     is_reality_look,
@@ -71,6 +80,7 @@ from .hakoniwa_logic import (
     resident_name,
     resident_text,
     swap_partner_id,
+    tags_gender,
     transform_layer,
 )
 from .llm_json import SECTION_MARKER
@@ -564,6 +574,68 @@ def reality_note(resident: dict[str, Any], language: str) -> str:
     )
 
 
+def fusion_note(resident: dict[str, Any], language: str) -> str:
+    """融合した住民の説明に添える文(元の住民・1人の人生としての身の上・一人称・話し方)。
+
+    元の住民は別々の住民としては居ないので、台詞や行動を与えさせない。身の上と話し方は
+    JSON の文字列で渡す(「」で渡すと出力の JSON にも書き写して壊れる)。
+    """
+    sources = fusion_sources(resident)
+    if not sources:
+        return ""
+    fusion = resident["fusion"]
+    name = resident_name(resident, language)
+    source_names = [resident_name(item["resident"], language) for item in sources]
+    members = ", ".join(
+        f"{source_name} (as they were on day {item.get('fused_day')}, "
+        f"{item.get('weight')}%)"
+        for source_name, item in zip(source_names, sources, strict=True)
+    )
+    note = (
+        f" {name} is one single person in one body, formed when these residents "
+        f"fused together: {members}."
+    )
+    story = str(fusion.get("story") or "").strip()
+    if story:
+        note += (
+            f" {name}'s life so far, which {name} tells as their own single life: "
+            f"{json.dumps(story, ensure_ascii=False)}."
+        )
+    voice = str(fusion.get("voice") or "").strip()
+    if voice:
+        note += f" Way of speaking: {json.dumps(voice, ensure_ascii=False)}."
+    own = resident_text(resident, language)["pronoun"]
+    others = sorted(
+        {str(resident_text(item["resident"], language)["pronoun"]) for item in sources}
+        - {own, ""}
+    )
+    if own and others:
+        # 体や元の住民に合わせて一人称を変えてしまう癖があるので、使う語と使わない語を名指しする
+        avoided = ", ".join(f"'{pronoun}'" for pronoun in others)
+        note += f" Always says '{own}' for the first person, never {avoided}."
+    absent = ", ".join(source_names)
+    note += (
+        f" {name} holds the knowledge, habits, work and memories of all of them as "
+        "their own past and mixes them naturally in what they say, in one consistent "
+        "voice, as anyone talks about their own life; never says whose memory "
+        "something was and never speaks as several people taking turns. "
+        f"{absent} are not here as separate residents: never give them lines, "
+        "actions or presence."
+    )
+    if fusion.get("origin") == "memo":
+        note += (
+            f" In this world it has always been this way: everyone, including {name}, "
+            f"knows {name} only as this one person, and nobody remembers them as "
+            "separate people."
+        )
+    else:
+        note += (
+            f" The residents who knew them know that they fused into {name} and treat "
+            f"{name} as one person."
+        )
+    return note
+
+
 def speech_sample_text(text: dict[str, Any]) -> str:
     """住民の話し方の手本(プリセットの一言)。出来事の台詞の口調を本人にそろえる。
 
@@ -620,6 +692,7 @@ def residents_text(state: dict[str, Any], language: str, *, nsfw: bool = False) 
             f"{_swap_note(state, resident, language)}"
             f"{appearance_note(state, resident)}"
             f"{reality_note(resident, language)}"
+            f"{fusion_note(resident, language)}"
             f"{intimacy_note(state, resident, language, nsfw=nsfw)}"
             f"{story_text.story_notes(state, resident, language)}"
         )
@@ -1603,6 +1676,7 @@ def resident_profile_text(
         f"{address_text(state, resident, language)}"
         f"{_swap_note(state, resident, language)}{appearance_note(state, resident)}"
         f"{reality_note(resident, language)}"
+        f"{fusion_note(resident, language)}"
         f"{intimacy_note(state, resident, language, nsfw=nsfw)}"
         f"{story_text.story_notes(state, resident, language)}"
     )
@@ -2161,12 +2235,15 @@ def transform_reaction_prompts(
     *,
     nsfw: bool,
     reality: bool = False,
+    fusion: bool = False,
     judge_player: bool = False,
 ) -> tuple[str, str]:
     """変身の直後の反応の出来事のプロンプト。
 
     reality=True は住民の改変(その住民についての世界の常識の書き換え)で、驚きの反応ではなく、
     昔からそうだったように過ごす一場面を描かせる。
+    fusion=True は融合の直後で、target は融合した住民。溶け合って1人になった瞬間と、
+    混ざった語りの最初の言葉を描かせる(change_text は融合の指示。空でもよい)。
     judge_player=True は、変えられた本人のプレイヤーへの好感度の動き(player_delta)も
     同じ出力に書かせる(会話の中での変身を、別の生成で採点しない構成で使う)。
     """
@@ -2183,6 +2260,23 @@ def transform_reaction_prompts(
             "Lines are from that resident and the residents who were there, 1-4 lines "
             "in total; every speaker must be one of the involved residents. "
             f"{REALITY_STANCE} Narration must not contain dialogue in quotation marks.\n"
+        )
+    elif fusion:
+        moment = (
+            "You are the narrator of this miniature world. Several residents have "
+            "just melted together into one single resident by the player's power. "
+            "Create exactly one short event showing that moment.\n"
+            "The narration shows them melting into one body and how the new body "
+            "looks. Lines are from the fused resident and the residents who were "
+            "there, 1-4 lines in total; every speaker must be one of the involved "
+            "residents. The residents who fused are no longer there as separate "
+            "people and never speak. The fused resident speaks as one person: a "
+            "little dazed, mentioning in one breath, as their own, things that used "
+            "to belong to different residents (work, habits, memories), without "
+            "naming whose they were. The others react honestly, with surprise, "
+            "confusion or curiosity. Narration must not contain dialogue in "
+            "quotation marks.\n"
+            f"{_transform_cause_text(state, language)}"
         )
     else:
         moment = (
@@ -2234,14 +2328,20 @@ def transform_reaction_prompts(
         f".{address_text(state, resident, language, involved)}"
         f"{_swap_note(state, resident, language)}"
         f"{appearance_note(state, resident)}"
-        f"{reality_note(resident, language)})"
+        f"{reality_note(resident, language)}"
+        f"{fusion_note(resident, language)})"
         for resident in involved
     )
     target_name = resident_name(target, language)
     extra = ""
-    confused = resident_gender(target) == "male" and (
-        body_gender(state, target) == "female"
-        or is_feminine_transformation(state, target)
+    # 融合した住民は新しい1人の人物なので、元男性の戸惑いの指示は足さない
+    confused = (
+        not fusion
+        and resident_gender(target) == "male"
+        and (
+            body_gender(state, target) == "female"
+            or is_feminine_transformation(state, target)
+        )
     )
     if confused:
         extra += male_confusion_guidance(state, target, target_name) + "\n"
@@ -2260,11 +2360,24 @@ def transform_reaction_prompts(
     talk = "" if reality else player_talk_text(state, (target,), language)
     if talk:
         extra += _transform_consent_text(state, target_name) + "\n"
-    subject = (
-        f'Resident whose reality was rewritten: {target_name}. The new common sense: "{change_text}".\n'
-        if reality
-        else f'Transformed resident: {target_name}. The instruction: "{change_text}".\n'
-    )
+    if reality:
+        subject = f'Resident whose reality was rewritten: {target_name}. The new common sense: "{change_text}".\n'
+    elif fusion:
+        fused_from = ", ".join(
+            resident_name(item["resident"], language) for item in fusion_sources(target)
+        )
+        wish = (
+            f' The player\'s instruction for the fusion: "{change_text}".'
+            if change_text
+            else ""
+        )
+        subject = (
+            f"Fused resident: {target_name}, just formed from {fused_from}.{wish}\n"
+        )
+    else:
+        subject = (
+            f'Transformed resident: {target_name}. The instruction: "{change_text}".\n'
+        )
     user_prompt = (
         f"{subject}"
         f"Involved residents: {involved_text}.\n"
@@ -2533,6 +2646,182 @@ def random_residents_prompts(
         '"appearance_tags": "1girl, solo, ..."}]}'
     )
     return system_prompt, f"Design {count} residents."
+
+
+# --- 融合 ---
+
+
+def _fusion_role(weight: int, top: int, even: bool) -> str:
+    if even:
+        return "equal"
+    if weight >= top:
+        return "main"
+    if weight >= 25:
+        return "strong"
+    if weight >= 10:
+        return "light"
+    return "trace"
+
+
+def fusion_source_entries(
+    sources: list[dict[str, Any]], language: str
+) -> list[dict[str, Any]]:
+    """融合の計画に渡す、元の住民の一覧(控えた時点の人物像と姿)。"""
+    weights = [int(item.get("weight") or 0) for item in sources]
+    top = max(weights, default=0)
+    even = top - min(weights, default=0) <= 2
+    entries = []
+    for item, weight in zip(sources, weights, strict=True):
+        resident = item["resident"]
+        text = resident_text(resident, language)
+        tags = [
+            tag.strip()
+            for tag in str((item.get("look") or {}).get("tags") or "").split(",")
+            if tag.strip()
+        ]
+        entry = {
+            "name": text["name"],
+            "share_percent": weight,
+            "role": _fusion_role(weight, top, even),
+            "body_sex": tags_gender(", ".join(tags)) or resident_gender(resident),
+            "age": text["age"],
+            "job": text["job"],
+            "personality": text["personality"],
+            "first_person": text["pronoun"],
+            "look_tags": ", ".join(tags[:HAKONIWA_FUSION_SOURCE_TAGS_MAX]),
+        }
+        greetings = text.get("greetings") or []
+        if greetings:
+            entry["speech_sample"] = str(greetings[0])
+        entries.append(entry)
+    return entries
+
+
+def fusion_plan_prompts(
+    sources: list[dict[str, Any]],
+    merged: list[dict[str, str]],
+    instruction: str,
+    language: str,
+) -> tuple[str, str]:
+    """融合した住民の人物像と姿を作らせるプロンプト。
+
+    sources は fusion_source_entries の一覧。merged は、すでに融合している住民が混ざるときの
+    その住民のいまの姿 [{name, look_tags, story}]。名前は出させない(Python で決める)。
+    """
+    lang = response_language(language)
+    pronoun_rule = (
+        "pronoun: the first-person pronoun the fused person uses. Choose exactly one "
+        "of the sources' first_person values (normally the main source's), or a word "
+        "the instruction explicitly asks for. Never choose it by the sex of the body."
+        if language == "ja"
+        else "pronoun: always 'I'."
+    )
+    chinese_rule = (
+        " Write natural Japanese only. Never mix in simplified Chinese characters "
+        "(write 言, 見, 語, 気, 楽, 単, 対, 経, 変, 関, never their simplified forms)."
+        if language == "ja"
+        else ""
+    )
+    age_example = "30代" if language == "ja" else "30s"
+    system_prompt = (
+        "You design one resident of a miniature world: the single person that "
+        "results when several residents fuse into one body. You are given the "
+        "source residents as JSON (share_percent is how much of each goes into the "
+        "result; role sums that up as main, strong, light, trace, or equal) and an "
+        "optional instruction from the player.\n"
+        "Blend them into ONE natural, believable adult person. The larger the "
+        "share, the more of that source shows in the face, body, speech and life; "
+        "every source must still be recognisable somewhere. Follow the instruction "
+        "wherever it speaks; it wins over the shares.\n"
+        "Fields:\n"
+        "gender: female or male, the sex of the one fused body (normally the main "
+        "source's body_sex unless the instruction says otherwise).\n"
+        "gender_label: a special name for the gender in this world only when the "
+        "instruction gives one; otherwise an empty string.\n"
+        f"age: the apparent age as a short phrase such as {age_example}; always an "
+        "adult.\n"
+        "job: one short job title that fuses the sources' work into a single "
+        "occupation this person plausibly has.\n"
+        "personality: one or two concrete sentences in the third person, within 100 "
+        "characters, mixing the sources' temperaments into one character.\n"
+        f"{pronoun_rule}\n"
+        f"voice: one short phrase, within {HAKONIWA_FUSION_VOICE_MAX - 20} "
+        "characters, describing how the person "
+        "talks (tone, sentence endings, verbal habits), mixing the sources' ways of "
+        "speaking. A description, not a quoted line.\n"
+        "story: this person's life so far as ONE life, in the order things happened "
+        f"and ending with the present, within {HAKONIWA_FUSION_STORY_MAX - 60} "
+        "characters. Weave the sources' studies, work, family and interests "
+        "together as things this one person did and still does. Never say that "
+        "anyone fused, merged or was combined, never mention the source residents "
+        "or their names, and do not explain away or correct mismatches between "
+        "their ages and careers: state them plainly as this person's own past.\n"
+        "appearance: one sentence describing the single body: hair style and "
+        "color, eye color, build, and clothes, mixing the sources' looks.\n"
+        "appearance_tags: English Danbooru-style tags for exactly that appearance, "
+        f"about {HAKONIWA_TAGS_SUGGESTED_COUNT} tags: the age, hair, eyes, face and "
+        "body features, then clothes and accessories, comma-separated on one line. "
+        "It is one person in one body: never write tags for the number or sex of "
+        "people (1girl, 1boy, solo, 2girls, multiple girls, woman, man) because the "
+        "system adds them, and never tags for two people, twins, clones, extra "
+        "heads or extra limbs. Mixed traits on one body such as two-tone hair or "
+        "heterochromia are welcome when they suit the blend.\n"
+        f"Write age, job, personality, pronoun, voice, story and appearance in "
+        f"{lang}; appearance_tags are always English.{chinese_rule} Inside the "
+        "string values never use double quotation marks or the brackets 「」『』.\n"
+        "Output only this JSON object, with no explanation or code fence:\n"
+        '{"gender": "female", "gender_label": "", '
+        f'"age": "{age_example}", '
+        '"job": "...", "personality": "...", "pronoun": "...", "voice": "...", '
+        '"story": "...", "appearance": "...", "appearance_tags": "..."}'
+    )
+    user_prompt = (
+        f"Source residents:\n{json.dumps(sources, ensure_ascii=False, indent=1)}\n"
+    )
+    if merged:
+        user_prompt += (
+            "Some of them are already fused. The fused forms standing here now "
+            "(keep what suits from their current look and life):\n"
+            f"{json.dumps(merged, ensure_ascii=False, indent=1)}\n"
+        )
+    user_prompt += (
+        f"Instruction from the player: {json.dumps(instruction, ensure_ascii=False)}"
+        if instruction
+        else "Instruction from the player: (none; blend them by the shares)"
+    )
+    return system_prompt, user_prompt
+
+
+def memo_fusion_prompts(memo: str, names: list[str]) -> tuple[str, str]:
+    """世界のメモに、住民どうしを1人に融合させる記述があるかを読み取らせるプロンプト。"""
+    members_max = HAKONIWA_FUSION_PARTNERS_MAX + 1
+    system_prompt = (
+        "You read the player's memo for a miniature world. The memo rewrites the "
+        "world's reality and may also contain style instructions for the writing. "
+        "Find every statement that fuses, merges or combines two or more of the "
+        "listed residents into ONE single person in one body.\n"
+        "Only a real fusion into one body counts. Living together, being close, "
+        "being a couple, swapping bodies, dressing alike, sharing a role or one "
+        "resident changing alone do not count. A statement about unnamed or all "
+        "residents counts only when it clearly says which listed residents become "
+        "one (for example, everyone becoming one person means all listed "
+        "residents).\n"
+        "members: the names of the residents that become one, copied exactly from "
+        f"the list, at least 2 and at most {members_max}. weights: only when the "
+        "memo states how much of each goes into the result (percentages, halves, "
+        "mostly A with a little B), one positive integer per member in the same "
+        "order; otherwise an empty array. note: what the memo says about the fused "
+        "person (look, character, how they are mixed), copied or summarised in the "
+        f"memo's language, within {HAKONIWA_MEMO_FUSION_NOTE_MAX - 50} characters, "
+        "without double quotation marks or "
+        "the brackets 「」『』; an empty string when it says nothing more.\n"
+        f"At most {HAKONIWA_MEMO_FUSION_GROUPS_MAX} fusions, each resident in at "
+        "most one of them. When the memo fuses nobody, output an empty array.\n"
+        "Output only one JSON object, with no explanation or code fence: "
+        '{"fusions": [{"members": ["name", "name"], "weights": [], "note": ""}]}'
+    )
+    user_prompt = f"Residents: {json.dumps(names, ensure_ascii=False)}\nMemo:\n{memo}"
+    return system_prompt, user_prompt
 
 
 # --- 住民からの誘い ---

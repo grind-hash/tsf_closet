@@ -25,6 +25,7 @@ import {
   advanceHakoniwaDay,
   alterHakoniwaReality,
   applyHakoniwaEventLook,
+  applyHakoniwaMemoFusion,
   chatHakoniwaResident,
   clearHakoniwaTransform,
   confrontHakoniwaWorld,
@@ -38,6 +39,7 @@ import {
   fetchHakoniwaChat,
   fetchHakoniwaWorld,
   fetchHakoniwaWorlds,
+  fuseHakoniwaResidents,
   generateHakoniwaAvatar,
   generateHakoniwaComboLook,
   generateHakoniwaLayeredLook,
@@ -52,6 +54,7 @@ import {
   type HakoniwaCustomRuleInput,
   type HakoniwaDirectedEventInput,
   type HakoniwaEvent,
+  type HakoniwaFusionResult,
   type HakoniwaGender,
   type HakoniwaInterventionChoice,
   type HakoniwaMemoLookGroups,
@@ -70,8 +73,10 @@ import {
   makeHakoniwaRuleLookTags,
   placeHakoniwaFurniture,
   planHakoniwaEventLooks,
+  planHakoniwaMemoFusion,
   planHakoniwaMemoLook,
   reapplyHakoniwaTransform,
+  releaseHakoniwaFusion,
   removeHakoniwaReality,
   removeHakoniwaResident,
   setHakoniwaFavorite,
@@ -106,6 +111,8 @@ export type HakoniwaBusy =
   | "resident"
   | "transform"
   | "reality"
+  | "fusion"
+  | "memoFusion"
   | "event"
   | "avatar"
   | "settings"
@@ -280,6 +287,17 @@ export const HAKONIWA_ERROR_CODES = [
   "no_memo_look",
   "no_confrontation",
   "reaction_not_found",
+  "fusion_partners_required",
+  "fusion_too_many_partners",
+  "fusion_in_swap",
+  "fusion_not_fused",
+  "fusion_plan_failed",
+  "invalid_fusion_weights",
+  "invalid_fusion_instruction",
+  "memo_fusion_failed",
+  "memo_fusion_not_found",
+  "memo_fusion_not_pending",
+  "swap_needs_two_residents",
 ] as const;
 type HakoniwaErrorCode = (typeof HAKONIWA_ERROR_CODES)[number];
 
@@ -405,6 +423,29 @@ interface HakoniwaContextValue {
     changeLook: boolean,
   ) => void;
   removeReality: (residentId: string, realityId: string) => Promise<void>;
+  /**
+   * 住民を融合させる。residentId が中心の住民で、partnerIds の住民と 1 人になる。
+   * weights は {住民 id: 割合}(null なら均等)
+   */
+  fuse: (
+    residentId: string,
+    input: {
+      partnerIds: string[];
+      instruction: string;
+      weights: Record<string, number> | null;
+    },
+  ) => void;
+  /** 融合を解いて、控えていた元の住民を全員戻す */
+  releaseFusion: (residentId: string) => Promise<void>;
+  /** 世界のメモに融合の記述があるかを読み取る(force なら読み取り済みでも読み取り直す) */
+  planMemoFusion: (force?: boolean) => Promise<void>;
+  /** 世界のメモから読み取った融合の組(world.memo_fusion.groups の index)を反映する */
+  applyMemoFusion: (index: number) => void;
+  /**
+   * 住民の名前。融合で控えに回った住民・いまは居ない住民も引く(分からなければ null)。
+   * 年代記などの、過去の出来事の名前の表示に使う
+   */
+  residentName: (residentId: string) => string | null;
   /**
    * 書き手の指示で出来事を起こし、できた場面を ADV で開く。
    * changeLook なら、出来事の結果として姿が変わった住民の立ち絵も生成し、
@@ -1292,6 +1333,106 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     [applyWorld, language, run, worldId],
   );
 
+  /** 融合の結果を画面に反映する(融合した住民を選び、出来事を部屋で再生する) */
+  const applyFusionResult = useCallback(
+    (result: HakoniwaFusionResult) => {
+      applyWorld(result.world);
+      recordCost(result.cost_usd);
+      refreshUsage();
+      setGreeting(null);
+      setSelectedResidentId(result.resident_id);
+      setPlaybackQueue((current) => [...current, ...result.new_events]);
+      // 融合は反映済み。立ち絵だけ作れなかったときは、描き直せることを知らせる
+      if (result.image_failed) setError(t("hakoniwa.fusion.imageFailed"));
+    },
+    [applyWorld, recordCost, refreshUsage, t],
+  );
+
+  const fuse = useCallback(
+    (
+      residentId: string,
+      input: {
+        partnerIds: string[];
+        instruction: string;
+        weights: Record<string, number> | null;
+      },
+    ) => {
+      if (!worldId) return;
+      guardImageGeneration(() => {
+        void (async () => {
+          const result = await run("fusion", () =>
+            fuseHakoniwaResidents(worldId, residentId, input, language),
+          );
+          if (result) applyFusionResult(result);
+        })();
+      });
+    },
+    [applyFusionResult, guardImageGeneration, language, run, worldId],
+  );
+
+  const releaseFusion = useCallback(
+    async (residentId: string) => {
+      if (!worldId) return;
+      const result = await run("fusion", () =>
+        releaseHakoniwaFusion(worldId, residentId, language),
+      );
+      if (!result) return;
+      applyWorld(result.world);
+      setGreeting(null);
+      setSelectedResidentId(result.resident_ids[0] ?? null);
+      setPlaybackQueue((current) => [...current, ...result.new_events]);
+    },
+    [applyWorld, language, run, worldId],
+  );
+
+  const planMemoFusion = useCallback(
+    async (force = false) => {
+      if (!worldId) return;
+      const result = await run("memoFusion", () =>
+        planHakoniwaMemoFusion(worldId, language, force),
+      );
+      if (!result) return;
+      applyWorld(result.world);
+      recordCost(result.cost_usd);
+    },
+    [applyWorld, language, recordCost, run, worldId],
+  );
+
+  const applyMemoFusion = useCallback(
+    (index: number) => {
+      if (!worldId) return;
+      guardImageGeneration(() => {
+        void (async () => {
+          const result = await run("fusion", () =>
+            applyHakoniwaMemoFusion(worldId, index, language),
+          );
+          if (result) applyFusionResult(result);
+        })();
+      });
+    },
+    [applyFusionResult, guardImageGeneration, language, run, worldId],
+  );
+
+  const residentName = useCallback(
+    (residentId: string) => {
+      if (!world) return null;
+      for (const resident of world.residents) {
+        if (resident.id === residentId) return resident.name;
+      }
+      for (const resident of world.residents) {
+        const source = resident.fusion?.sources.find(
+          (item) => item.id === residentId,
+        );
+        if (source) return source.name;
+      }
+      return (
+        world.former_residents?.find((item) => item.id === residentId)?.name ||
+        null
+      );
+    },
+    [world],
+  );
+
   /**
    * 出来事の結果として姿が変わった住民の立ち絵を、1人ずつ生成する。
    * 先に全員ぶんの変化を決めてから描く(服の交換は、相手の出来事の前の姿が要る)。
@@ -2163,14 +2304,41 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       if (!updated) return false;
       applyWorld(updated);
       // メモは世界の現実なので、姿に関わる内容なら住民全員の姿も描き直す。
-      // 姿に関わるかの判定は文章の生成なので、制限のある構成では保存に続けて送らない
-      // (設定タブの「見た目に関わるか確かめる」で確かめる)
-      if (!updated.memo_look_planned && !auxTextOnClick) {
-        await applyMemoLook(worldId);
+      // 姿に関わるかの判定・融合の読み取りは文章の生成なので、制限のある構成では保存に
+      // 続けて送らない(設定タブのボタンで確かめる)
+      if (auxTextOnClick) return true;
+      // 融合の読み取りを先に行う(メモの姿は、始めると住民の人数分の生成が続く)。
+      // 読み取るだけで、融合させるのは設定タブの「融合させる」を押したとき
+      let fusionError: string | null = null;
+      let latest = updated;
+      if (updated.memo_fusion && !updated.memo_fusion.planned) {
+        setBusy("memoFusion");
+        try {
+          const planned = await planHakoniwaMemoFusion(worldId, language);
+          applyWorld(planned.world);
+          recordCost(planned.cost_usd);
+          latest = planned.world;
+        } catch (caught) {
+          fusionError = errorText(caught);
+        } finally {
+          setBusy(null);
+        }
       }
+      if (!latest.memo_look_planned) await applyMemoLook(worldId);
+      // メモの姿の確認がエラーの表示を消すので、読み取りの失敗はあとから出す
+      if (fusionError) setError(fusionError);
       return true;
     },
-    [applyMemoLook, applyWorld, auxTextOnClick, language, run, worldId],
+    [
+      applyMemoLook,
+      applyWorld,
+      auxTextOnClick,
+      errorText,
+      language,
+      recordCost,
+      run,
+      worldId,
+    ],
   );
 
   const setPlayerName = useCallback(
@@ -2382,6 +2550,11 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       transform,
       alterReality,
       removeReality,
+      fuse,
+      releaseFusion,
+      planMemoFusion,
+      applyMemoFusion,
+      residentName,
       directEvent,
       eventProgress,
       continueEvent,
@@ -2477,6 +2650,11 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       transform,
       alterReality,
       removeReality,
+      fuse,
+      releaseFusion,
+      planMemoFusion,
+      applyMemoFusion,
+      residentName,
       directEvent,
       eventProgress,
       continueEvent,

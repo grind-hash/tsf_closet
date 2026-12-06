@@ -655,6 +655,152 @@ def test_memo_look_refuses_drawing_everyone_in_one_request(
     assert len(drawn) == 1
 
 
+# --- 融合 ---
+
+FUSION_PLAN = json.dumps(
+    {
+        "gender": "female",
+        "gender_label": "",
+        "age": "20代後半",
+        "job": "庭の手入れもする配達員",
+        "personality": "明るく世話好きで、草木の話になると止まらない。",
+        "pronoun": "私",
+        "voice": "はきはきした口調",
+        "story": "配達の仕事を続けながら、下宿の庭の手入れもしてきた。",
+        "appearance": "茶色の髪を後ろで束ねた、日に焼けた女性",
+        "appearance_tags": "brown hair, ponytail, tan, work gloves",
+    },
+    ensure_ascii=False,
+)
+
+
+def _fusion(client: TestClient, wid: str, center: str, partners: list[str]):
+    return client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{center}/fusion",
+        json={"partner_ids": partners, "language": "ja"},
+    )
+
+
+def test_fusion_plans_and_draws_first_and_reacts_on_the_second_click(
+    client: TestClient, novelai_text_attempts, drawn
+) -> None:
+    world = _create(client, ("aoi", "ren", "ritsu"))
+    wid = world["id"]
+    novelai_text_attempts.queue(FUSION_PLAN)
+
+    response = _fusion(client, wid, "aoi", ["ren"])
+
+    # 1 回目の操作: 人物像づくりの 1 回と立ち絵 1 枚。場面は生成しない
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert novelai_text_attempts.attempts == 1
+    assert drawn == ["1girl, solo, brown hair, ponytail, tan, work gloves"]
+    assert [event["kind"] for event in body["new_events"]] == ["fusion"]
+    fused_id = body["resident_id"]
+    pending = body["world"]["pending_reactions"]
+    assert [(item["resident_id"], item["kind"]) for item in pending] == [
+        (fused_id, "fusion")
+    ]
+
+    novelai_text_attempts.reset()
+    residents = body["world"]["residents"]
+    fused = next(item for item in residents if item["id"] == fused_id)
+    names = [fused["name"]] + [
+        item["name"]
+        for item in residents
+        if item["id"] != fused_id and item["current_area"] == fused["current_area"]
+    ]
+    reaction = _event(names, "ひとつの体で")
+    reaction["affinity_delta"] = 0
+    novelai_text_attempts.queue(json.dumps(reaction, ensure_ascii=False))
+    reacted = client.post(
+        f"/api/hakoniwa/worlds/{wid}/reactions/{pending[0]['id']}",
+        json={"language": "ja"},
+    )
+
+    # 2 回目の操作: 場面の 1 回。絵は描かない
+    assert reacted.status_code == 200, reacted.text
+    assert novelai_text_attempts.attempts == 1
+    assert len(drawn) == 1
+    assert reacted.json()["new_events"][0]["title"] == "ひとつの体で"
+    assert reacted.json()["world"]["pending_reactions"] == []
+    # 融合の場面のプロンプトには、融合した住民の説明が入る
+    assert (
+        "formed when these residents fused together"
+        in (novelai_text_attempts.prompts[0][1])
+    )
+
+    novelai_text_attempts.reset()
+    released = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{fused_id}/fusion/release", json={}
+    )
+
+    # 元に戻す操作は、文章も絵も作らない
+    assert released.status_code == 200, released.text
+    assert novelai_text_attempts.attempts == 0
+    assert len(drawn) == 1
+
+
+def test_fusion_plan_is_tried_once_and_fails_without_a_change(
+    client: TestClient, novelai_text_attempts, drawn
+) -> None:
+    world = _create(client)
+    wid = world["id"]
+    novelai_text_attempts.queue("申し訳ありませんが、お答えできません。")
+
+    response = _fusion(client, wid, "aoi", ["ren"])
+
+    # 形の修復は 2 回目の生成になるので頼まない
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "fusion_plan_failed"
+    assert novelai_text_attempts.attempts == 1
+    assert drawn == []
+    after = client.get(f"/api/hakoniwa/worlds/{wid}").json()
+    assert [item["id"] for item in after["residents"]] == ["aoi", "ren"]
+
+
+def test_memo_fusion_reads_in_one_click_and_applies_in_another(
+    client: TestClient, novelai_text_attempts, drawn
+) -> None:
+    world = _create(client)
+    wid = world["id"]
+
+    saved = client.patch(
+        f"/api/hakoniwa/worlds/{wid}/settings",
+        json={"world_memo": "葵と蓮は融合して1人になっている"},
+    )
+
+    # メモの保存では文章を生成しない(読み取りはボタンで行う)
+    assert saved.status_code == 200, saved.text
+    assert novelai_text_attempts.attempts == 0
+    assert saved.json()["memo_fusion"]["planned"] is False
+
+    novelai_text_attempts.queue(
+        json.dumps(
+            {"fusions": [{"members": [AOI, REN], "weights": [], "note": ""}]},
+            ensure_ascii=False,
+        )
+    )
+    planned = client.post(f"/api/hakoniwa/worlds/{wid}/memo-fusion/plan", json={})
+    assert planned.status_code == 200, planned.text
+    assert novelai_text_attempts.attempts == 1
+    assert planned.json()["world"]["memo_fusion"]["groups"][0]["status"] == "pending"
+    assert drawn == []
+
+    novelai_text_attempts.reset()
+    novelai_text_attempts.queue(FUSION_PLAN)
+    applied = client.post(
+        f"/api/hakoniwa/worlds/{wid}/memo-fusion/apply", json={"index": 0}
+    )
+
+    # 反映: 人物像づくりの 1 回と立ち絵 1 枚。場面は作らず、あとから見る反応も残さない
+    assert applied.status_code == 200, applied.text
+    assert novelai_text_attempts.attempts == 1
+    assert len(drawn) == 1
+    assert applied.json()["world"]["pending_reactions"] == []
+    assert len(applied.json()["world"]["residents"]) == 1
+
+
 # --- 制限の無い構成 ---
 
 

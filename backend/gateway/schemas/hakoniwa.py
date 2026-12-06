@@ -24,6 +24,7 @@ from ..consts.hakoniwa import (
     HAKONIWA_TRANSFORM_TEXT_MAX,
     HAKONIWA_WORLD_NAME_MAX,
 )
+from ..consts.hakoniwa_fusion import HAKONIWA_FUSION_INSTRUCTION_MAX
 from ..consts.hakoniwa_play import (
     HAKONIWA_CHAT_MESSAGE_MAX,
     HAKONIWA_PLAYER_NAME_MAX,
@@ -330,6 +331,37 @@ class HakoniwaRealityRequest(HakoniwaLanguageRequest):
     )
 
 
+class HakoniwaFusionRequest(HakoniwaLanguageRequest):
+    partner_ids: list[str] = Field(
+        ...,
+        max_length=HAKONIWA_MAX_RESIDENTS,
+        description="一緒に融合する住民の id(パスの住民が中心)",
+    )
+    instruction: str = Field(
+        "",
+        max_length=HAKONIWA_FUSION_INSTRUCTION_MAX,
+        description="混ぜ方や姿の希望(任意)",
+    )
+    weights: dict[str, int] | None = Field(
+        None,
+        description=(
+            "住民 id ごとの割合(1〜100。合計は 100 にそろえ直す)。指定するなら融合する"
+            "全員ぶん。省略すると均等"
+        ),
+    )
+
+
+class HakoniwaMemoFusionPlanRequest(HakoniwaLanguageRequest):
+    force: bool = Field(
+        False,
+        description="読み取り済みでも、目印の語が無くても、LLM にメモから読み取り直させる",
+    )
+
+
+class HakoniwaMemoFusionApplyRequest(HakoniwaLanguageRequest):
+    index: int = Field(..., ge=0, description="memo_fusion.groups の index")
+
+
 class HakoniwaDirectedEventRequest(HakoniwaLanguageRequest):
     instruction: str = Field(
         ..., min_length=1, max_length=HAKONIWA_DIRECTED_EVENT_TEXT_MAX
@@ -406,7 +438,10 @@ class HakoniwaEvent(BaseModel):
     web_search: HakoniwaWebSearch | None = None
     kind: str | None = Field(
         None,
-        description="transform(変身の出来事)・reality(住民の改変)・directed(指示した出来事)など",
+        description=(
+            "transform(変身の出来事)・reality(住民の改変)・directed(指示した出来事)・"
+            "fusion(融合)・fusion_release(融合を解いた)など"
+        ),
     )
     change_text: str | None = None
     instruction: str | None = Field(
@@ -482,12 +517,14 @@ class HakoniwaDissonance(BaseModel):
 
 
 class HakoniwaPendingReaction(BaseModel):
-    """変身・改変のあと、まだ生成していない周りの反応。"""
+    """変身・改変・融合のあと、まだ生成していない周りの反応。"""
 
     id: str
     resident_id: str
-    kind: Literal["transform", "reality"]
-    change_text: str = Field(..., description="変身の指定・改変の文")
+    kind: Literal["transform", "reality", "fusion"]
+    change_text: str = Field(
+        ..., description="変身の指定・改変の文・融合の指示(融合は空のことがある)"
+    )
 
 
 class HakoniwaStoryArc(BaseModel):
@@ -528,6 +565,69 @@ class HakoniwaReality(BaseModel):
 class HakoniwaIntimacy(BaseModel):
     count: int
     first_day: int | None = None
+
+
+class HakoniwaFusionSource(BaseModel):
+    """融合した住民が控えている、元の住民。"""
+
+    id: str
+    name: str
+    weight: int = Field(..., description="融合した住民に占める割合(合計 100)")
+    fused_day: int = Field(..., description="融合した日(その時点の姿を控えている)")
+    avatar_url: str | None = Field(None, description="控えた時点の姿")
+
+
+class HakoniwaFusionLost(BaseModel):
+    """融合を重ねて失われた元の姿(元に戻しても戻らない)。"""
+
+    id: str
+    name: str
+    day: int
+
+
+class HakoniwaFusion(BaseModel):
+    day: int
+    origin: Literal["event", "memo"] = Field(
+        ..., description="event=住民パネルからの指示 / memo=世界のメモ"
+    )
+    instruction: str
+    story: str = Field("", description="1つの人生として語る、混ざった身の上")
+    voice: str = Field("", description="話し方の要約")
+    sources: list[HakoniwaFusionSource]
+    lost: list[HakoniwaFusionLost] = Field(default_factory=list)
+    memo_missing: bool = Field(
+        False,
+        description="世界のメモで起こした融合の記述が、いまのメモから無くなっている",
+    )
+
+
+class HakoniwaFormerResident(BaseModel):
+    """いまは住民の一覧に居ない住民(融合で控えに回った・融合を解いて消えた)。"""
+
+    id: str
+    name: str
+    avatar_url: str | None = None
+
+
+class HakoniwaMemoFusionGroup(BaseModel):
+    index: int
+    names: list[str] = Field(..., description="メモが融合させる住民の名前")
+    note: str = Field("", description="メモに書かれた、融合した住民の様子")
+    resident_ids: list[str] = Field(
+        default_factory=list, description="いまの住民に当てはめた、融合する住民の id"
+    )
+    weights: dict[str, int] = Field(
+        default_factory=dict, description="メモに割合があったときの {住民 id: 割合}"
+    )
+    status: Literal["applied", "pending", "invalid"]
+    reason: Literal["member_missing", "too_many_members", "in_swap"] | None = None
+
+
+class HakoniwaMemoFusion(BaseModel):
+    planned: bool = Field(
+        ..., description="いまの世界のメモに融合の記述があるかを、もう読み取ったか"
+    )
+    groups: list[HakoniwaMemoFusionGroup] = Field(default_factory=list)
 
 
 class HakoniwaResident(BaseModel):
@@ -597,6 +697,9 @@ class HakoniwaResident(BaseModel):
     )
     memories: list[HakoniwaMemory] = Field(
         default_factory=list, description="覚えている大きな出来事"
+    )
+    fusion: HakoniwaFusion | None = Field(
+        None, description="融合した住民の、元の住民の控え(融合していなければ null)"
     )
 
 
@@ -762,6 +865,14 @@ class HakoniwaWorldResponse(BaseModel):
     )
     memo_look_planned: bool = Field(
         False, description="いまの世界のメモが姿に関わるかを、もう確かめたか"
+    )
+    memo_fusion: HakoniwaMemoFusion = Field(
+        default_factory=lambda: HakoniwaMemoFusion(planned=True),
+        description="世界のメモから読み取った融合の組",
+    )
+    former_residents: list[HakoniwaFormerResident] = Field(
+        default_factory=list,
+        description="いまは一覧に居ない住民の名前と顔(年代記などの表示用)",
     )
     world_memo: str = Field("", description="世界のメモ")
     player_name: str = Field(
@@ -1003,6 +1114,25 @@ class HakoniwaChatResponse(BaseModel):
         default_factory=list, description="会話からの変身で年代記に積んだ出来事"
     )
     cost_usd: float | None = None
+
+
+class HakoniwaFusionResponse(BaseModel):
+    world: HakoniwaWorldResponse
+    new_events: list[HakoniwaEvent]
+    resident_id: str = Field(..., description="融合した住民の id")
+    image_failed: bool = Field(
+        False, description="立ち絵を作れなかった(融合は反映済み。あとで描き直せる)"
+    )
+    lost: list[str] = Field(
+        default_factory=list, description="この融合で失われた元の姿の名前"
+    )
+    cost_usd: float | None = None
+
+
+class HakoniwaFusionReleaseResponse(BaseModel):
+    world: HakoniwaWorldResponse
+    new_events: list[HakoniwaEvent]
+    resident_ids: list[str] = Field(..., description="戻った元の住民の id")
 
 
 class HakoniwaReactionResponse(BaseModel):

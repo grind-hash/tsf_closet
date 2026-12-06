@@ -12,6 +12,18 @@ const state = vi.hoisted(() => ({
 vi.mock("../../contexts/HakoniwaContext", () => ({
   useHakoniwa: () => state.value,
 }));
+// 一覧のダイアログは開かず、押すと決まった文を差し込む代役にする
+vi.mock("../favoritePrompts/FavoritePromptButtons", () => ({
+  FavoritePromptInsertButton: ({
+    onInsert,
+  }: {
+    onInsert: (content: string) => void;
+  }) => (
+    <button type="button" onClick={() => onInsert("夕暮れの海辺")}>
+      お気に入りを挿入
+    </button>
+  ),
+}));
 
 const resident = {
   id: "aoi",
@@ -67,6 +79,16 @@ describe("HakoniwaEventComposer", () => {
     expect(toggle.checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "出来事を起こす" }));
     expect(directEvent.mock.calls[0][2]).toBe(false);
+  });
+
+  it("お気に入りプロンプトを、その住民の書きかけの指示へ差し込む", () => {
+    setup(false);
+    render(<HakoniwaEventComposer resident={resident} />);
+    writeInstruction();
+    fireEvent.click(screen.getByRole("button", { name: "お気に入りを挿入" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+      "庭を散歩する 夕暮れの海辺",
+    );
   });
 
   it("制限の無い構成では、あとから変える案内を出さない", () => {

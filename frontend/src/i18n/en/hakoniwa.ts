@@ -119,6 +119,8 @@ export const hakoniwa = {
     scene: "Generating the scene picture…",
     confrontation: "Writing the confrontation…",
     reaction: "Writing the reactions…",
+    fusion: "Generating the fused look…",
+    memoFusion: "Checking whether the memo describes a fusion of residents…",
   },
   pending: {
     label: "Scenes you have not watched yet",
@@ -130,6 +132,8 @@ export const hakoniwa = {
       "{{name}} has transformed. You have not watched the reactions yet.",
     reality:
       "The look of {{name}} was rewritten. You have not watched the reactions yet.",
+    fusion:
+      "Residents fused into {{name}}. You have not watched the reactions yet.",
     watchReaction: "Watch the reactions",
     watchingReaction: "Writing the reactions…",
     reactionNote:
@@ -164,6 +168,8 @@ export const hakoniwa = {
     instruction: "Order: {{text}}",
     confrontationMark: "Confrontation",
     inviteMark: "Invitation",
+    fusionMark: "Fusion",
+    fusionReleaseMark: "Split",
     arcContinue: "Continues the story “{{title}}”",
     arcClimax: "Climax of the story “{{title}}”",
     arcUnknown: "an ongoing story",
@@ -325,14 +331,15 @@ export const hakoniwa = {
     intimacyCountNoDay: "{{count}} times",
     callsThem: "(calls them “{{address}}”)",
     tabsLabel: "{{name}} details",
-    tabDirective: "Transform / Event / Rewrite",
+    tabDirective: "Transform / Event / Rewrite / Fuse",
     tabProfile: "Profile",
     tabLooks: "Looks & edit",
     editHeading: "Resident settings",
-    modeLabel: "Transform, start an event or rewrite reality",
+    modeLabel: "Transform, start an event, rewrite reality or fuse",
     modeTransform: "Transform",
     modeEvent: "Event",
     modeReality: "Rewrite",
+    modeFusion: "Fuse",
     realityHeading: "Rewrite this resident's reality",
     realityPlaceholder:
       "e.g. Has been working as a maid for years / Has always been a shrine maiden",
@@ -463,6 +470,8 @@ export const hakoniwa = {
     heading: "Rules",
     note: "Up to 3 rules can be active at once. Active rules affect every event from the next day on.",
     activeCount: "Active {{count}} / 3",
+    swapNeedsTwo:
+      "The swap can be turned on when the world has at least 2 residents.",
     custom: "Custom",
     create: "Write a rule",
     edit: "Edit",
@@ -894,6 +903,73 @@ export const hakoniwa = {
     cancel: "Cancel",
     suppress: "Don't show again until the browser is closed",
   },
+  fusion: {
+    heading: "Fuse with other residents",
+    placeholder:
+      "e.g. Long silver hair, with a calm way of speaking (leave empty to blend the residents as they are)",
+    partnersLabel: "Residents to fuse with (up to {{max}})",
+    partnersEmpty: "Choose the residents to fuse with.",
+    noCandidates:
+      "There is no other resident in this world, so there is no one to fuse with.",
+    nameNote:
+      "The fused resident will be named “{{name}}” (the resident with the largest share). You can change it later with Edit on the Looks & edit tab.",
+    selfSwapped:
+      "{{name}} is in the middle of a swap, so they can be neither fused nor split back. Turn off the swap rule first.",
+    partnerSwapped: "{{names}} cannot be chosen while in the middle of a swap.",
+    useWeights: "Set the shares",
+    useWeightsHint: "When off, everyone is blended equally",
+    weightsLabel: "Shares",
+    weightOf: "Share of {{name}}",
+    weightsNote:
+      "The shares are a guide. They decide whose name is kept, whose traits lead, and how mood and affinity are blended. The look and personality may not follow the numbers exactly.",
+    sourcesHeading: "Original residents",
+    sourceDay: "as of day {{day}}",
+    sourceWeight: "{{weight}}%",
+    story: "Background: {{story}}",
+    lostList:
+      "Lost originals: {{names}} (they do not come back when you split)",
+    memoMissing:
+      "The world memo no longer mentions this fusion. It is not undone automatically. Press “Split back into the originals” to undo it.",
+    release: "Split back into the originals",
+    releaseTitle: "Split back into the originals?",
+    releaseConfirm: "Split",
+    releaseBody:
+      "The fusion is undone and {{names}} return as they were when they fused. Conversations, affinity, transformations and records from the time they were fused are not kept (only the current place carries over). Chronicle events stay.",
+    releaseLost: "{{names}} do not return, because their originals were lost.",
+    lostWarning:
+      "Up to {{max}} originals can be kept. This fusion loses the originals of {{names}}, and they will not come back when you split.",
+    lostTitle: "Originals will be lost",
+    lostBody:
+      "Up to {{max}} originals can be kept. If you fuse now, the originals of {{names}} are lost and “Split back into the originals” will not bring them back.",
+    run: "Fuse",
+    running: "Generating the fused look…",
+    note: "The chosen residents melt into a single resident, and one portrait is generated. Nearby residents' reactions are added to the chronicle. The originals are kept, so you can split them back from this section of the fused resident.",
+    noteLater:
+      "The chosen residents melt into a single resident, and one portrait is generated. Because you are using NovelAI, the reaction scene is not written together with the fusion. After fusing, use “Watch the reactions” to write it. The originals are kept, so you can split them back from this section of the fused resident.",
+    imageFailed:
+      "The residents fused, but the portrait could not be generated. Use “Generate the usual look” on the Looks & edit tab to draw it again.",
+    badge: "Fused",
+    badgeTitle: "A fusion of {{names}}",
+    removeBody:
+      "This resident is a fusion. The {{count}} originals kept inside ({{names}}) are removed too and can no longer be split back.",
+  },
+  memoFusion: {
+    planning: "Checking whether the memo describes a fusion of residents…",
+    unread:
+      "It has not been checked yet whether this memo describes a fusion of residents.",
+    read: "Read the fusion from the memo",
+    none: "This memo does not describe a fusion of residents.",
+    reread: "Read the fusion again",
+    heading: "Fusions written in the memo",
+    join: " + ",
+    applied: "Fused",
+    note: "Reading the memo does not fuse anyone. Press “Fuse” and that group becomes a single resident, with one portrait generated. Removing the text from the memo does not undo it automatically (split them back from the Fuse section of the fused resident).",
+    reasonMissing:
+      "This group includes a resident who is not in this world, so it cannot be fused.",
+    reasonTooMany: "Up to 3 residents can be fused at once.",
+    reasonSwap:
+      "A resident in this group is in the middle of a swap, so it cannot be fused.",
+  },
   errors: {
     invalid_theme:
       "The experiment theme is not valid (a theme you write can be up to 100 characters).",
@@ -962,6 +1038,22 @@ export const hakoniwa = {
     invalid_touch_part: "That part cannot be touched.",
     empty_message: "Enter a message.",
     invalid_message: "Keep the message within 500 characters.",
+    fusion_partners_required: "Choose the residents to fuse with.",
+    fusion_too_many_partners: "Up to 2 residents can be chosen to fuse with.",
+    fusion_in_swap:
+      "A resident in the middle of a swap can be neither fused nor split back.",
+    fusion_not_fused: "This resident is not a fusion.",
+    fusion_plan_failed: "The fused resident could not be created. Try again.",
+    invalid_fusion_weights: "The fusion shares are not valid.",
+    invalid_fusion_instruction:
+      "Keep the fusion instruction within 500 characters.",
+    memo_fusion_failed:
+      "The fusion could not be read from the world memo. Try again.",
+    memo_fusion_not_found:
+      "That fusion group was not found. Read the fusion from the memo again.",
+    memo_fusion_not_pending: "That group cannot be fused right now.",
+    swap_needs_two_residents:
+      "The swap can be turned on when the world has at least 2 residents.",
   },
   dismissError: "Close",
 };

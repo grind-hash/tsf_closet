@@ -61,7 +61,7 @@ from . import hakoniwa_story as story
 from .hakoniwa_errors import HakoniwaError
 
 CHAT_ROLES = ("player", "resident", "system")
-REACTION_KINDS = ("transform", "reality")
+REACTION_KINDS = ("transform", "reality", "fusion")
 THEME_STAT_KEYS = ("swap_active_days", "dress_active_days")
 
 

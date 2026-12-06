@@ -27,12 +27,12 @@ interface HakoniwaDigestProps {
  */
 export default function HakoniwaDigest({ variant }: HakoniwaDigestProps) {
   const { t } = useTranslation();
-  const { world, hideDigest, openAdv } = useHakoniwa();
+  const { world, hideDigest, openAdv, residentName } = useHakoniwa();
   const digest = world?.last_digest;
   if (!world || !digest) return null;
 
-  const names = new Map(world.residents.map((item) => [item.id, item.name]));
-  const nameOf = (id: string) => names.get(id) ?? "?";
+  // 融合で控えに回った住民・いまは居ない住民の名前も引く
+  const nameOf = (id: string) => residentName(id) ?? "?";
   const joinNames = (ids: string[]) =>
     ids.map(nameOf).join(t("hakoniwa.digest.and"));
   const highlight = digest.highlight;

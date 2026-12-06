@@ -40,6 +40,7 @@ from ..consts.hakoniwa import (
     location_background_url,
     preset_bundled_avatar_url,
 )
+from ..consts.hakoniwa_fusion import FUSION_EVENT_TEXT
 from ..consts.hakoniwa_play import (
     CHAT_ALTERATION_FAILED,
     CHAT_ALTERATION_RESULT,
@@ -62,6 +63,7 @@ from ..consts.language import normalize_language
 from ..consts.novelai_models import resolve_user_image_model
 from ..databases.base import async_session_factory
 from ..databases.models import HakoniwaWorld
+from . import hakoniwa_fusion as fusion
 from . import hakoniwa_invite as invites
 from . import hakoniwa_logic as logic
 from . import hakoniwa_play as play
@@ -104,6 +106,8 @@ from .hakoniwa_generation import (
     judge_transform_impression,
     needs_tag_expansion,
     plan_event_looks,
+    plan_fusion,
+    plan_memo_fusion,
     plan_memo_look,
     plan_player_invite,
     recent_titles,
@@ -117,6 +121,7 @@ from .hakoniwa_images import (
     image_model_options,
     image_path,
     image_url,
+    look_url,
     resident_image_urls,
     resolve_image_model,
     save_image,
@@ -241,6 +246,81 @@ def _layered_look_view(
     }
 
 
+def _fusion_view(
+    world_id: str, state: dict[str, Any], resident: dict[str, Any], language: str
+) -> dict[str, Any] | None:
+    """融合した住民の、元の住民の控え(名前・割合・控えた時点の姿)。
+
+    控えている会話・記憶・タグは返さない。
+    """
+    sources = logic.fusion_sources(resident)
+    if not sources:
+        return None
+    record = resident["fusion"]
+    return {
+        "day": int(record.get("day") or 1),
+        "origin": record.get("origin") or "event",
+        "instruction": record.get("instruction") or "",
+        "story": record.get("story") or "",
+        "voice": record.get("voice") or "",
+        "sources": [
+            {
+                "id": source["resident"]["id"],
+                "name": logic.resident_name(source["resident"], language),
+                "weight": int(source.get("weight") or 0),
+                "fused_day": int(source.get("fused_day") or 1),
+                "avatar_url": look_url(
+                    world_id, source["resident"], source.get("look") or {}
+                ),
+            }
+            for source in sources
+        ],
+        "lost": [dict(item) for item in record.get("lost") or []],
+        "memo_missing": fusion.memo_fusion_missing(state, resident),
+    }
+
+
+def _former_residents_view(
+    world_id: str, state: dict[str, Any], language: str
+) -> list[dict[str, Any]]:
+    """いまは一覧に居ない住民(融合で控えに回った・融合を解いて消えた)の名前と顔。"""
+    return [
+        {
+            "id": resident_id,
+            "name": logic.former_resident_name(state, resident_id, language) or "",
+            "avatar_url": look_url(
+                world_id, {"preset_id": entry.get("preset_id")}, entry.get("look") or {}
+            ),
+        }
+        for resident_id, entry in (state.get("former_residents") or {}).items()
+    ]
+
+
+def _memo_fusion_view(state: dict[str, Any], language: str) -> dict[str, Any]:
+    """世界のメモから読み取った融合の組と、いまの住民に当てはめた状況。
+
+    目印の語が無いメモは、読み取るまでもなく融合なしとして扱う。
+    """
+    planned = fusion.memo_fusion_planned(state) or not fusion.memo_fusion_marked(
+        play.world_memo(state)
+    )
+    groups = []
+    for index, group in enumerate(fusion.memo_fusion_groups(state)):
+        resolved = fusion.resolve_memo_group(state, group)
+        groups.append(
+            {
+                "index": index,
+                "names": [
+                    fusion.member_name(state, str(member_id), language)
+                    for member_id in group.get("member_ids") or []
+                ],
+                "note": str(group.get("note") or ""),
+                **resolved,
+            }
+        )
+    return {"planned": planned, "groups": groups}
+
+
 def _resident_view(
     world_id: str, state: dict[str, Any], resident: dict[str, Any], language: str
 ) -> dict[str, Any]:
@@ -293,6 +373,7 @@ def _resident_view(
         ),
         "remnant": story_text.remnant_view(state, resident, language),
         "memories": story_text.memories_view(state, resident["id"], language),
+        "fusion": _fusion_view(world_id, state, resident, language),
         **resident_image_urls(world_id, state, resident),
     }
 
@@ -547,6 +628,8 @@ def _world_view(
         "combo_look": _combo_look_view(state),
         "memo_look": _memo_look_view(state),
         "memo_look_planned": logic.memo_look_planned(state),
+        "memo_fusion": _memo_fusion_view(state, language),
+        "former_residents": _former_residents_view(world.id, state, language),
         "world_memo": play.world_memo(state),
         "player_name": play.player_name(state),
         "player_presence": story.player_presence(state),
@@ -976,6 +1059,9 @@ class HakoniwaService:
                 updated["web_search_enabled"] = web_search_enabled
             if memo is not None:
                 updated["world_memo"] = memo
+                if not fusion.memo_fusion_marked(memo):
+                    # 融合を思わせる語が無いメモは、読み取りの文章生成を行わない
+                    updated = fusion.set_memo_fusion(updated, [])
             if experiment_theme is not None:
                 updated["experiment_theme"] = theme
             if name is not None:
@@ -1832,7 +1918,11 @@ class HakoniwaService:
             state = _load_state(world)
         if any(
             item.get("character_preset_id") == character_preset_id
-            for item in state["residents"]
+            for resident in state["residents"]
+            for item in (
+                resident,
+                *(source["resident"] for source in logic.fusion_sources(resident)),
+            )
         ):
             raise HakoniwaError(
                 "duplicate_resident", "このキャラクターはすでに住民です"
@@ -2325,11 +2415,11 @@ class HakoniwaService:
     async def react(
         self, world_id: str, reaction_id: str, language: str | None = None
     ) -> dict[str, Any]:
-        """変身・改変のあとの周りの反応を 1 件生成して年代記に積む(「反応を見る」)。
+        """変身・改変・融合のあとの周りの反応を 1 件生成して年代記に積む(「反応を見る」)。
 
-        _apply_transform・alter_reality が残した、あとから見る反応を作る。会話の中での
-        変身なら、本人の台詞を会話の履歴にも残し、プレイヤーへの好感度も同じ生成で動かす
-        (住民がプレイヤーを知っているときだけ)。
+        _apply_transform・alter_reality・_apply_fusion が残した、あとから見る反応を作る。
+        会話の中での変身なら、本人の台詞を会話の履歴にも残し、プレイヤーへの好感度も
+        同じ生成で動かす(住民がプレイヤーを知っているときだけ)。
         """
         lang, user_settings = await self._context(language)
         async with self._world_locks[world_id]:
@@ -2341,6 +2431,7 @@ class HakoniwaService:
             by_id = {resident["id"]: resident for resident in state["residents"]}
             others = [by_id[pid] for pid in entry["bystander_ids"] if pid in by_id]
             reality = entry["kind"] == "reality"
+            fused = entry["kind"] == "fusion"
             from_chat = bool(entry.get("from_chat"))
             tracker = begin_cost_tracking()
             rng = random.Random()
@@ -2353,6 +2444,7 @@ class HakoniwaService:
                 novelai_model=user_settings.get("novelai_text_model"),
                 nsfw=bool(user_settings.get("nsfw_mode")),
                 reality=reality,
+                fusion=fused,
                 judge_player=from_chat and story.player_known(state),
             )
             delta = int(event.pop("player_delta", 0) or 0)
@@ -2378,6 +2470,290 @@ class HakoniwaService:
             "new_events": [_event_view(world_id, record, lang)],
             "resident_id": resident_id,
             "history": play.chat_history(state, resident_id) if from_chat else None,
+            "cost_usd": tracker.total_usd or None,
+        }
+
+    # ------------------------------------------------------------------
+    # 融合
+    # ------------------------------------------------------------------
+
+    async def _apply_fusion(
+        self,
+        world_id: str,
+        state: dict[str, Any],
+        resident_id: str,
+        partner_ids: list[str],
+        weights: dict[str, int] | None,
+        instruction: str,
+        lang: str,
+        user_settings: dict[str, Any],
+        *,
+        origin: str,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+        """融合の本体(人物像づくり・立ち絵・融合の出来事・場面・違和感)。世界のロックの中で呼ぶ。
+
+        戻り値は (状態, 積んだ出来事, {resident_id, image_failed, lost})。
+        人物像を作れなければ状態を変えずに失敗する。立ち絵を作れなかったときは融合を
+        反映したまま image_failed を返す(人物像の作り直しは文章をもう 1 回送ることになるため。
+        立ち絵は「立ち絵を生成」で描き直せる)。
+
+        世界のメモからの融合(origin="memo")は世界の常識の書き換えなので、驚きの場面も
+        違和感も付けない。補助の生成も制限つきで NovelAI へ向かう構成では、人物像づくりで
+        文章を 1 回送っているので、場面はあとから見る反応として残す(react で作る)。
+        """
+        novelai_model = user_settings.get("novelai_text_model")
+        members = fusion.validate_members(state, resident_id, partner_ids)
+        shares = fusion.normalize_weights(members, weights)
+        outcome = fusion.fusion_outcome(state, members, shares, lang)
+        member_names = [
+            logic.resident_name(logic.find_resident(state, member_id), lang)
+            for member_id in members
+        ]
+        profile = await plan_fusion(
+            state, members, outcome, instruction, lang, novelai_model=novelai_model
+        )
+        new_id = "fusion_" + uuid.uuid4().hex[:10]
+        state = fusion.fuse_residents(
+            state,
+            members,
+            shares,
+            profile,
+            origin=origin,
+            instruction=instruction,
+            new_id=new_id,
+            language=lang,
+        )
+        image_failed = False
+        try:
+            data = await self._generate_image(
+                state, user_settings, logic.find_resident(state, new_id)["base_tags"]
+            )
+        except HakoniwaError as error:
+            if error.code != "image_generation_failed":
+                raise
+            image_failed = True
+        else:
+            state = logic.update_resident(
+                state,
+                new_id,
+                {"avatar_image": save_image(world_id, f"base_{new_id}", data)},
+            )
+        rng = random.Random()
+        target = logic.find_resident(state, new_id)
+        others = logic.bystanders(state, new_id, rng)
+        texts = FUSION_EVENT_TEXT["ja" if lang == "ja" else "en"]
+        if origin == "memo":
+            narration = texts["memo_narration"]
+        elif instruction:
+            narration = texts["fuse_narration_with"]
+        else:
+            narration = texts["fuse_narration"]
+        state = logic.apply_event(
+            state,
+            {
+                "title": texts["fuse_title"].format(name=outcome["name"]),
+                "narration": narration.format(
+                    members=texts["join"].join(member_names),
+                    name=outcome["name"],
+                    instruction=instruction,
+                ),
+                "lines": [],
+                "participants": [new_id, *(item["id"] for item in others)],
+                "mood_delta": {},
+                "affinity_delta": 0,
+                "source": "player",
+                "kind": "fusion",
+                "change_text": instruction,
+                "area": target.get("current_area"),
+            },
+            rng,
+        )
+        new_events = [state["events"][-1]]
+        result = {
+            "resident_id": new_id,
+            "image_failed": image_failed,
+            "lost": [str(item["name"]) for item in outcome["lost"]],
+        }
+        if origin == "memo":
+            return state, new_events, result
+        if novelai_aux_text_limited():
+            state = play.add_pending_reaction(
+                state,
+                uuid.uuid4().hex[:12],
+                resident_id=new_id,
+                kind="fusion",
+                change_text=instruction,
+                bystander_ids=[item["id"] for item in others],
+            )
+        else:
+            target = logic.find_resident(state, new_id)
+            others = [logic.find_resident(state, item["id"]) for item in others]
+            reaction = await generate_transform_reaction(
+                state,
+                target,
+                instruction,
+                others,
+                lang,
+                novelai_model=novelai_model,
+                nsfw=bool(user_settings.get("nsfw_mode")),
+                fusion=True,
+            )
+            reaction["area"] = target.get("current_area")
+            state = logic.apply_event(state, reaction, rng)
+            new_events.append(state["events"][-1])
+        # 融合も世界の書き換えとして違和感を溜める(対面に届くこともある)
+        state, confrontation = await self._apply_dissonance_gain(
+            state, DISSONANCE_TRANSFORM_GAIN, lang, user_settings, rng
+        )
+        new_events.extend(confrontation)
+        return state, new_events, result
+
+    async def fuse(
+        self,
+        world_id: str,
+        resident_id: str,
+        partner_ids: list[str],
+        *,
+        instruction: str = "",
+        weights: dict[str, int] | None = None,
+        language: str | None = None,
+    ) -> dict[str, Any]:
+        """住民たちを 1 人の住民に融合させ、融合とその直後の場面を年代記に積む。
+
+        resident_id が中心の住民(同率のとき名前を引き継ぎ、融合した住民はその場所に立つ)。
+        """
+        text = fusion.validate_instruction(instruction)
+        lang, user_settings = await self._context(language)
+        async with self._world_locks[world_id]:
+            async with async_session_factory() as db:
+                state = _load_state(await self._load(db, world_id))
+            tracker = begin_cost_tracking()
+            state, new_events, result = await self._apply_fusion(
+                world_id,
+                state,
+                resident_id,
+                partner_ids,
+                weights,
+                text,
+                lang,
+                user_settings,
+                origin="event",
+            )
+            view = await self._store_view(world_id, state, lang, user_settings)
+        return {
+            "world": view,
+            "new_events": [_event_view(world_id, event, lang) for event in new_events],
+            **result,
+            "cost_usd": tracker.total_usd or None,
+        }
+
+    async def release_fusion(
+        self, world_id: str, resident_id: str, language: str | None = None
+    ) -> dict[str, Any]:
+        """融合を解き、控えていた元の住民を全員戻す(文章も画像も生成しない)。"""
+        lang, user_settings = await self._context(language)
+        async with self._world_locks[world_id]:
+            async with async_session_factory() as db:
+                state = _load_state(await self._load(db, world_id))
+            fused = logic.find_resident(state, resident_id)
+            name = logic.resident_name(fused, lang)
+            state, restored = fusion.release_fusion(state, resident_id)
+            texts = FUSION_EVENT_TEXT["ja" if lang == "ja" else "en"]
+            members = texts["join"].join(
+                logic.resident_name(logic.find_resident(state, member_id), lang)
+                for member_id in restored
+            )
+            state = logic.apply_event(
+                state,
+                {
+                    "title": texts["release_title"].format(name=name),
+                    "narration": texts["release_narration"].format(
+                        name=name, members=members
+                    ),
+                    "lines": [],
+                    "participants": restored,
+                    "mood_delta": {},
+                    "affinity_delta": 0,
+                    "source": "player",
+                    "kind": "fusion_release",
+                    "area": fused.get("current_area"),
+                },
+                random.Random(),
+            )
+            record = state["events"][-1]
+            view = await self._store_view(world_id, state, lang, user_settings)
+        return {
+            "world": view,
+            "new_events": [_event_view(world_id, record, lang)],
+            "resident_ids": restored,
+        }
+
+    async def plan_memo_fusion(
+        self, world_id: str, language: str | None = None, *, force: bool = False
+    ) -> dict[str, Any]:
+        """いまの世界のメモに、住民どうしを融合させる記述があるかを LLM に読み取らせて保存する。
+
+        読み取るだけで、融合はさせない(組ごとに apply_memo_fusion で反映する)。同じメモで
+        もう読み取っていれば LLM を呼ばない。融合を思わせる語が無いメモも呼ばない
+        (force なら、どちらの場合も読み取り直す)。
+        """
+        lang, user_settings = await self._context(language)
+        async with self._world_locks[world_id]:
+            async with async_session_factory() as db:
+                state = _load_state(await self._load(db, world_id))
+            tracker = begin_cost_tracking()
+            memo = play.world_memo(state)
+            if force or not fusion.memo_fusion_planned(state):
+                groups = (
+                    await plan_memo_fusion(
+                        state,
+                        lang,
+                        novelai_model=user_settings.get("novelai_text_model"),
+                    )
+                    if memo and (force or fusion.memo_fusion_marked(memo))
+                    else []
+                )
+                state = fusion.set_memo_fusion(state, groups)
+            view = await self._store_view(world_id, state, lang, user_settings)
+        return {"world": view, "cost_usd": tracker.total_usd or None}
+
+    async def apply_memo_fusion(
+        self, world_id: str, index: int, language: str | None = None
+    ) -> dict[str, Any]:
+        """世界のメモから読み取った融合の組を 1 つ反映する(メモに書かれた様子を指示にする)。"""
+        lang, user_settings = await self._context(language)
+        async with self._world_locks[world_id]:
+            async with async_session_factory() as db:
+                state = _load_state(await self._load(db, world_id))
+            groups = fusion.memo_fusion_groups(state)
+            if not 0 <= index < len(groups):
+                raise HakoniwaError(
+                    "memo_fusion_not_found",
+                    "融合の組が見つかりません。世界のメモを読み取り直してください",
+                )
+            resolved = fusion.resolve_memo_group(state, groups[index])
+            if resolved["status"] != "pending":
+                raise HakoniwaError(
+                    "memo_fusion_not_pending", "この組は、いまは融合させられません"
+                )
+            center, *partners = resolved["resident_ids"]
+            tracker = begin_cost_tracking()
+            state, new_events, result = await self._apply_fusion(
+                world_id,
+                state,
+                center,
+                partners,
+                resolved["weights"] or None,
+                fusion.validate_instruction(groups[index].get("note")),
+                lang,
+                user_settings,
+                origin="memo",
+            )
+            view = await self._store_view(world_id, state, lang, user_settings)
+        return {
+            "world": view,
+            "new_events": [_event_view(world_id, event, lang) for event in new_events],
+            **result,
             "cost_usd": tracker.total_usd or None,
         }
 

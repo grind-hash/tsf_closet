@@ -1,10 +1,12 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   HakoniwaGender,
   HakoniwaMemoLookGroup,
 } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
+import { useInsertAtCaret } from "../../hooks/useInsertAtCaret";
+import { FavoritePromptInsertButton } from "../favoritePrompts/FavoritePromptButtons";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import HakoniwaErrorBanner from "./HakoniwaErrorBanner";
 
@@ -33,6 +35,42 @@ function toGroup(draft: GroupDraft): HakoniwaMemoLookGroup | null {
   const tags = draft.tags.trim();
   const body = draft.body === "keep" ? null : draft.body;
   return tags || body ? { tags, body_gender: body } : null;
+}
+
+/** 見た目のタグの欄。見出しの右に、お気に入りプロンプトを差し込むボタンを置く */
+function MemoLookTagsField({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  const insertFavoritePrompt = useInsertAtCaret(ref, value, onChange);
+  return (
+    <div className="hakoniwa-field">
+      <div className="hakoniwa-field-head">
+        <label htmlFor={id}>{t("hakoniwa.settings.memoLookEditTags")}</label>
+        <FavoritePromptInsertButton
+          onInsert={insertFavoritePrompt}
+          className="hakoniwa-favorite"
+          iconSize={16}
+        />
+      </div>
+      <textarea
+        ref={ref}
+        id={id}
+        rows={2}
+        value={value}
+        maxLength={TAGS_MAX_LENGTH}
+        placeholder={t("hakoniwa.settings.memoLookEditTagsPlaceholder")}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  );
 }
 
 /**
@@ -93,21 +131,11 @@ export default function HakoniwaMemoLookDialog({
           return (
             <fieldset key={gender} className="hakoniwa-memo-look-group">
               <legend>{t(`hakoniwa.settings.memoLookGroup.${gender}`)}</legend>
-              <label className="hakoniwa-field" htmlFor={tagsId}>
-                <span>{t("hakoniwa.settings.memoLookEditTags")}</span>
-                <textarea
-                  id={tagsId}
-                  rows={2}
-                  value={draft.tags}
-                  maxLength={TAGS_MAX_LENGTH}
-                  placeholder={t(
-                    "hakoniwa.settings.memoLookEditTagsPlaceholder",
-                  )}
-                  onChange={(event) =>
-                    update(gender, { tags: event.target.value })
-                  }
-                />
-              </label>
+              <MemoLookTagsField
+                id={tagsId}
+                value={draft.tags}
+                onChange={(tags) => update(gender, { tags })}
+              />
               <div className="hakoniwa-field">
                 <span id={bodyId}>{t("hakoniwa.rules.body")}</span>
                 <div

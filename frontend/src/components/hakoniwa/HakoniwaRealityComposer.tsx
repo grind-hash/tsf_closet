@@ -1,7 +1,9 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { HakoniwaResident } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
+import { useInsertAtCaret } from "../../hooks/useInsertAtCaret";
+import { FavoritePromptInsertButton } from "../favoritePrompts/FavoritePromptButtons";
 
 /** 改変の文の長さと、1人あたりの件数(バックエンドの HAKONIWA_REALITY_TEXT_MAX / HAKONIWA_REALITIES_MAX) */
 const REALITY_TEXT_MAX = 300;
@@ -27,7 +29,14 @@ export default function HakoniwaRealityComposer({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [changeLook, setChangeLook] = useState(true);
 
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const draft = drafts[resident.id] ?? "";
+  const insertFavoritePrompt = useInsertAtCaret(
+    inputRef,
+    draft,
+    (next) => setDrafts((current) => ({ ...current, [resident.id]: next })),
+    " ",
+  );
   const realities = resident.realities ?? [];
   const full = realities.length >= REALITIES_MAX;
   const locked = busy !== null || playbackQueue.length > 0;
@@ -40,10 +49,18 @@ export default function HakoniwaRealityComposer({
 
   return (
     <>
-      <label htmlFor={inputId}>
-        <strong>{t("hakoniwa.panel.realityHeading")}</strong>
-      </label>
+      <div className="hakoniwa-field-head">
+        <label htmlFor={inputId}>
+          <strong>{t("hakoniwa.panel.realityHeading")}</strong>
+        </label>
+        <FavoritePromptInsertButton
+          onInsert={insertFavoritePrompt}
+          className="hakoniwa-favorite"
+          iconSize={16}
+        />
+      </div>
       <textarea
+        ref={inputRef}
         id={inputId}
         rows={3}
         maxLength={REALITY_TEXT_MAX}
