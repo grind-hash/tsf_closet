@@ -406,7 +406,7 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 | `GET`    | `/session`      | アクティブセッション取得                 |
 | `GET`    | `/sessions`     | セッション一覧 (ページネーション)        |
 | `DELETE` | `/session`      | セッションリセット                       |
-| `POST`   | `/chat`         | キャラクターとの会話                     |
+| `GET`    | `/chat/stream`  | キャラクターとの会話 (SSE ストリーミング) |
 | `GET`    | `/endings`      | エンディング一覧                         |
 | `GET`    | `/masks`        | マスク一覧取得                           |
 
