@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from PIL import Image
 
 from gateway.consts.lmstudio import LMSTUDIO_ADULT_CONTENT_NOTE
-from gateway.services import aux_text_routing, lmstudio_config
+from gateway.services import aux_text_routing, lmstudio_config, nanogpt_config
 from gateway.services.llm_service import LLMResult, LLMService, LLMServiceError
 from gateway.settings.config import settings
 from tests.support.lmstudio import GEMMA, FakeLMStudio
+from tests.support.nanogpt import API_KEY as NANOGPT_KEY
+from tests.support.nanogpt import CHAT_PATH as NANOGPT_CHAT_PATH
+from tests.support.nanogpt import FakeNanoGPT
 
 
 def _stream_recorder(chunks: list[str], calls: list[dict]):
@@ -308,3 +313,216 @@ async def test_stream_passes_provider_specific_arguments(service) -> None:
         "user": "user",
         "history": None,
     }
+
+
+@pytest.fixture
+def nanogpt(service, monkeypatch):
+    """文章も絵の説明も NanoGPT の構成。"""
+    monkeypatch.setattr(settings, "feeling_provider", "nanogpt")
+    monkeypatch.setattr(settings, "image_description_provider", "nanogpt")
+    monkeypatch.setattr(settings, "nanogpt_api_key", NANOGPT_KEY)
+    monkeypatch.setattr(settings, "nanogpt_base_url", "https://nano.test")
+    return FakeNanoGPT().install(monkeypatch)
+
+
+def _assert_only_nanogpt_was_called(fakes) -> None:
+    fakes.novelai.generate_text.assert_not_awaited()
+    fakes.openrouter.generate_text.assert_not_awaited()
+    fakes.openrouter.describe_image.assert_not_awaited()
+    fakes.litellm.generate_text.assert_not_awaited()
+    fakes.litellm.generate_feeling.assert_not_awaited()
+    fakes.litellm.describe_image.assert_not_awaited()
+    fakes.litellm.generate_image_edit_prompt.assert_not_awaited()
+
+
+async def test_nanogpt_serves_every_text_purpose_with_the_chosen_model(
+    service, nanogpt
+) -> None:
+    svc, fakes = service
+    nanogpt_config.set_nanogpt_config(text_model="z-ai/glm-4.7")
+
+    # NovelAI 向けのモデル名と小さい max_tokens は使わない
+    feeling = await svc.generate_feeling(
+        "sys", "user", novelai_model_override="glm-4-6", max_tokens=64
+    )
+    text = await svc.generate_text("sys", "user", novelai_model_override="xialong-v1")
+
+    assert (feeling.provider, feeling.model) == ("nanogpt", "z-ai/glm-4.7")
+    assert (text.content, text.provider) == ("OK", "nanogpt")
+    # 枠内の料金 0 は「料金なし」として返す
+    assert feeling.cost_usd is None
+    assert feeling.usage.prompt_tokens == 1000
+    bodies = nanogpt.bodies(NANOGPT_CHAT_PATH)
+    assert [body["model"] for body in bodies] == ["z-ai/glm-4.7", "z-ai/glm-4.7"]
+    assert all(body["max_tokens"] >= 4096 for body in bodies)
+    assert bodies[0]["messages"] == [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "user"},
+    ]
+    _assert_only_nanogpt_was_called(fakes)
+
+
+async def test_nanogpt_reads_images_with_the_vision_model(service, nanogpt) -> None:
+    svc, fakes = service
+    nanogpt_config.set_nanogpt_config(text_model="z-ai/glm-4.6")
+    source = BytesIO()
+    Image.new("RGB", (40, 60), (1, 2, 3)).save(source, format="PNG")
+
+    vision = await svc.describe_image(source.getvalue(), "describe")
+    edit = await svc.generate_image_edit_prompt(
+        instruction="赤いドレス",
+        current_description="白いシャツ",
+        extra_system_suffix="\nSUFFIX",
+    )
+
+    assert (vision.provider, vision.model) == ("nanogpt", "z-ai/glm-5.4")
+    assert edit.provider == "nanogpt"
+    vision_body, edit_body = nanogpt.bodies(NANOGPT_CHAT_PATH)
+    assert vision_body["model"] == "z-ai/glm-5.4"
+    parts = vision_body["messages"][0]["content"]
+    assert parts[0] == {"type": "text", "text": "describe"}
+    assert parts[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    # 編集指示は絵を添えないので、選んだ文章モデルのまま
+    assert edit_body["model"] == "z-ai/glm-4.6"
+    assert edit_body["messages"][0]["content"].endswith("SUFFIX")
+    assert "赤いドレス" in edit_body["messages"][1]["content"]
+    _assert_only_nanogpt_was_called(fakes)
+
+
+async def test_nanogpt_stream_carries_history_and_reports_the_charge(
+    service, nanogpt
+) -> None:
+    svc, fakes = service
+    charged: list[float | None] = []
+
+    chunks = [
+        chunk
+        async for chunk in svc.generate_feeling_stream(
+            "sys",
+            "user",
+            novelai_model_override="glm-4-6",
+            max_tokens=128,
+            usage_callback=charged.append,
+            history=[{"role": "assistant", "content": "前の返事"}],
+        )
+    ]
+
+    assert chunks == ["こん", "にちは"]
+    assert charged == [0.0]
+    body = nanogpt.bodies(NANOGPT_CHAT_PATH)[0]
+    assert body["model"] == "z-ai/glm-5.4"
+    assert [message["role"] for message in body["messages"]] == [
+        "system",
+        "assistant",
+        "user",
+    ]
+    assert fakes.novelai.stream_calls == []
+    assert fakes.litellm.stream_calls == []
+
+
+async def test_nanogpt_failure_is_an_llm_service_error_without_fallback(
+    service, nanogpt
+) -> None:
+    svc, fakes = service
+    nanogpt.errors = [(402, {"error": {"message": "Insufficient balance"}}, {})]
+
+    with pytest.raises(LLMServiceError, match="NanoGPT"):
+        await svc.generate_text("sys", "user")
+
+    nanogpt.errors = [(401, {"error": {"message": "Invalid API key"}}, {})]
+    with pytest.raises(LLMServiceError, match="NanoGPT"):
+        async for _ in svc.generate_feeling_stream("sys", "user"):
+            pass
+
+    _assert_only_nanogpt_was_called(fakes)
+    assert fakes.litellm.stream_calls == []
+
+
+def _png_bytes() -> bytes:
+    source = BytesIO()
+    Image.new("RGB", (40, 60), (1, 2, 3)).save(source, format="PNG")
+    return source.getvalue()
+
+
+async def test_nanogpt_image_prompt_is_built_from_the_current_picture(
+    service, nanogpt, monkeypatch
+) -> None:
+    svc, fakes = service
+    # 文章が別のプロバイダーでも、NanoGPT の画像向けのプロンプトは NanoGPT で作る
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    monkeypatch.setattr(settings, "feeling_provider", "novelai")
+    nanogpt_config.set_nanogpt_config(text_model="z-ai/glm-4.7")
+    nanogpt.chat_content = '  {"character": "1girl", "scene": "cafe"}  '
+
+    generated = await svc.generate_novelai_image_prompt(
+        instruction="赤いドレス",
+        previous_prompt="1girl, white shirt",
+        novelai_model_override="glm-4-6",
+        image_bytes=_png_bytes(),
+    )
+
+    assert generated == '{"character": "1girl", "scene": "cafe"}'
+    [body] = nanogpt.bodies(NANOGPT_CHAT_PATH)
+    assert body["model"] == "z-ai/glm-5.4"
+    system, user = body["messages"]
+    assert "It never sees the previous picture" in system["content"]
+    assert "trust the image" in system["content"]
+    assert "1girl, white shirt" in user["content"][0]["text"]
+    assert user["content"][1]["image_url"]["url"].startswith("data:image/jpeg")
+    _assert_only_nanogpt_was_called(fakes)
+
+
+async def test_nanogpt_image_prompt_without_a_picture_uses_the_text_model(
+    service, nanogpt, monkeypatch
+) -> None:
+    svc, fakes = service
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    nanogpt_config.set_nanogpt_config(text_model="z-ai/glm-4.7")
+
+    await svc.generate_novelai_image_prompt(instruction="赤いドレス")
+
+    [body] = nanogpt.bodies(NANOGPT_CHAT_PATH)
+    assert body["model"] == "z-ai/glm-4.7"
+    system, user = body["messages"]
+    assert "It never sees the previous picture" in system["content"]
+    assert "trust the image" not in system["content"]
+    assert isinstance(user["content"], str)
+
+
+async def test_nanogpt_image_prompt_retries_once_without_the_picture(
+    service, nanogpt, monkeypatch
+) -> None:
+    svc, fakes = service
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    nanogpt.errors = [(500, {"error": {"message": "vision failed"}}, {})]
+
+    generated = await svc.generate_novelai_image_prompt(
+        instruction="赤いドレス", image_bytes=_png_bytes()
+    )
+
+    assert generated == "OK"
+    first, second = nanogpt.bodies(NANOGPT_CHAT_PATH)
+    assert isinstance(first["messages"][1]["content"], list)
+    assert isinstance(second["messages"][1]["content"], str)
+
+    # 壊れた画像は添えずに作る
+    nanogpt.requests.clear()
+    await svc.generate_novelai_image_prompt(instruction="赤", image_bytes=b"broken")
+    [body] = nanogpt.bodies(NANOGPT_CHAT_PATH)
+    assert isinstance(body["messages"][1]["content"], str)
+    _assert_only_nanogpt_was_called(fakes)
+
+
+async def test_nanogpt_image_prompt_does_not_retry_when_the_allowance_is_gone(
+    service, nanogpt, monkeypatch
+) -> None:
+    svc, fakes = service
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    nanogpt.errors = [(402, {"error": {"message": "Insufficient balance"}}, {})]
+
+    with pytest.raises(LLMServiceError, match="NanoGPT"):
+        await svc.generate_novelai_image_prompt(
+            instruction="赤いドレス", image_bytes=_png_bytes()
+        )
+
+    assert nanogpt.count(NANOGPT_CHAT_PATH) == 1

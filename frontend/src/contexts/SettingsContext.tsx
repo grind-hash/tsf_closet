@@ -19,13 +19,22 @@ import {
   type HakoniwaPlayerPresence,
 } from "../apis/hakoniwa";
 import { getMemoryText as fetchMemoryTextApi } from "../apis/memory";
-import type { SelfProfile, UserSettingsUpdate } from "../apis/settings";
+import type {
+  SelfProfile,
+  UserSettingsResponse,
+  UserSettingsUpdate,
+} from "../apis/settings";
 import {
   getSelfProfile as fetchSelfProfileApi,
   fetchUserSettings,
   updateUserSettings,
 } from "../apis/settings";
-import { fetchHealth, shouldShowCost } from "../apis/system";
+import {
+  fetchHealth,
+  type ImageProvider,
+  parseImageProvider,
+  shouldShowCost,
+} from "../apis/system";
 import { DEFAULT_LANGUAGE, type UiLanguage } from "../constants/language";
 import {
   DEFAULT_NSFW_IMAGE_MODEL,
@@ -35,6 +44,10 @@ import {
   preciseReferenceFormat,
   resolveEffectiveNovelaiImageModel,
 } from "../constants/novelaiImageModels";
+import {
+  type NanogptStatus,
+  useNanogptStatus,
+} from "../hooks/useNanogptStatus";
 import i18n from "../i18n";
 import type {
   AnlasBalance,
@@ -149,7 +162,7 @@ export interface SettingsState {
   nsfwMode: boolean;
 
   // 画像プロバイダー
-  imageProvider: "selfhost" | "openrouter" | "novelai";
+  imageProvider: ImageProvider;
 
   // 補助表示情報
   totalCost: number;
@@ -281,6 +294,14 @@ export interface SettingsState {
   // いまの構成で NovelAI で文章を生成しているか(バックエンドの novelai_text_in_use)。
   // localStorage には書かない
   novelaiTextInUse: boolean;
+  // いまの構成で NanoGPT へ生成を送ることがあるか(バックエンドの nanogpt_in_use)。
+  // 利用状況の表示を出すかを決める。localStorage には書かない
+  nanogptInUse: boolean;
+  // サーバーに NANOGPT_API_KEY があるか。localStorage には書かない
+  nanogptConfigured: boolean;
+  // いまの画像の構成で、いまの絵を元に描き変えられるか(衣装の画像を添えられるか)。
+  // バックエンドの判定(providers.image_edit_supported)をそのまま持つ。localStorage には書かない
+  imageEditSupported: boolean;
 
   // メモリ機能: ユーザーの好み・性的嗜好を保持するテキスト
   memoryText: string | null;
@@ -295,10 +316,7 @@ type SettingsAction =
   | { type: "SET_LANGUAGE"; payload: UiLanguage }
   | { type: "SET_NSFW_MODE"; payload: boolean }
   | { type: "TOGGLE_NSFW" }
-  | {
-      type: "SET_IMAGE_PROVIDER";
-      payload: "selfhost" | "openrouter" | "novelai";
-    }
+  | { type: "SET_IMAGE_PROVIDER"; payload: ImageProvider }
   | { type: "SET_TOTAL_COST"; payload: number }
   | { type: "ADD_TOTAL_COST"; payload: number }
   | { type: "RESET_TOTAL_COST" }
@@ -363,6 +381,14 @@ type SettingsAction =
   | { type: "SET_TTS_OUTPUT_FORMAT"; payload: "wav" }
   | { type: "SET_HISTORY_LOOKBACK_COUNT"; payload: number }
   | { type: "SET_NOVELAI_AUTO_GENERATION"; payload: boolean }
+  | {
+      type: "SET_NANOGPT_STATUS";
+      payload: {
+        inUse: boolean;
+        configured: boolean;
+        imageEditSupported: boolean;
+      };
+    }
   | {
       type: "SET_NOVELAI_TEXT_POLICY";
       payload: {
@@ -446,6 +472,9 @@ export const defaultState: SettingsState = {
   novelaiMainTextLimited: false,
   novelaiAuxTextLimited: false,
   novelaiTextInUse: false,
+  nanogptInUse: false,
+  nanogptConfigured: false,
+  imageEditSupported: true,
   memoryText: null,
 };
 
@@ -637,6 +666,13 @@ function settingsReducer(
         novelaiAuxTextLimited: action.payload.auxTextLimited,
         novelaiTextInUse: action.payload.textInUse,
       };
+    case "SET_NANOGPT_STATUS":
+      return {
+        ...state,
+        nanogptInUse: action.payload.inUse,
+        nanogptConfigured: action.payload.configured,
+        imageEditSupported: action.payload.imageEditSupported,
+      };
     case "SET_NOVELAI_AUTO_GENERATION":
       return { ...state, novelaiAutoGeneration: action.payload };
     case "SET_HISTORY_LOOKBACK_COUNT":
@@ -669,7 +705,7 @@ interface SettingsContextType {
   setLanguage: (language: UiLanguage) => void;
   setNsfwMode: (enabled: boolean) => void;
   toggleNsfw: () => void;
-  setImageProvider: (provider: "selfhost" | "openrouter" | "novelai") => void;
+  setImageProvider: (provider: ImageProvider) => void;
   setTotalCost: (value: number) => void;
   addTotalCost: (value: number) => void;
   resetTotalCost: () => void;
@@ -751,6 +787,10 @@ interface SettingsContextType {
   setNovelaiAutoGeneration: (enabled: boolean) => void;
   /** 止めるモードの判定を取り直す(以前の動き・補助の送り先を変えたあと) */
   refreshNovelaiTextPolicy: () => Promise<void>;
+  /** 保存後の設定から、NanoGPT を使っているか・描き変えられるかを映す */
+  syncNanogptStatus: (data: UserSettingsResponse) => void;
+  /** NanoGPT の利用状況・料金と、まとめて生成する前の確認 */
+  nanogpt: NanogptStatus;
   setHistoryLookbackTarget: (
     target: HistoryLookbackTarget,
     enabled: boolean,
@@ -763,6 +803,21 @@ interface SettingsContextType {
 
 // Context作成
 const SettingsContext = createContext<SettingsContextType | null>(null);
+
+/** バックエンドのユーザー設定から、NanoGPT まわりの読み取り専用の値を取り出す */
+function nanogptStatusFrom(
+  data: UserSettingsResponse,
+): Pick<
+  SettingsState,
+  "nanogptInUse" | "nanogptConfigured" | "imageEditSupported"
+> {
+  return {
+    nanogptInUse: data.nanogpt_in_use ?? false,
+    nanogptConfigured: data.nanogpt_configured ?? false,
+    // 返さない旧サーバーでは、これまでどおり描き変えられるものとして扱う
+    imageEditSupported: data.image_edit_supported ?? true,
+  };
+}
 
 // localStorage キー
 const STORAGE_KEY = "app_settings";
@@ -834,21 +889,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     loadInitialState,
   );
   const isInitializedRef = useRef(true);
+  const nanogpt = useNanogptStatus(state.nanogptInUse, state.imageProvider);
 
   // 初回ロード時にバックエンドから画像プロバイダーを取得
   useEffect(() => {
     const fetchImageProvider = async () => {
       try {
         const data = await fetchHealth();
-        const provider = data.image_provider as
-          | "selfhost"
-          | "openrouter"
-          | "novelai";
-        if (
-          provider === "openrouter" ||
-          provider === "novelai" ||
-          provider === "selfhost"
-        ) {
+        const provider = parseImageProvider(data.image_provider);
+        if (provider) {
           dispatch({ type: "SET_IMAGE_PROVIDER", payload: provider });
         }
 
@@ -926,6 +975,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             novelaiMainTextLimited: data.novelai_main_text_limited ?? false,
             novelaiAuxTextLimited: data.novelai_aux_text_limited ?? false,
             novelaiTextInUse: data.novelai_text_in_use ?? false,
+            ...nanogptStatusFrom(data),
           },
         });
       } catch (error) {
@@ -986,6 +1036,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         novelaiAuxTextLimited: _ignored15,
         novelaiTextInUse: _ignored16,
         novelaiAutoGenerationAvailable: _ignored17,
+        nanogptInUse: _ignored18,
+        nanogptConfigured: _ignored19,
+        imageEditSupported: _ignored20,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1154,12 +1207,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [setNsfwMode],
   );
 
-  const setImageProvider = useCallback(
-    (provider: "selfhost" | "openrouter" | "novelai") => {
-      dispatch({ type: "SET_IMAGE_PROVIDER", payload: provider });
-    },
-    [],
-  );
+  const setImageProvider = useCallback((provider: ImageProvider) => {
+    dispatch({ type: "SET_IMAGE_PROVIDER", payload: provider });
+  }, []);
 
   const setTotalCost = useCallback((value: number) => {
     dispatch({ type: "SET_TOTAL_COST", payload: value });
@@ -1535,6 +1585,18 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [saveSetting],
   );
 
+  const syncNanogptStatus = useCallback((data: UserSettingsResponse) => {
+    const status = nanogptStatusFrom(data);
+    dispatch({
+      type: "SET_NANOGPT_STATUS",
+      payload: {
+        inUse: status.nanogptInUse,
+        configured: status.nanogptConfigured,
+        imageEditSupported: status.imageEditSupported,
+      },
+    });
+  }, []);
+
   const refreshNovelaiTextPolicy = useCallback(async () => {
     try {
       const data = await fetchUserSettings();
@@ -1547,10 +1609,12 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           textInUse: data.novelai_text_in_use ?? false,
         },
       });
+      // 補助の送り先を NanoGPT にすると、利用状況の表示も出すようになる
+      syncNanogptStatus(data);
     } catch (error) {
       console.warn("Failed to refresh the NovelAI text policy:", error);
     }
-  }, []);
+  }, [syncNanogptStatus]);
 
   const setNovelaiAutoGeneration = useCallback(
     async (enabled: boolean) => {
@@ -1681,6 +1745,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setHistoryLookbackCount,
       setNovelaiAutoGeneration,
       refreshNovelaiTextPolicy,
+      syncNanogptStatus,
+      nanogpt,
       setHistoryLookbackTarget,
       memoryText: state.memoryText,
       setMemoryText,
@@ -1761,6 +1827,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setHistoryLookbackCount,
       setNovelaiAutoGeneration,
       refreshNovelaiTextPolicy,
+      syncNanogptStatus,
+      nanogpt,
       setHistoryLookbackTarget,
       setMemoryText,
       loadMemoryText,

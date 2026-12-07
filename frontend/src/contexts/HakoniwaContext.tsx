@@ -196,6 +196,12 @@ function randomPortraitJobs(
 }
 
 /** 立ち絵の無い住民をまとめて生成している進み具合 */
+/** まとめて画像を生成する操作の呼び出し方 */
+export interface HakoniwaBatchOptions {
+  /** 呼び出し側のダイアログで、枚数と NanoGPT の今日の残りを確かめ済みか */
+  batchConfirmed?: boolean;
+}
+
 export interface HakoniwaAvatarBatch {
   done: number;
   total: number;
@@ -360,8 +366,12 @@ interface HakoniwaContextValue {
   ) => Promise<HakoniwaRandomResident[] | null>;
   /** 実験テーマを変える(null でテーマ無し) */
   setExperimentTheme: (theme: HakoniwaTheme | null) => Promise<boolean>;
-  /** 立ち絵の無い住民の通常の姿を、1人ずつ順に生成する */
-  generateMissingAvatars: () => void;
+  /**
+   * 立ち絵の無い住民の通常の姿を、1人ずつ順に生成する。
+   * batchConfirmed は、呼び出し側のダイアログで枚数と NanoGPT の今日の残りを
+   * 確かめ済みのとき(まとめて生成する前の確認を重ねない)
+   */
+  generateMissingAvatars: (options?: HakoniwaBatchOptions) => void;
   /** NovelAI 利用時、1 クリック 1 枚で順に描く姿の残り。無ければ null */
   drawQueue: HakoniwaDrawQueue | null;
   /** drawQueue の先頭を描いている最中 */
@@ -386,6 +396,7 @@ interface HakoniwaContextValue {
     target: string,
     regenerate: boolean,
     residentIds?: string[],
+    options?: HakoniwaBatchOptions,
   ) => void;
   /**
    * 世界のメモが姿に関わるかを確かめ、関わるならまだの住民の姿を生成する
@@ -546,7 +557,13 @@ const HakoniwaContext = createContext<HakoniwaContextValue | null>(null);
 
 export function HakoniwaProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const { state: settingsState, addTotalCost, setAnlasBalance } = useSettings();
+  const {
+    state: settingsState,
+    addTotalCost,
+    setAnlasBalance,
+    nanogpt,
+  } = useSettings();
+  const confirmImageBatch = nanogpt.confirmImageBatch;
   const { showAchievementNotification, showNotification } = useNotification();
 
   /** 応答で新しく達成した観察記録(実績)を知らせる */
@@ -1089,15 +1106,26 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     );
   }, [settingsState.anlasBalance, settingsState.imageProvider, world]);
 
+  /** imageCount は、この操作で生成する画像の枚数(NanoGPT で 2 枚以上なら先に確かめる) */
   const guardImageGeneration = useCallback(
-    (task: () => void) => {
+    (task: () => void, imageCount = 1, batchConfirmed = false) => {
       if (usageNeedsConfirm()) {
         setPendingUsageTask(() => task);
         return;
       }
+      if (
+        settingsState.imageProvider === "nanogpt" &&
+        imageCount >= 2 &&
+        !batchConfirmed
+      ) {
+        void confirmImageBatch(imageCount).then((proceed) => {
+          if (proceed) task();
+        });
+        return;
+      }
       task();
     },
-    [usageNeedsConfirm],
+    [confirmImageBatch, settingsState.imageProvider, usageNeedsConfirm],
   );
 
   const confirmUsage = useCallback(
@@ -1459,9 +1487,9 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
           showNotification("info", t("hakoniwa.panel.eventLookNone"));
           return [];
         }
-        if (needsClick) {
-          // NovelAI: 変わる住民を決めるまでにして、描くのは drawQueue で 1 人ずつ押してもらう
-          return plan.changes.map((change) => ({
+        /** 1 人ずつ押して描く順番待ち(drawQueue)にする */
+        const queueJobs = (): HakoniwaDrawJob[] =>
+          plan.changes.map((change) => ({
             label: drawLabel(
               plan.world,
               change.resident_id,
@@ -1484,6 +1512,17 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
               return true;
             },
           }));
+        // NovelAI: 変わる住民を決めるまでにして、描くのは drawQueue で 1 人ずつ押してもらう
+        if (needsClick) return queueJobs();
+        // NanoGPT: 変わる住民が決まって枚数が分かったところで、まとめて描く前に確かめる。
+        // 姿の変化は出来事ごとに 1 回しか決められないので、やめたときも捨てずに
+        // 1 人ずつ描ける順番待ちへ回す
+        if (
+          settingsState.imageProvider === "nanogpt" &&
+          total >= 2 &&
+          !(await confirmImageBatch(total))
+        ) {
+          return queueJobs();
         }
         let failed = 0;
         for (const [index, change] of plan.changes.entries()) {
@@ -1533,6 +1572,7 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     },
     [
       applyWorld,
+      confirmImageBatch,
       drawLabel,
       errorText,
       language,
@@ -1540,6 +1580,7 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       recordCost,
       refreshUsage,
       run,
+      settingsState.imageProvider,
       showNotification,
       t,
     ],
@@ -1862,9 +1903,13 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
+    const imageCount = plan.jobs.reduce(
+      (sum, job) => sum + job.variants.length,
+      0,
+    );
     guardImageGeneration(() => {
       void runPortraitPlan(plan);
-    });
+    }, imageCount);
   }, [
     avatarDrawJob,
     guardImageGeneration,
@@ -1875,49 +1920,56 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     worldId,
   ]);
 
-  const generateMissingAvatars = useCallback(() => {
-    if (!worldId || !world) return;
-    const targets = world.residents
-      .filter((resident) => !resident.avatar_url)
-      .map((resident) => resident.id);
-    if (targets.length === 0) return;
-    if (needsClick && targets.length > 1) {
-      // NovelAI: 1 クリックで何枚も描かず、1 人ずつ押して描く順番待ちにする
-      const jobs = targets.map((residentId) =>
-        avatarDrawJob(world, worldId, residentId, "base"),
+  const generateMissingAvatars = useCallback(
+    (options?: HakoniwaBatchOptions) => {
+      if (!worldId || !world) return;
+      const targets = world.residents
+        .filter((resident) => !resident.avatar_url)
+        .map((resident) => resident.id);
+      if (targets.length === 0) return;
+      if (needsClick && targets.length > 1) {
+        // NovelAI: 1 クリックで何枚も描かず、1 人ずつ押して描く順番待ちにする
+        const jobs = targets.map((residentId) =>
+          avatarDrawJob(world, worldId, residentId, "base"),
+        );
+        setDrawQueue({ worldId, jobs, done: 0, total: jobs.length });
+        return;
+      }
+      guardImageGeneration(
+        () => {
+          void (async () => {
+            // 画像生成は並列にしない(NovelAI は同時に呼ぶと 429 になる)
+            setAvatarBatch({ done: 0, total: targets.length });
+            for (const [index, residentId] of targets.entries()) {
+              const result = await run("avatar", () =>
+                generateHakoniwaAvatar(worldId, residentId, "base", language),
+              );
+              if (!result) break;
+              applyWorld(result.world);
+              recordCost(result.cost_usd);
+              setAvatarBatch({ done: index + 1, total: targets.length });
+            }
+            setAvatarBatch(null);
+            refreshUsage();
+          })();
+        },
+        targets.length,
+        options?.batchConfirmed ?? false,
       );
-      setDrawQueue({ worldId, jobs, done: 0, total: jobs.length });
-      return;
-    }
-    guardImageGeneration(() => {
-      void (async () => {
-        // 画像生成は並列にしない(NovelAI は同時に呼ぶと 429 になる)
-        setAvatarBatch({ done: 0, total: targets.length });
-        for (const [index, residentId] of targets.entries()) {
-          const result = await run("avatar", () =>
-            generateHakoniwaAvatar(worldId, residentId, "base", language),
-          );
-          if (!result) break;
-          applyWorld(result.world);
-          recordCost(result.cost_usd);
-          setAvatarBatch({ done: index + 1, total: targets.length });
-        }
-        setAvatarBatch(null);
-        refreshUsage();
-      })();
-    });
-  }, [
-    applyWorld,
-    avatarDrawJob,
-    guardImageGeneration,
-    language,
-    needsClick,
-    recordCost,
-    refreshUsage,
-    run,
-    world,
-    worldId,
-  ]);
+    },
+    [
+      applyWorld,
+      avatarDrawJob,
+      guardImageGeneration,
+      language,
+      needsClick,
+      recordCost,
+      refreshUsage,
+      run,
+      world,
+      worldId,
+    ],
+  );
 
   /** 対面を見る: 到達点に達した世界の違和感の、住民からの呼びかけの出来事を起こす */
   const watchConfrontation = useCallback(async () => {
@@ -2141,6 +2193,7 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
       requestedRegenerate: boolean,
       onlyResidentIds?: string[],
       fromDrawButton = false,
+      batchConfirmed = false,
     ) => {
       const startWorldId = source.id;
       const status =
@@ -2173,72 +2226,76 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
         });
         return;
       }
-      guardImageGeneration(() => {
-        void (async () => {
-          const total = residentIds.length;
-          setLookTarget(target);
-          setLookProgress({ target, done: 0, total });
-          setBusy("look");
-          setError(null);
-          let generated = 0;
-          let failed = 0;
-          let lastError: string | null = null;
-          try {
-            // 1人ずつ呼び、そのたびに保存された世界を映して進み具合を出す
-            for (const [index, residentId] of residentIds.entries()) {
-              if (currentWorldIdRef.current !== startWorldId) break;
-              try {
-                const result =
-                  target === "combo"
-                    ? await generateHakoniwaComboLook(
-                        startWorldId,
-                        regenerate,
-                        language,
-                        residentId,
-                      )
-                    : target === "memo"
-                      ? await generateHakoniwaMemoLook(
+      guardImageGeneration(
+        () => {
+          void (async () => {
+            const total = residentIds.length;
+            setLookTarget(target);
+            setLookProgress({ target, done: 0, total });
+            setBusy("look");
+            setError(null);
+            let generated = 0;
+            let failed = 0;
+            let lastError: string | null = null;
+            try {
+              // 1人ずつ呼び、そのたびに保存された世界を映して進み具合を出す
+              for (const [index, residentId] of residentIds.entries()) {
+                if (currentWorldIdRef.current !== startWorldId) break;
+                try {
+                  const result =
+                    target === "combo"
+                      ? await generateHakoniwaComboLook(
                           startWorldId,
                           regenerate,
                           language,
                           residentId,
                         )
-                      : await generateHakoniwaRuleLook(
-                          startWorldId,
-                          target,
-                          regenerate,
-                          language,
-                          residentId,
-                        );
-                if (currentWorldIdRef.current !== startWorldId) break;
-                applyWorld(result.world);
-                recordCost(result.cost_usd);
-                generated += result.generated;
-                failed += result.failed;
-              } catch (caught) {
-                failed += 1;
-                lastError = errorText(caught);
-                // 画像の失敗以外(掟が消えた・設定の不足など)は、次の住民でも同じになるので止める
-                const code = caught instanceof ApiError ? caught.code : null;
-                if (code !== "image_generation_failed") break;
+                      : target === "memo"
+                        ? await generateHakoniwaMemoLook(
+                            startWorldId,
+                            regenerate,
+                            language,
+                            residentId,
+                          )
+                        : await generateHakoniwaRuleLook(
+                            startWorldId,
+                            target,
+                            regenerate,
+                            language,
+                            residentId,
+                          );
+                  if (currentWorldIdRef.current !== startWorldId) break;
+                  applyWorld(result.world);
+                  recordCost(result.cost_usd);
+                  generated += result.generated;
+                  failed += result.failed;
+                } catch (caught) {
+                  failed += 1;
+                  lastError = errorText(caught);
+                  // 画像の失敗以外(掟が消えた・設定の不足など)は、次の住民でも同じになるので止める
+                  const code = caught instanceof ApiError ? caught.code : null;
+                  if (code !== "image_generation_failed") break;
+                }
+                setLookProgress({ target, done: index + 1, total });
               }
-              setLookProgress({ target, done: index + 1, total });
+            } finally {
+              setBusy(null);
+              setLookTarget(null);
+              setLookProgress(null);
+              refreshUsage();
             }
-          } finally {
-            setBusy(null);
-            setLookTarget(null);
-            setLookProgress(null);
-            refreshUsage();
-          }
-          if (failed > 0) {
-            setError(
-              generated > 0 || !lastError
-                ? t("hakoniwa.rules.lookPartial", { count: failed })
-                : lastError,
-            );
-          }
-        })();
-      });
+            if (failed > 0) {
+              setError(
+                generated > 0 || !lastError
+                  ? t("hakoniwa.rules.lookPartial", { count: failed })
+                  : lastError,
+              );
+            }
+          })();
+        },
+        residentIds.length,
+        batchConfirmed,
+      );
     },
     [
       applyWorld,
@@ -2254,9 +2311,21 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
   );
 
   const generateLook = useCallback(
-    (target: string, regenerate: boolean, residentIds?: string[]) => {
+    (
+      target: string,
+      regenerate: boolean,
+      residentIds?: string[],
+      options?: HakoniwaBatchOptions,
+    ) => {
       if (world)
-        runLookGeneration(world, target, regenerate, residentIds, true);
+        runLookGeneration(
+          world,
+          target,
+          regenerate,
+          residentIds,
+          true,
+          options?.batchConfirmed ?? false,
+        );
     },
     [runLookGeneration, world],
   );

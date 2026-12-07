@@ -27,6 +27,7 @@ from .clothing_layers import (
 from .cost_tracker import record_cost
 from .identity_signature import has_explicit_adult_age
 from .image_generation import image_service
+from .nanogpt_config import nanogpt_image_model_edits
 from .prompts import enhance_prompt_for_novelai
 from .providers import Provider
 
@@ -161,6 +162,8 @@ async def generate_portrait_bytes(
     消費するため、呼び出し側が利用者の確認を取ること)。それ以外は精密参照なし。
     OpenRouter / ComfyUI は参照画像があれば編集元にして同一性を保ち、無ければ
     txt2img で新規に描く(ComfyUI の txt2img はワークフローテンプレートが必要)。
+    NanoGPT は、描き変えのできる画像モデルを選んでいるときだけ参照画像を編集元にし、
+    ほかはタグだけで描く。
     料金は cost_tracker に記録する。
     transparent_background が真なら、V5 系の NovelAI ではアルファ透過で生成する
     (他のモデル・プロバイダは白背景のままで、表示側の透過処理に任せる)。
@@ -204,6 +207,18 @@ async def generate_portrait_bytes(
             novelai_model_override=image_model,
             transparent_background=transparent_background,
             raw_prompt=raw_prompt,
+        )
+    elif provider_name == "nanogpt" and not (
+        reference_bytes and nanogpt_image_model_edits()
+    ):
+        # 絵を文章だけから描くモデル(参照画像を送れない)か、参照が無い: タグだけで描く
+        result = await image_service.generate_image(
+            prompt,
+            image_bytes=None,
+            provider_override="nanogpt",
+            nsfw_mode=nsfw_mode,
+            seed=seed,
+            size_override="portrait",
         )
     else:
         instruction = REDRAW_REFERENCE_INSTRUCTION if reference_bytes else ""
@@ -271,7 +286,7 @@ async def generate_expression_bytes(
 
     NovelAI は立ち絵を下敷きにした img2img に表情タグを足す(精密参照は任意で、
     Anlas を消費するため呼び出し側が利用者の確認を取ること)。OpenRouter /
-    ComfyUI は立ち絵を編集元にして、表情だけを変える指示を出す。
+    ComfyUI / NanoGPT は立ち絵を編集元にして、表情だけを変える指示を出す。
     料金は cost_tracker に記録する。
     """
     provider_name = str(provider)
@@ -315,6 +330,9 @@ async def generate_expression_bytes(
             provider_override=provider_name,  # type: ignore[arg-type]
             nsfw_mode=nsfw_mode,
             size_override="portrait",
+            # 表情だけを変えるには元の絵が要る。NanoGPT では、選んだ画像モデルが
+            # 描き変えられなくても描き変え用のモデルで行う
+            nanogpt_edit=True,
         )
     record_cost(result.cost_usd)
     if not result.images:

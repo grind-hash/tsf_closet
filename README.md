@@ -56,7 +56,7 @@
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | **キャラクター選択**      | 同梱キャラクター、またはキャラクター画面で作ったキャラクター (アップロードした画像を立ち絵にできる)                             |
 | **着せ替え実行**          | 自然言語で衣装変更を指示 (例:「バニーレオタードに着替えて」)                                                                    |
-| **AI 画像生成**           | ComfyUI / OpenRouter / NovelAI の 3 プロバイダーを切り替え可能                                                                  |
+| **AI 画像生成**           | ComfyUI / OpenRouter / NovelAI / NanoGPT の 4 プロバイダーを切り替え可能                                                        |
 | **心境セリフ生成**        | Vision LLM + Text LLM でキャラクターの反応をストリーミング表示                                                                  |
 | **パラメータシステム**    | 開花度・羞恥心・順応度が衣装に応じて変動                                                                                        |
 | **臨界点イベント**        | 開花度が閾値に達すると特別な演出セリフが発火                                                                                    |
@@ -88,23 +88,23 @@
 flowchart TD
     Browser["Browser: React / Live2D / VRM"] -->|HTTP / SSE| Backend["FastAPI :8000"]
     Backend --> Data["SQLite / images / avatars"]
-    Backend --> Images["Images: ComfyUI / OpenRouter / NovelAI"]
-    Backend --> Text["Text: LiteLLM + Ollama / OpenRouter / NovelAI"]
+    Backend --> Images["Images: ComfyUI / OpenRouter / NovelAI / NanoGPT"]
+    Backend --> Text["Text: LiteLLM + Ollama / OpenRouter / NovelAI / NanoGPT"]
     Backend --> Speech["Speech: AivisSpeech / VOICEVOX-compatible engine"]
     Backend --> Optional["Optional: Jev / Tavily / weather"]
 ```
 
 ### 技術スタック
 
-| レイヤー       | 技術                                               |
-| -------------- | -------------------------------------------------- |
-| フロントエンド | React 19 + TypeScript + Vite                       |
-| バックエンド   | FastAPI + Python 3.12                              |
-| データベース   | SQLite (aiosqlite + SQLAlchemy + Alembic)          |
-| 画像生成       | ComfyUI (Qwen Image Edit) / OpenRouter / NovelAI   |
-| テキスト生成   | LiteLLM Proxy → Ollama / OpenRouter / NovelAI Text |
-| 国際化         | i18next (ja / en)                                  |
-| コンテナ       | Docker Compose (7 サービス)                        |
+| レイヤー       | 技術                                                         |
+| -------------- | ------------------------------------------------------------ |
+| フロントエンド | React 19 + TypeScript + Vite                                 |
+| バックエンド   | FastAPI + Python 3.12                                        |
+| データベース   | SQLite (aiosqlite + SQLAlchemy + Alembic)                    |
+| 画像生成       | ComfyUI (Qwen Image Edit) / OpenRouter / NovelAI / NanoGPT   |
+| テキスト生成   | LiteLLM Proxy → Ollama / OpenRouter / NovelAI Text / NanoGPT |
+| 国際化         | i18next (ja / en)                                            |
+| コンテナ       | Docker Compose (7 サービス)                                  |
 
 ---
 
@@ -112,14 +112,22 @@ flowchart TD
 
 ### 配布版で遊ぶ
 
-[Releases](https://github.com/grind-hash/tsf_closet/releases) から利用する OS・プロバイダーのパッケージを選び、展開します。NovelAI 版では `config.env` の `NOVELAI_API_KEY` を設定し、Windows は `start.bat`、Linux は `bash start.sh` で起動します。ブラウザで `http://127.0.0.1:8000/` を開いてください。詳細はパッケージ同梱の README を参照してください。
+[Releases](https://github.com/grind-hash/tsf_closet/releases) から利用する OS・プロバイダーのパッケージを選び、展開します。NovelAI 版では `config.env` の `NOVELAI_API_KEY`、NanoGPT 版では `NANOGPT_API_KEY` を設定し、Windows は `start.bat`、Linux は `bash start.sh` で起動します。ブラウザで `http://127.0.0.1:8000/` を開いてください。詳細はパッケージ同梱の README を参照してください。
+
+> **サポート方針**
+>
+> v0.13.0以降は、NovelAI版およびNanoGPT版を中心に開発・動作確認を行います。
+>
+> Selfhost版およびOpenRouter版については、引き続き提供しますが、リリースごとの実環境での動作確認は原則として行いません。
+>
+> 不具合については、開発状況や対応可能な範囲に応じて対応します。
 
 ### ソースから起動する場合の前提条件
 
 - Git、Python 3.12+、Node.js 24（開発・CI の基準）
 - [uv](https://docs.astral.sh/uv/)（Python パッケージマネージャー）
-- 画像・テキスト生成プロバイダーの準備：NovelAI API キー、OpenRouter API キー、または ComfyUI + LiteLLM / Ollama のセルフホスト環境
-- 以下は Windows PowerShell の例です。NovelAI / OpenRouter 利用時は、画像生成用のローカル GPU は不要です。
+- 画像・テキスト生成プロバイダーの準備：NovelAI API キー、NanoGPT API キー、OpenRouter API キー、または ComfyUI + LiteLLM / Ollama のセルフホスト環境
+- 以下は Windows PowerShell の例です。NovelAI / NanoGPT / OpenRouter 利用時は、画像生成用のローカル GPU は不要です。
 
 ### 1. リポジトリと環境変数の準備
 
@@ -131,7 +139,7 @@ cd tsf_closet
 Copy-Item .env.example.novelai .env
 ```
 
-OpenRouter は `.env.example.openrouter`、セルフホストは `.env.example.selfhost` をコピーしてください。既存の `.env` がある場合は上書きせず、必要な設定を追記・変更します。汎用の `.env.example` はセルフホストが既定です。`.env` はリポジトリルートに置きます。
+NanoGPT は `.env.example.nanogpt`、OpenRouter は `.env.example.openrouter`、セルフホストは `.env.example.selfhost` をコピーしてください。既存の `.env` がある場合は上書きせず、必要な設定を追記・変更します。汎用の `.env.example` はセルフホストが既定です。`.env` はリポジトリルートに置きます。
 
 ### 2. 依存パッケージとデータベースの準備
 
@@ -208,14 +216,14 @@ Windows / Linux 向けのポータブル配布パッケージを作成できま�
 .\scripts\build_portable.ps1 -Version "dev" -Provider novelai
 ```
 
-| パラメータ      | 説明                                  | デフォルト |
-| --------------- | ------------------------------------- | ---------- |
-| `-Version`      | バージョン文字列                      | `dev`      |
-| `-Provider`     | `novelai` / `selfhost` / `openrouter` | `novelai`  |
-| `-Force`        | 既存出力を上書き                      | —          |
-| `-NoZip`        | ZIP 作成をスキップ                    | —          |
-| `-SkipFrontend` | フロントエンドビルドをスキップ        | —          |
-| `-SkipPython`   | Python 環境構築をスキップ             | —          |
+| パラメータ      | 説明                                              | デフォルト |
+| --------------- | ------------------------------------------------- | ---------- |
+| `-Version`      | バージョン文字列                                  | `dev`      |
+| `-Provider`     | `novelai` / `nanogpt` / `selfhost` / `openrouter` | `novelai`  |
+| `-Force`        | 既存出力を上書き                                  | —          |
+| `-NoZip`        | ZIP 作成をスキップ                                | —          |
+| `-SkipFrontend` | フロントエンドビルドをスキップ                    | —          |
+| `-SkipPython`   | Python 環境構築をスキップ                         | —          |
 
 出力先: `dist/tsf_closet_v{Version}_{Provider}/`
 
@@ -225,7 +233,7 @@ Windows / Linux 向けのポータブル配布パッケージを作成できま�
 bash scripts/build_portable_linux.sh --version dev --provider novelai
 ```
 
-`--provider` は `novelai` / `selfhost` / `openrouter` を指定できます。`--force`、`--no-archive`、`--skip-frontend`、`--skip-python` にも対応します。ビルドには Node.js / npm、curl、tar、bc などが必要です。
+`--provider` は `novelai` / `nanogpt` / `selfhost` / `openrouter` を指定できます。`--force`、`--no-archive`、`--skip-frontend`、`--skip-python` にも対応します。ビルドには Node.js / npm、curl、tar、bc などが必要です。
 
 出力先: `dist/tsf_closet_v{Version}_{Provider}_linux/`（アーカイブは `.tar.gz`）。
 
@@ -239,11 +247,12 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 
 環境変数 `IMAGE_PROVIDER` で切り替え:
 
-| プロバイダー | 環境変数例                               | 必要なもの                   |
-| ------------ | ---------------------------------------- | ---------------------------- |
-| `selfhost`   | `COMFYUI_BASE_URL=http://127.0.0.1:8188` | NVIDIA GPU + ComfyUI         |
-| `openrouter` | `OPENROUTER_API_KEY=sk-...`              | OpenRouter API キー          |
-| `novelai`    | `NOVELAI_API_KEY=pst-...`                | NovelAI API キー (Opus 推奨) |
+| プロバイダー | 環境変数例                               | 必要なもの                            |
+| ------------ | ---------------------------------------- | ------------------------------------- |
+| `selfhost`   | `COMFYUI_BASE_URL=http://127.0.0.1:8188` | NVIDIA GPU + ComfyUI                  |
+| `openrouter` | `OPENROUTER_API_KEY=sk-...`              | OpenRouter API キー                   |
+| `novelai`    | `NOVELAI_API_KEY=pst-...`                | NovelAI API キー (Opus 推奨)          |
+| `nanogpt`    | `NANOGPT_API_KEY=...`                    | NanoGPT API キー (サブスクリプション) |
 
 テキスト生成 (心境セリフ) も同様に `FEELING_PROVIDER` で切り替え可能です。
 
@@ -257,6 +266,16 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 > - NSFW / 非 NSFW それぞれで使用する画像生成モデル (V4.5 Full / V5 Full / V4.5 Curated / V5 Curated) を設定画面から選択できます。
 > - V5 の残り利用量を表示します (上限到達後の生成は Anlas を消費します)。
 > - 精密参照は V4.5 と V5 (Full / Curated) で利用できます (V5 Full の節約モードは対象外)。V5 では「衣装」の参照と「衣装も参照する」を選べ、強度は 5.0 まで上げられます (忠実度は V5 で廃止)。V5 のインペイントとは併用できません。
+
+> **NanoGPT 利用時の注意**
+>
+> - `IMAGE_PROVIDER` / `IMAGE_DESCRIPTION_PROVIDER` / `FEELING_PROVIDER` をすべて `nanogpt` にすると、文章も画像も NanoGPT で生成します。
+> - サブスクリプション (入力トークンは週ごと、画像は 1 日ごとの枠) での利用を想定しています。API キーの種類は「Subscription only」をおすすめします (枠を使い切っても残高から支払われません)。サブスクリプションは個人での利用が前提で、1 つの API キーを何人かで使う使い方には向きません。
+> - 文章モデル (GLM 5.4 / 5.3 / 4.7 / 4.6) と画像モデル (Chroma / Z-Image Turbo / Qwen Image / HiDream) は設定画面の「NanoGPT」で選びます。GLM 5.4 は入力トークンを 2 倍で数えます。
+> - 今週の入力トークン、今日の画像の残り、料金 (従量課金に換算した参考額と実際の請求額) を各画面に表示します。1 回の操作で 2 枚以上の画像を生成するときは、先に枚数を確認します。
+> - いまの絵を元に描き変えられる画像モデルは Qwen Image だけです。ほかの画像モデルでは、通常プレイのときに絵を読めるモデル (GLM 5.4) がいまの絵を見て次の絵のプロンプトを作ります。
+> - インペイント、精密参照、風景の絵、Prompt Expander は NanoGPT では使えません。
+> - NovelAI 版でも、`NANOGPT_API_KEY` を設定すると、設定画面の「補助の文章生成」の送り先に NanoGPT を選べます。
 
 ---
 
@@ -315,7 +334,7 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 - **BGM 自動選曲**: 場面に合わせて BGM を自動選曲 (楽曲は Suno AI 製)。BGM テスト画面で試聴可能
 - **語りと口調**: 語りの人称 (一人称 / 二人称 / 三人称) と、主人公・攻略対象の口調を指定可能
 - **その他**: 手番の巻き戻し、場面画像のプロンプト編集・再生成、ログ表示、Anlas 消費の見積もり表示に対応
-- NovelAI に加えて OpenRouter / セルフホスト (ComfyUI) でもプレイ可能 (プロバイダーにより一部機能が制限されます)
+- NovelAI に加えて NanoGPT / OpenRouter / セルフホスト (ComfyUI) でもプレイ可能 (プロバイダーにより一部機能が制限されます)
 
 処理フローの詳細は [docs/adventure-flow.md](docs/adventure-flow.md) を参照してください。
 
@@ -476,7 +495,7 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 | ---------------------------- | ---------------------------------------------------------------------------------- | ---------- |
 | `PORT`                       | サーバーポート                                                                     | `8000`     |
 | `LOG_LEVEL`                  | ログレベル                                                                         | `info`     |
-| `IMAGE_PROVIDER`             | 画像生成プロバイダー (`selfhost` / `openrouter` / `novelai`)                       | `selfhost` |
+| `IMAGE_PROVIDER`             | 画像生成プロバイダー (`selfhost` / `openrouter` / `novelai` / `nanogpt`)           | `selfhost` |
 | `IMAGE_DESCRIPTION_PROVIDER` | 画像説明プロバイダー                                                               | `selfhost` |
 | `FEELING_PROVIDER`           | 心境生成プロバイダー                                                               | `selfhost` |
 | `ENABLE_PROMPT_PREVIEW`      | TSFシナリオのプロンプト確認機能                                                    | `false`    |
@@ -518,6 +537,17 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 | `OPENROUTER_IMAGE_MODEL`  | `google/gemini-2.5-flash-image` |
 | `OPENROUTER_VISION_MODEL` | `google/gemini-3-flash-preview` |
 | `OPENROUTER_LLM_MODEL`    | `google/gemini-3-flash-preview` |
+
+### NanoGPT
+
+| 変数名                  | デフォルト     |
+| ----------------------- | -------------- |
+| `NANOGPT_API_KEY`       | (必須)         |
+| `NANOGPT_TEXT_TIMEOUT`  | `120`          |
+| `NANOGPT_IMAGE_TIMEOUT` | `180`          |
+| `NANOGPT_VISION_MODEL`  | `z-ai/glm-5.4` |
+
+文章モデルと画像モデルは環境変数ではなく、設定画面の「NanoGPT」で選びます。`NANOGPT_VISION_MODEL` は、選んだ文章モデルが画像を読めないときに、絵を読む生成で使うモデルです。
 
 ### TypeSafe AI (Jev) — 実験的
 
@@ -664,6 +694,7 @@ uv run alembic upgrade head
 - パラメータシステムの再設計 (ワクワク度 → 開花度 / 羞恥心 / 順応度)
 - エンディング条件の再設計
 - NovelAI プロバイダーの追加 (NAI Diffusion V5 対応を含む)
+- NanoGPT プロバイダーの追加
 - インペイント / マスク機能の追加
 - 実績システムの追加
 - ギャラリー機能の拡張 (お気に入り衣装、変身の比較、キーワード検索、履歴分岐)

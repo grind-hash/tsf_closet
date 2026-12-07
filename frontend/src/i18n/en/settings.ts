@@ -227,6 +227,60 @@ export const settings = {
     "Use session history and user notes as context for future generations.",
   experimentalPlayMemoryWarning:
     "When Play Memory is enabled, automatic memory is generated after each chat, so completion may take 5 seconds or more longer than before.",
+  nanogptSection: "NanoGPT",
+  nanogptSectionNote:
+    "Settings for generating with a NanoGPT subscription (a weekly input token allowance for text and a daily image allowance). They are used when TSF Closet runs as the NanoGPT edition, or when NanoGPT is chosen under “Auxiliary text generation”.",
+  nanogptProviderName: "NanoGPT (NanoGPT API)",
+  nanogpt: {
+    status: "Connection and usage",
+    statusDesc:
+      "The API key goes in NANOGPT_API_KEY in the config file (.env; config.env in the portable build).",
+    statusUnset: "The API key is not set",
+    statusUnsetDesc: "It becomes available once you finish the steps below.",
+    statusInUse: "Generating with NanoGPT",
+    statusInUseDesc:
+      "Usage is also shown at the top of each screen (in the HUD while playing TSF Scenario).",
+    statusNotInUse: "The API key is set",
+    statusNotInUseDesc:
+      "The current setup does not generate with NanoGPT. Choose NanoGPT under “Auxiliary text generation” to use it for auxiliary generation.",
+    usageTokens: "Input tokens (this week)",
+    usageTokensValue: "{{used}} / {{limit}} (resets at {{reset}})",
+    usageImages: "Images left (today)",
+    usageImagesValue: "{{remaining}} / {{limit}} (resets at {{reset}})",
+    usageCost: "Cost",
+    usageCostValue: "Pay-as-you-go: about {{reference}} / Charged {{charged}}",
+    usageUnknown: "Not available",
+    keyKind: "API key type",
+    keySubscriptionOnly:
+      "Subscription only (nothing is paid from your balance even after the allowance runs out)",
+    keyOverflow: "A key that can also pay from your balance",
+    keyOverflowWarning:
+      "With this API key, generation is paid from your NanoGPT balance once the subscription allowance runs out. To avoid charges beyond the allowance, create a “Subscription only” API key on NanoGPT and replace NANOGPT_API_KEY.",
+    refresh: "Reload usage",
+    restartStep:
+      "Restart TSF Closet and reload this page. Setup is finished when the status above says “The API key is set” or “Generating with NanoGPT”.",
+    textModel: "Text model",
+    textModelDesc: "The model that generates text on NanoGPT.",
+    textModelNote: "Some models may tone down or decline adult content.",
+    defaultMark: "(default)",
+    inputMultiplier: "(input tokens ×{{multiplier}})",
+    inputMultiplierNote:
+      "{{model}} counts input tokens ×{{multiplier}}, so the weekly allowance runs down {{multiplier}} times as fast.",
+    visionNote:
+      "Only the generation that reads the current picture (making the next image prompt in normal play) uses {{model}}, which can read images.",
+    visionNoteMultiplier:
+      "Only the generation that reads the current picture (making the next image prompt in normal play) uses {{model}}, which can read images (its input tokens count ×{{multiplier}}).",
+    imageModel: "Image model",
+    imageModelDesc: "The model that draws pictures on NanoGPT.",
+    editMark: "(edits the current picture)",
+    imageModelNote:
+      "Only {{model}} can redraw from the current picture, and attaching a costume image works only with {{model}}. The other models draw from the prompt every time, and normal play reads the current picture to write the next prompt. Expression variants are drawn with {{model}} whichever model you choose. How adult content is handled depends on the model.",
+    notInUse:
+      "The current setup does not generate with NanoGPT, so this setting has no effect.",
+    imageNotInUse:
+      "The current setup does not generate images with NanoGPT, so this setting has no effect.",
+    saveFailed: "Could not save. Please choose again.",
+  },
   auxTextProvider: "Auxiliary text generation",
   auxTextProviderDesc:
     'Sends the text generation that goes to NovelAI besides the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) to the provider you choose. The main text (story, feelings, replies and so on) stays on NovelAI. While NovelAI generates the text, Preference Memory generation stays off until you choose a provider here, to follow NovelAI’s API usage policy. Normal play, Character Chat, TSF Scenario, Salon Management and Dollhouse stay available and switch to a flow with one text generation per action (feelings and conversation summaries are written with a button, in TSF Scenario the first press of Draw reads the scene, in Salon Management "Show the customer" gives the reaction to a styling turn, and in Dollhouse "Watch the reactions" writes the reactions to a transformation).',
@@ -248,6 +302,11 @@ export const settings = {
     "Generates with the LiteLLM Proxy that you run yourself.",
   auxTextProviderSelfhostNotReady:
     "Your own server (LiteLLM) is not set up yet, so auxiliary generation still runs on NovelAI. Follow the steps under “Set up your own server (LiteLLM)” below.",
+  auxTextProviderNanogpt: "NanoGPT",
+  auxTextProviderNanogptDesc:
+    "Generates with your NanoGPT subscription. There is no extra fee within the allowance.",
+  auxTextProviderNanogptNotReady:
+    "NanoGPT is not set up yet, so auxiliary generation still runs on NovelAI. Follow the steps under “Set up NanoGPT” below.",
   configSetup: {
     statusReady: "Configured",
     statusUnset: "Not configured",
@@ -276,6 +335,17 @@ export const settings = {
       editStep:
         "Change LITELLM_BASE_URL to the address of your LiteLLM Proxy, and the two model names to the names registered in your LiteLLM Proxy. If your LiteLLM Proxy has no API key, the LITELLM_API_KEY line is not needed.",
       note: "Auxiliary generation uses both LITELLM_LLM_MODEL and LITELLM_FEELING_MODEL, depending on the kind of generation.",
+    },
+    nanogpt: {
+      title: "Set up NanoGPT",
+      intro:
+        "NanoGPT is a service that gives access to text and image models with a monthly subscription. Auxiliary generation uses the text model chosen under “NanoGPT” in Settings and counts toward the weekly input token allowance of the subscription. Some models may tone down or decline adult content.",
+      keyStep:
+        "Create an API key on NanoGPT. If you make it a “Subscription only” key, nothing is paid from your balance even after the allowance runs out.",
+      openKeyPage: "Open the NanoGPT API key page",
+      editStep:
+        "Put the API key you created after NANOGPT_API_KEY= in the line you added.",
+      note: "The NanoGPT subscription is meant for personal use. It does not suit sharing one API key among several people.",
     },
   },
   lmstudio: {

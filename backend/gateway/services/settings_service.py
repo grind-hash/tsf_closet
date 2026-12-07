@@ -9,6 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..consts.history_lookback import HISTORY_LOOKBACK_DEFAULT
 from ..consts.language import DEFAULT_LANGUAGE, normalize_language
 from ..consts.lmstudio import LMSTUDIO_MODE_LOCAL, LMSTUDIO_MODE_REMOTE
+from ..consts.nanogpt import (
+    NANOGPT_DEFAULT_IMAGE_MODEL,
+    NANOGPT_DEFAULT_TEXT_MODEL,
+    find_image_model,
+    find_text_model,
+)
 from ..consts.novelai_models import DEFAULT_NSFW_IMAGE_MODEL, DEFAULT_SFW_IMAGE_MODEL
 from ..consts.novelai_text_models import DEFAULT_NOVELAI_TEXT_MODEL
 from ..databases.base import async_session_factory
@@ -25,6 +31,11 @@ from .lmstudio_config import (
     normalize_lmstudio_mode,
     set_lmstudio_adult_content,
     set_lmstudio_config,
+)
+from .nanogpt_config import (
+    normalize_nanogpt_image_model,
+    normalize_nanogpt_text_model,
+    set_nanogpt_config,
 )
 from .novelai_generation_guard import (
     novelai_auto_generation_available,
@@ -72,6 +83,8 @@ class SettingsService:
             "lmstudio_base_url": "",
             "lmstudio_model": "",
             "lmstudio_api_key_set": False,
+            "nanogpt_text_model": NANOGPT_DEFAULT_TEXT_MODEL,
+            "nanogpt_image_model": NANOGPT_DEFAULT_IMAGE_MODEL,
         }
 
     @staticmethod
@@ -122,6 +135,13 @@ class SettingsService:
             "lmstudio_api_key_set": bool(
                 decrypt_secret(getattr(user, "lmstudio_api_key", None))
             ),
+            # 一覧から外れた保存値は既定のモデルとして返す
+            "nanogpt_text_model": normalize_nanogpt_text_model(
+                getattr(user, "nanogpt_text_model", None)
+            ),
+            "nanogpt_image_model": normalize_nanogpt_image_model(
+                getattr(user, "nanogpt_image_model", None)
+            ),
         }
 
     async def _get_user_settings_with_session(
@@ -169,6 +189,8 @@ class SettingsService:
         lmstudio_base_url: str | None = None,
         lmstudio_model: str | None = None,
         lmstudio_api_key: str | None = None,
+        nanogpt_text_model: str | None = None,
+        nanogpt_image_model: str | None = None,
     ) -> dict:
         has_updates = any(
             value is not None
@@ -197,6 +219,8 @@ class SettingsService:
                 lmstudio_base_url,
                 lmstudio_model,
                 lmstudio_api_key,
+                nanogpt_text_model,
+                nanogpt_image_model,
             )
         )
 
@@ -315,6 +339,19 @@ class SettingsService:
                 token = lmstudio_api_key.strip()
                 user.lmstudio_api_key = encrypt_secret(token) if token else None
 
+            if nanogpt_text_model is not None:
+                if find_text_model(nanogpt_text_model) is None:
+                    raise ValueError(
+                        f"Unknown NanoGPT text model '{nanogpt_text_model}'."
+                    )
+                user.nanogpt_text_model = nanogpt_text_model.strip()
+            if nanogpt_image_model is not None:
+                if find_image_model(nanogpt_image_model) is None:
+                    raise ValueError(
+                        f"Unknown NanoGPT image model '{nanogpt_image_model}'."
+                    )
+                user.nanogpt_image_model = nanogpt_image_model.strip()
+
             if has_updates:
                 await session.commit()
 
@@ -328,6 +365,10 @@ class SettingsService:
     def _apply_generation_settings(current: dict) -> None:
         set_novelai_auto_generation(current["novelai_auto_generation"])
         set_aux_text_provider(current["aux_text_provider"])
+        set_nanogpt_config(
+            text_model=current["nanogpt_text_model"],
+            image_model=current["nanogpt_image_model"],
+        )
         # LM Studio へ送るタグ変換の指示に、成人向けの文を足すかどうか
         set_lmstudio_adult_content(current["nsfw_mode"])
 
@@ -348,8 +389,9 @@ class SettingsService:
     async def load_generation_settings(self) -> None:
         """保存されている生成の設定を反映する(起動時)。
 
-        「NovelAI でも以前の動きを使う」、「補助の文章生成」の送り先、LM Studio の
-        つなぎ先と、LM Studio へ送るタグ変換の指示に成人向けの文を足すかどうか(NSFW モード)。
+        「NovelAI でも以前の動きを使う」、「補助の文章生成」の送り先、NanoGPT のモデル、
+        LM Studio のつなぎ先と、LM Studio へ送るタグ変換の指示に成人向けの文を足すか
+        どうか(NSFW モード)。
         """
         async with async_session_factory() as session:
             result = await session.execute(

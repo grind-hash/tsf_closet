@@ -1,0 +1,176 @@
+"""NanoGPT(文章・画像のプロバイダー)のモデルと既定値。
+
+単価と入力トークンの倍率は NanoGPT のモデル一覧(/api/v1/models?detailed=true)から
+読み直す。ここの値は、一覧を読めないときの控え(2026-12-07 時点)。
+画像モデルが受け付ける項目は実機で確かめた:
+- chroma: seed・negative_prompt・入力画像を送ると 400 で断られる
+- z-image-turbo: seed は効く。negative_prompt は受け付けるが絵は変わらない
+- hidream: seed は効く。指定と少し違う大きさ(832x1248 → 816x1264)で返る
+- qwen-image: 入力画像(imageDataUrl)を元に描き変えられる。2 枚(imageDataUrls)渡すと
+  2 枚目の服を 1 枚目の人物に着せられる
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+# 生成の出力の上限の下限。呼び出し側の値は NovelAI 向けに小さいことがあるため、
+# これより小さい指定は引き上げる(OpenRouter・LM Studio と同じ扱い)
+NANOGPT_MIN_MAX_TOKENS = 4096
+
+# 同時に送る数。サブスクリプションの文章は同時 16 件・毎分 60 件まで
+NANOGPT_TEXT_CONCURRENCY = 8
+NANOGPT_IMAGE_CONCURRENCY = 4
+# 429 のときに待つ秒数の上限(Retry-After がこれより長ければ待たずに失敗にする)
+NANOGPT_RETRY_AFTER_MAX_SECONDS = 20.0
+
+# 絵を読ませるときに添える画像の長辺(px)
+NANOGPT_VISION_MAX_SIDE = 768
+# 描き変えの元として送る画像の長辺(px)。データ URL は 4 MB まで
+NANOGPT_EDIT_SOURCE_MAX_SIDE = 1536
+
+# 描き変えに衣装の参照(2 枚目の画像)を添えたときに、指示文の末尾へ足す一文
+NANOGPT_EDIT_REFERENCE_NOTE = (
+    "Take the outfit from the second image and keep the person, pose and "
+    "background of the first image."
+)
+
+# 利用状況を NanoGPT へ問い合わせ直すまでの秒数(生成が無いあいだ)
+NANOGPT_USAGE_MAX_AGE_SECONDS = 300.0
+# 続けて問い合わせない最短の間隔
+NANOGPT_USAGE_MIN_INTERVAL_SECONDS = 5.0
+# モデル一覧(単価・倍率)を読み直すまでの秒数
+NANOGPT_CATALOG_MAX_AGE_SECONDS = 6 * 60 * 60.0
+
+
+@dataclass(frozen=True)
+class NanoGPTTextModel:
+    id: str
+    label: str
+    # サブスクリプションの入力トークンの数え方(2 なら 2 倍で数える)
+    input_multiplier: int
+    # 画像を読めるか
+    vision: bool
+    # 従量課金の単価(USD / 100 万トークン)
+    prompt_usd: float
+    completion_usd: float
+
+
+NANOGPT_TEXT_MODELS: tuple[NanoGPTTextModel, ...] = (
+    NanoGPTTextModel("z-ai/glm-5.4", "GLM 5.4", 2, True, 1.4, 4.4),
+    NanoGPTTextModel("z-ai/glm-5.3", "GLM 5.3", 1, False, 0.6, 1.1),
+    NanoGPTTextModel("z-ai/glm-4.7", "GLM 4.7", 1, False, 0.4004, 1.9292),
+    NanoGPTTextModel("z-ai/glm-4.6", "GLM 4.6", 1, False, 0.55, 2.2),
+)
+NANOGPT_DEFAULT_TEXT_MODEL = "z-ai/glm-5.4"
+
+# 画像サイズのプリセット名(NovelAI・ComfyUI と同じ名前)
+NANOGPT_SIZE_PRESETS: tuple[str, ...] = ("portrait", "landscape", "square")
+NANOGPT_DEFAULT_SIZE_PRESET = "portrait"
+
+
+@dataclass(frozen=True)
+class NanoGPTImageModel:
+    id: str
+    label: str
+    # 従量課金の単価(USD / 枚)
+    usd_per_image: float
+    # いまの絵を入力にして描き変えられるか
+    edit: bool
+    # seed を送ってよいか(送れないモデルへ送ると 400)
+    seed: bool
+    # プロンプトの長さの上限(文字)
+    max_prompt_chars: int
+    # プリセット名 -> API へ送る size
+    sizes: dict[str, str] = field(default_factory=dict)
+
+
+NANOGPT_IMAGE_MODELS: tuple[NanoGPTImageModel, ...] = (
+    NanoGPTImageModel(
+        "chroma",
+        "Chroma",
+        0.0255,
+        edit=False,
+        seed=False,
+        max_prompt_chars=3000,
+        sizes={
+            "portrait": "1024x1536",
+            "landscape": "1536x1024",
+            "square": "1024x1024",
+        },
+    ),
+    NanoGPTImageModel(
+        "z-image-turbo",
+        "Z-Image Turbo",
+        0.0119,
+        edit=False,
+        seed=True,
+        max_prompt_chars=1200,
+        sizes={
+            "portrait": "1024*1536",
+            "landscape": "1536*1024",
+            "square": "1024*1024",
+        },
+    ),
+    NanoGPTImageModel(
+        "qwen-image",
+        "Qwen Image",
+        0.02,
+        edit=True,
+        seed=True,
+        max_prompt_chars=3000,
+        sizes={
+            "portrait": "768x1024",
+            "landscape": "1024x768",
+            "square": "1024x1024",
+        },
+    ),
+    NanoGPTImageModel(
+        "hidream",
+        "HiDream",
+        0.0153,
+        edit=False,
+        seed=True,
+        max_prompt_chars=3000,
+        sizes={
+            "portrait": "832x1248",
+            "landscape": "1248x832",
+            "square": "1024x1024",
+        },
+    ),
+)
+NANOGPT_DEFAULT_IMAGE_MODEL = "chroma"
+# いまの絵を元に描き変える生成(表情だけを変える立ち絵など)に使うモデル。選んだ画像
+# モデルが描き変えられないときも、この生成だけはこのモデルで行う
+NANOGPT_EDIT_IMAGE_MODEL = "qwen-image"
+
+# 画風を書いていないプロンプトの先頭に足す語。NovelAI と違い、画風を書かないと
+# 写真のような絵になるモデルがある
+NANOGPT_STYLE_PREFIX = "anime style illustration"
+
+# いまの絵を添えて次のプロンプトを作らせるときに、タグづくりの指示の末尾へ足す規則
+NANOGPT_PROMPT_CHAIN_RULE = """
+
+## Image model (NanoGPT)
+- The image model draws from this text alone. It never sees the previous picture.
+- Write every visible detail that has to stay the same as tags: hair color and style, eye color, body type, each piece of clothing, accessories, pose and background.
+- Carry over everything the instruction does not change, so the next picture shows the same person in the same place.
+- Plain comma-separated tags only. Do not use weights such as 1.5::tag:: or emphasis braces.
+- Keep the output format described above exactly."""
+
+NANOGPT_PROMPT_CHAIN_IMAGE_RULE = """
+- The attached image is the picture as it is now. Read the current look, pose and background from it.
+- When the attached image and the previous prompt disagree, trust the image."""
+
+# モデル名の長さの上限(users の列の長さ)
+NANOGPT_MODEL_MAX_LENGTH = 100
+
+
+def find_text_model(model_id: object) -> NanoGPTTextModel | None:
+    text = str(model_id or "").strip()
+    return next((item for item in NANOGPT_TEXT_MODELS if item.id == text), None)
+
+
+def find_image_model(model_id: object) -> NanoGPTImageModel | None:
+    text = str(model_id or "").strip()
+    return next((item for item in NANOGPT_IMAGE_MODELS if item.id == text), None)

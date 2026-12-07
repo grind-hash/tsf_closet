@@ -15,7 +15,7 @@
 #   -v, --version VERSION       パッケージバージョン (デフォルト: "dev")
 #   -o, --output-dir DIR        出力ディレクトリ (デフォルト: "./dist")
 #   -p, --python-version VER    Pythonバージョン (デフォルト: "3.12.10")
-#   -P, --provider PROVIDER     プロバイダー: novelai, selfhost, openrouter (デフォルト: novelai)
+#   -P, --provider PROVIDER     プロバイダー: novelai, nanogpt, selfhost, openrouter (デフォルト: novelai)
 #   --no-archive                tar.gzパッケージ作成をスキップ
 #   --skip-frontend             フロントエンドビルドをスキップ
 #   --skip-python               Python環境構築をスキップ
@@ -114,8 +114,8 @@ done
 
 # プロバイダー検証
 case "$PROVIDER" in
-    novelai|selfhost|openrouter) ;;
-    *) write_failure "不正なプロバイダー: $PROVIDER (novelai, selfhost, openrouter のいずれかを指定)" 1 ;;
+    novelai|nanogpt|selfhost|openrouter) ;;
+    *) write_failure "不正なプロバイダー: $PROVIDER (novelai, nanogpt, selfhost, openrouter のいずれかを指定)" 1 ;;
 esac
 
 # ============================================
@@ -431,29 +431,25 @@ if [[ -f "$STOP_SH_TEMPLATE" ]]; then
 fi
 
 # README files (Linux versions → renamed for end users)
-README_TEMPLATE="$TEMPLATES_DIR/README_linux.txt"
-if [[ -f "$README_TEMPLATE" ]]; then
-    cp "$README_TEMPLATE" "$PACKAGE_DIR/README.txt"
-    write_success "README.txt を生成"
-fi
+# README_linux.{PROVIDER}.txt のような版ごとのファイルがあれば、そちらを同梱する
+copy_readme() {
+    local template_name="$1"
+    local output_name="$2"
+    local provider_template="$TEMPLATES_DIR/${template_name%.txt}.${PROVIDER}.txt"
+    local template="$TEMPLATES_DIR/$template_name"
+    if [[ -f "$provider_template" ]]; then
+        cp "$provider_template" "$PACKAGE_DIR/$output_name"
+        write_success "$output_name を生成 ($(basename "$provider_template"))"
+    elif [[ -f "$template" ]]; then
+        cp "$template" "$PACKAGE_DIR/$output_name"
+        write_success "$output_name を生成"
+    fi
+}
 
-README_UPDATE_TEMPLATE="$TEMPLATES_DIR/README_linux_update.txt"
-if [[ -f "$README_UPDATE_TEMPLATE" ]]; then
-    cp "$README_UPDATE_TEMPLATE" "$PACKAGE_DIR/README_update.txt"
-    write_success "README_update.txt を生成"
-fi
-
-README_EN_TEMPLATE="$TEMPLATES_DIR/README_linux_en.txt"
-if [[ -f "$README_EN_TEMPLATE" ]]; then
-    cp "$README_EN_TEMPLATE" "$PACKAGE_DIR/README_en.txt"
-    write_success "README_en.txt を生成"
-fi
-
-README_EN_UPDATE_TEMPLATE="$TEMPLATES_DIR/README_linux_en_update.txt"
-if [[ -f "$README_EN_UPDATE_TEMPLATE" ]]; then
-    cp "$README_EN_UPDATE_TEMPLATE" "$PACKAGE_DIR/README_en_update.txt"
-    write_success "README_en_update.txt を生成"
-fi
+copy_readme "README_linux.txt" "README.txt"
+copy_readme "README_linux_update.txt" "README_update.txt"
+copy_readme "README_linux_en.txt" "README_en.txt"
+copy_readme "README_linux_en_update.txt" "README_en_update.txt"
 
 # LICENSE
 LICENSE_TEMPLATE="$TEMPLATES_DIR/LICENSE"

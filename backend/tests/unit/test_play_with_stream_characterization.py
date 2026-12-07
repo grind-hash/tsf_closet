@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import zlib
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -18,7 +19,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from gateway.models import SessionStats
-from gateway.services import aux_text_routing
+from gateway.services import aux_text_routing, nanogpt_config
 from gateway.services import game_service as gs_module
 from gateway.services import novelai_generation_guard as novelai_guard
 from gateway.services.achievements import AchievementStats
@@ -577,6 +578,109 @@ async def test_novelai_opus_dress_up_falls_back_to_flat_prompt(monkeypatch) -> N
     assert _one(events, "complete").data["after_desc"] == (
         "not json at all, very aesthetic, best quality"
     )
+
+
+# ---------------------------------------------------------------------------
+# NanoGPT（描き変えのできない画像モデルはプロンプトを引き継ぎ、いまの絵を読ませる）
+# ---------------------------------------------------------------------------
+
+
+def _nanogpt_store() -> FakeSessionStore:
+    return FakeSessionStore(
+        latest_history=SimpleNamespace(
+            after_description="1boy, previous prompt",
+            feeling_text="前回",
+            instruction="前回の指示",
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_chain_dress_up_reads_the_image_and_keeps_one_seed(
+    monkeypatch,
+) -> None:
+    harness = _build(
+        monkeypatch,
+        provider="nanogpt",
+        store=_nanogpt_store(),
+        image_result=(b"after-image", None, None),
+    )
+    events = await _run(harness)
+
+    # 絵も本文も 1 回の操作で作る(NovelAI の 1 操作 1 生成の分割は掛からない)
+    assert _types(events) == ["text", "text", "tags", "stats", "image", "complete"]
+    call = harness.image_calls[0]
+    # NovelAI の品質タグは足さない。人物のタグは分けたまま画像サービスへ渡す
+    assert call["args"][1] == "scene tags"
+    assert call["characters"] == [
+        {"prompt": "1boy, red dress", "position": (0.5, 0.5), "stage_index": 0}
+    ]
+    assert call["seed"] == zlib.crc32(SESSION_ID.encode())
+    complete = _one(events, "complete").data
+    assert complete["before_desc"] == "1boy, previous prompt"
+    assert complete["after_desc"] == "1boy, red dress"
+    prompt_call = next(c["novelai"] for c in harness.text_calls if "novelai" in c)
+    assert prompt_call["previous_prompt"] == "1boy, previous prompt"
+    assert prompt_call["image_bytes"] == b"before-image"
+    # 絵の説明と編集の指示文は作らない
+    assert not any("edit" in c for c in harness.text_calls)
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_chain_keeps_a_seed_the_user_chose(monkeypatch) -> None:
+    harness = _build(monkeypatch, provider="nanogpt", store=_nanogpt_store())
+    await _run(harness, seed=77)
+
+    assert harness.image_calls[0]["seed"] == 77
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_chain_action_reads_the_image(monkeypatch) -> None:
+    harness = _build(
+        monkeypatch,
+        provider="nanogpt",
+        store=_nanogpt_store(),
+        image_result=(b"after-image", None, None),
+    )
+    events = await _run(harness, instruction="街を歩く", instruction_type="action")
+
+    assert _one(events, "image").data["history_id"] == "hist-1"
+    prompt_call = next(c["novelai"] for c in harness.text_calls if "novelai" in c)
+    assert prompt_call["image_bytes"] == b"before-image"
+    assert _one(events, "complete").data["after_desc"] == "1boy, red dress"
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_chain_merges_a_prompt_override(monkeypatch) -> None:
+    harness = _build(monkeypatch, provider="nanogpt", store=_nanogpt_store())
+    await _run(harness, prompt_override="red ribbon")
+
+    prompt = harness.image_calls[0]["args"][1]
+    assert "scene tags" in prompt
+    assert "red ribbon" in prompt
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_edit_model_describes_the_image_and_edits_it(
+    monkeypatch,
+) -> None:
+    nanogpt_config.set_nanogpt_config(image_model="qwen-image")
+    harness = _build(
+        monkeypatch,
+        provider="nanogpt",
+        store=_nanogpt_store(),
+        image_result=(b"after-image", None, None),
+    )
+    events = await _run(harness)
+
+    call = harness.image_calls[0]
+    assert call["args"][0] == b"before-image"
+    assert call["args"][1] == "edit prompt"
+    assert call["characters"] is None
+    # 描き変えは seed を固定しない
+    assert call["seed"] is None
+    assert _one(events, "complete").data["before_desc"] == "described image"
+    assert not any("novelai" in c for c in harness.text_calls)
 
 
 # ---------------------------------------------------------------------------

@@ -338,7 +338,16 @@ export default function AdventurePlay({ runId }: { runId: string }) {
         kind === "free_text" && REALITY_DECLARATION_PATTERN.test(trimmed)
           ? "reality_alter"
           : kind;
-      void submitTurn(trimmed, effectiveKind, options);
+      void (async () => {
+        const sent = await submitTurn(trimmed, effectiveKind, options);
+        // まとめて生成する前の確認でやめたときは、自由入力を入力欄へ戻す
+        if (
+          sent === false &&
+          (effectiveKind === "free_text" || effectiveKind === "reality_alter")
+        ) {
+          setInput(trimmed);
+        }
+      })();
     },
     [activeRun, streaming, submitTurn],
   );

@@ -28,7 +28,7 @@
 
 .PARAMETER Provider
     画像生成プロバイダー。config.base.env と config.{Provider}.env をマージして config.env を生成。
-    指定可能: novelai, selfhost, openrouter (デフォルト: novelai)
+    指定可能: novelai, nanogpt, selfhost, openrouter (デフォルト: novelai)
 
 .PARAMETER Force
     既存出力を上書き
@@ -45,7 +45,7 @@ param(
     [string]$Version = "dev",
     [string]$OutputDir = "./dist",
     [string]$PythonVersion = "3.12.10",
-    [ValidateSet("novelai", "selfhost", "openrouter")]
+    [ValidateSet("novelai", "nanogpt", "selfhost", "openrouter")]
     [string]$Provider = "novelai",
     [switch]$NoZip,
     [switch]$SkipFrontend,
@@ -428,10 +428,15 @@ if (Test-Path $StopBatTemplate) {
     Write-Success "stop.bat を生成"
 }
 
-# README files
+# README files (README.{Provider}.txt のような版ごとのファイルがあれば、そちらを同じ名前で同梱する)
 foreach ($readmeFile in @("README.txt", "README_update.txt", "README_en.txt", "README_en_update.txt")) {
     $readmePath = Join-Path $TemplatesDir $readmeFile
-    if (Test-Path $readmePath) {
+    $providerReadmeFile = $readmeFile -replace '\.txt$', ".$Provider.txt"
+    $providerReadmePath = Join-Path $TemplatesDir $providerReadmeFile
+    if (Test-Path $providerReadmePath) {
+        Copy-Item -Path $providerReadmePath -Destination (Join-Path $PackageDir $readmeFile) -Force
+        Write-Success "$readmeFile を生成 ($providerReadmeFile)"
+    } elseif (Test-Path $readmePath) {
         Copy-Item -Path $readmePath -Destination $PackageDir -Force
         Write-Success "$readmeFile を生成"
     }

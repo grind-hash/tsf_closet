@@ -1,0 +1,75 @@
+/* NanoGPT の利用状況(今週の入力トークン・今日の画像の残り・料金) */
+.nanogpt-usage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.75rem;
+  min-width: 0;
+  color: var(--text-muted, #999);
+  font-size: 0.8rem;
+  font-family: monospace;
+}
+
+/* 画面の上端の帯(通常プレイの API 料金の帯と同じ並び) */
+.nanogpt-usage--bar {
+  justify-content: flex-end;
+  padding: 0.25rem 1rem;
+  background: var(--bg-primary, #0f0f1a);
+  border-bottom: 1px solid var(--border-color, #333);
+  flex-shrink: 0;
+}
+
+.nanogpt-usage--inline {
+  justify-content: flex-start;
+}
+
+.nanogpt-usage__name {
+  color: var(--text-secondary, #b8b8c8);
+  font-weight: 600;
+}
+
+.nanogpt-usage__item {
+  white-space: nowrap;
+}
+
+.nanogpt-usage__item.is-exhausted {
+  color: #ef8a8a;
+}
+
+.nanogpt-usage__reset {
+  background: none;
+  border: 1px solid var(--border-color, #444);
+  color: var(--text-muted, #999);
+  border-radius: 4px;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  line-height: 1;
+  transition:
+    color 0.2s,
+    border-color 0.2s;
+}
+
+.nanogpt-usage__reset:hover {
+  color: var(--accent-color, #7c3aed);
+  border-color: var(--accent-color, #7c3aed);
+}
+
+/* 注意は次の行に出す(枠切れ・キーの不備) */
+.nanogpt-usage__notice {
+  flex-basis: 100%;
+  font-family: inherit;
+  text-align: right;
+}
+
+.nanogpt-usage--inline .nanogpt-usage__notice {
+  text-align: left;
+}
+
+.nanogpt-usage__notice--error {
+  color: #ef8a8a;
+}
+
+.nanogpt-usage__notice--warning {
+  color: #efb85a;
+}

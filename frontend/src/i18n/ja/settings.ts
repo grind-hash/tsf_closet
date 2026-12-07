@@ -225,6 +225,61 @@ export const settings = {
     "セッションごとの経緯とユーザーメモを以後の生成へ反映します。",
   experimentalPlayMemoryWarning:
     "プレイメモを有効にすると、チャットごとに自動メモを生成するため、従来より完了まで5秒以上長くかかる場合があります。",
+  nanogptSection: "NanoGPT",
+  nanogptSectionNote:
+    "NanoGPT のサブスクリプション（文章は週ごとの入力トークン、画像は 1 日ごとの枚数の枠）で生成するための設定です。NanoGPT 版で起動しているとき、または「補助の文章生成」の送り先に NanoGPT を選んでいるときに使われます。",
+  nanogptProviderName: "NanoGPT (NanoGPT API)",
+  nanogpt: {
+    status: "接続と利用状況",
+    statusDesc:
+      "API キーは、設定ファイル（.env。配布版は config.env）の NANOGPT_API_KEY に書きます。",
+    statusUnset: "API キーが未設定です",
+    statusUnsetDesc: "下の手順を済ませると使えるようになります。",
+    statusInUse: "NanoGPT で生成しています",
+    statusInUseDesc:
+      "利用状況は、各画面の上端（TSFシナリオのプレイ中は HUD）にも表示します。",
+    statusNotInUse: "API キーは設定済みです",
+    statusNotInUseDesc:
+      "いまの構成では NanoGPT で生成していません。「補助の文章生成」の送り先に NanoGPT を選ぶと、補助の生成に使われます。",
+    usageTokens: "入力トークン（今週）",
+    usageTokensValue: "{{used}} / {{limit}}（リセットは {{reset}}）",
+    usageImages: "画像の残り（今日）",
+    usageImagesValue: "{{remaining}} / {{limit}} 枚（リセットは {{reset}}）",
+    usageCost: "料金",
+    usageCostValue: "従量課金なら約 {{reference}}／請求 {{charged}}",
+    usageUnknown: "読めていません",
+    keyKind: "API キーの種類",
+    keySubscriptionOnly:
+      "Subscription only（枠を使い切っても残高から支払われません）",
+    keyOverflow: "残高からも支払うキー",
+    keyOverflowWarning:
+      "この API キーは、サブスクリプションの枠を使い切ると NanoGPT の残高から支払われます。枠を超えた請求を避けたいときは、NanoGPT で「Subscription only」の API キーを作り直し、NANOGPT_API_KEY を書き換えてください。",
+    refresh: "利用状況を読み直す",
+    restartStep:
+      "TSF Closet を起動し直し、このページを読み込み直します。上の表示が「API キーは設定済みです」か「NanoGPT で生成しています」になれば準備は完了です。",
+    textModel: "文章モデル",
+    textModelDesc: "NanoGPT で文章を生成するモデルです。",
+    textModelNote:
+      "モデルによっては、成人向けの内容を控えめに書いたり、断ったりすることがあります。",
+    defaultMark: "（既定）",
+    inputMultiplier: "（入力トークン {{multiplier}} 倍）",
+    inputMultiplierNote:
+      "{{model}} は入力トークンを {{multiplier}} 倍で数えるので、週の枠が {{multiplier}} 倍の速さで減ります。",
+    visionNote:
+      "いまの絵を読む生成（通常プレイで次の絵のプロンプトを作るとき）だけは、絵を読める {{model}} を使います。",
+    visionNoteMultiplier:
+      "いまの絵を読む生成（通常プレイで次の絵のプロンプトを作るとき）だけは、絵を読める {{model}} を使います（入力トークンは {{multiplier}} 倍で数えます）。",
+    imageModel: "画像モデル",
+    imageModelDesc: "NanoGPT で絵を描くモデルです。",
+    editMark: "（いまの絵を元に描き変え）",
+    imageModelNote:
+      "いまの絵を元に描き変えられるのは {{model}} だけで、衣装の画像を添える機能も {{model}} のときだけ使えます。ほかのモデルは毎回プロンプトから絵を描き、通常プレイではいまの絵を読んで次のプロンプトを作ります。表情の差分は、どのモデルを選んでいても {{model}} で描きます。成人向けの扱いはモデルによって違います。",
+    notInUse:
+      "いまの構成では NanoGPT で生成していないため、この設定は効きません。",
+    imageNotInUse:
+      "いまの構成では NanoGPT で画像を生成していないため、この設定は効きません。",
+    saveFailed: "保存できませんでした。もう一度選び直してください。",
+  },
   auxTextProvider: "補助の文章生成",
   auxTextProviderDesc:
     "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。NovelAI で文章を生成しているときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで好みメモリの生成を止めています。通常プレイ・キャラチャット・TSFシナリオ・サロン経営・箱庭は止めず、1回の操作で文章生成が1回になる流れ（心境や会話の要約をボタンで作る、TSFシナリオの絵は「絵を描く」の最初の1回で場面を読み取る、サロン経営の施術は「お客様に見せる」で反応を受け取る、箱庭の変身への反応は「反応を見る」で作る）に変わります。",
@@ -246,6 +301,11 @@ export const settings = {
     "自分で動かしている LiteLLM Proxy で生成します。",
   auxTextProviderSelfhostNotReady:
     "自分のサーバー（LiteLLM）の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「自分のサーバー（LiteLLM）の準備」の手順を行ってください。",
+  auxTextProviderNanogpt: "NanoGPT",
+  auxTextProviderNanogptDesc:
+    "NanoGPT のサブスクリプションで生成します。枠の中なら追加の料金はかかりません。",
+  auxTextProviderNanogptNotReady:
+    "NanoGPT の準備が済んでいないため、補助の生成も NovelAI で行っています。下の「NanoGPT の準備」の手順を行ってください。",
   configSetup: {
     statusReady: "設定済み",
     statusUnset: "未設定",
@@ -273,6 +333,17 @@ export const settings = {
       editStep:
         "LITELLM_BASE_URL を LiteLLM Proxy のアドレスに、2 つのモデル名を LiteLLM Proxy に登録している名前に書き換えます。LiteLLM Proxy に API キーを設定していないときは、LITELLM_API_KEY の行は要りません。",
       note: "補助の生成では、LITELLM_LLM_MODEL と LITELLM_FEELING_MODEL の両方を、生成の種類によって使い分けます。",
+    },
+    nanogpt: {
+      title: "NanoGPT の準備",
+      intro:
+        "NanoGPT は、月額のサブスクリプションで文章と画像のモデルを使えるサービスです。補助の生成は、設定の「NanoGPT」で選んだ文章モデルで行い、サブスクリプションの週の入力トークンの枠を使います。モデルによっては、成人向けの内容を控えめに書いたり、断ったりすることがあります。",
+      keyStep:
+        "NanoGPT で API キーを作ります。キーの種類を「Subscription only」にしておくと、枠を使い切っても残高から支払われません。",
+      openKeyPage: "NanoGPT の API キーのページを開く",
+      editStep:
+        "書き足した NANOGPT_API_KEY= の後ろに、作った API キーを入れます。",
+      note: "NanoGPT のサブスクリプションは個人での利用が前提です。1 つの API キーを何人かで使う使い方には向きません。",
     },
   },
   lmstudio: {

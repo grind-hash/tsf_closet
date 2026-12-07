@@ -29,10 +29,20 @@ vi.mock("../NotificationContext", () => ({
 
 // AdventureProvider は API 料金の累計加算と Anlas 確認判定のために
 // SettingsContext を参照する。Provider 全体を立てずに最小のモックで賄う
+const NOVELAI_SETTINGS: Record<string, unknown> = {
+  imageProvider: "novelai",
+  showCost: false,
+  totalCost: 0,
+};
+const settingsMock = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  confirmImageBatch: vi.fn(async () => true),
+}));
 vi.mock("../SettingsContext", () => ({
   useSettings: () => ({
-    state: { imageProvider: "novelai", showCost: false, totalCost: 0 },
+    state: settingsMock.state,
     addTotalCost: vi.fn(),
+    nanogpt: { confirmImageBatch: settingsMock.confirmImageBatch },
   }),
 }));
 
@@ -200,6 +210,7 @@ async function finishTurnStream() {
 
 describe("AdventureContext turn stream", () => {
   beforeEach(async () => {
+    settingsMock.state = { ...NOVELAI_SETTINGS };
     await i18n.changeLanguage("ja");
     streamControl.onEvent = null;
     streamControl.finish = null;
@@ -527,5 +538,76 @@ describe("AdventureContext turn stream", () => {
       "background,portrait,partner",
     );
     expect(screen.getByTestId("phase").textContent).toBe("none");
+  });
+});
+
+describe("AdventureContext: NanoGPT のまとめて生成する前の確認", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("ja");
+    settingsMock.state = { ...NOVELAI_SETTINGS, imageProvider: "nanogpt" };
+    settingsMock.confirmImageBatch.mockReset();
+    streamControl.onEvent = null;
+    streamControl.finish = null;
+    streamControl.bodies = [];
+    vi.mocked(startAdventureOpening).mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("手番は最大の枚数を確かめてから送り、やめたら送らない", async () => {
+    settingsMock.confirmImageBatch.mockResolvedValueOnce(false);
+    await loadRunOnly();
+    act(() => {
+      screen.getByRole("button", { name: "submit" }).click();
+    });
+    await waitFor(() =>
+      expect(settingsMock.confirmImageBatch).toHaveBeenCalledTimes(1),
+    );
+    // romance: 主人公の立ち絵・攻略対象の立ち絵・背景
+    expect(settingsMock.confirmImageBatch).toHaveBeenCalledWith(3, {
+      upTo: true,
+    });
+    expect(streamControl.bodies).toHaveLength(0);
+
+    settingsMock.confirmImageBatch.mockResolvedValueOnce(true);
+    act(() => {
+      screen.getByRole("button", { name: "submit" }).click();
+    });
+    await waitFor(() => expect(streamControl.bodies).toHaveLength(1));
+    await finishTurnStream();
+  });
+
+  it("開幕は最大の枚数を確かめてから始め、やめたら始めない", async () => {
+    vi.mocked(fetchAdventureRun).mockResolvedValueOnce({
+      ...baseRun(),
+      opening_pending: true,
+    });
+    vi.mocked(startAdventureOpening).mockResolvedValue({
+      ...baseRun(),
+      opening_pending: false,
+    });
+    settingsMock.confirmImageBatch.mockResolvedValueOnce(false);
+    await loadRunOnly();
+    act(() => {
+      screen.getByRole("button", { name: "start" }).click();
+    });
+    await waitFor(() =>
+      expect(settingsMock.confirmImageBatch).toHaveBeenCalledWith(3, {
+        upTo: true,
+      }),
+    );
+    expect(vi.mocked(startAdventureOpening)).not.toHaveBeenCalled();
+    expect(screen.getByTestId("opening-pending").textContent).toBe("yes");
+
+    settingsMock.confirmImageBatch.mockResolvedValueOnce(true);
+    act(() => {
+      screen.getByRole("button", { name: "start" }).click();
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("opening-pending").textContent).toBe("no"),
+    );
+    expect(vi.mocked(startAdventureOpening)).toHaveBeenCalledTimes(1);
   });
 });

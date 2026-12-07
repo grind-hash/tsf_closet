@@ -111,7 +111,7 @@ describe("AuxTextProviderSetting", () => {
       within(
         screen.getByRole("radiogroup", { name: "補助の文章生成" }),
       ).getAllByRole("radio"),
-    ).toHaveLength(4);
+    ).toHaveLength(5);
     // 行には短い説明を付ける(読み上げの名前は送り先の名前だけ)
     expect(openrouter.getAttribute("aria-describedby")).toBe(
       screen.getByText(/使った分だけ API 料金がかかります。$/).id,
@@ -274,6 +274,43 @@ describe("AuxTextProviderSetting", () => {
     ]) {
       expect(lines).toContain(name);
     }
+  });
+
+  it("NanoGPT は API キーの作り方と Subscription only を案内し、選んでも料金の表示は出さない", async () => {
+    api.fetchUserSettings.mockResolvedValue({
+      aux_text_provider: "default",
+      aux_text_provider_options: ["nanogpt"],
+      aux_text_provider_details: { nanogpt: { models: ["GLM-5.4"] } },
+      novelai_text_in_use: true,
+    });
+    api.updateUserSettings.mockResolvedValue({});
+    render(<AuxTextProviderSetting />);
+
+    const nanogpt = await screen.findByRole("radio", { name: "NanoGPT" });
+    const row = section("NanoGPT の準備");
+    expect(row.querySelector("code")?.textContent).toBe("NANOGPT_API_KEY=");
+    // 枠を超えた請求を避けられるキーの種類をすすめる
+    expect(row.textContent).toContain("Subscription only");
+    expect(within(row).getAllByText("設定済み")).toHaveLength(2);
+    expect(row.textContent).toContain("モデル: GLM-5.4");
+    fireEvent.click(toggle(row));
+    expect(
+      within(row)
+        .getByRole("link", { name: "NanoGPT の API キーのページを開く" })
+        .getAttribute("href"),
+    ).toBe("https://nano-gpt.com/api");
+
+    fireEvent.click(nanogpt);
+    await waitFor(() =>
+      expect(api.updateUserSettings).toHaveBeenCalledWith({
+        aux_text_provider: "nanogpt",
+      }),
+    );
+    // サブスクリプションの枠で生成するので、従量課金の料金の表示は出さない
+    expect(api.setShowCost).not.toHaveBeenCalled();
+    // 利用状況の表示は、この読み直しで切り替わる
+    expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();
+    expect(screen.queryByText(/準備が済んでいない/)).toBeNull();
   });
 
   it("LM Studio は設定が無くても選べ、準備が済むまでは NovelAI で行うと伝える", async () => {

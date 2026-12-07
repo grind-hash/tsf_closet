@@ -30,6 +30,8 @@ from gateway.services import (
     image_generation,
     lmstudio_client,
     lmstudio_config,
+    nanogpt_config,
+    nanogpt_usage,
     providers,
     secret_box,
 )
@@ -204,10 +206,16 @@ def _pin_provider_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     lmstudio_config.set_lmstudio_config()
     lmstudio_config.set_lmstudio_adult_content(False)
     lmstudio_client.reset_cache()
+    # NanoGPT も同じ。開発機の .env のキーで本物へ送らせず、選んだモデルと台帳を戻す
+    monkeypatch.setattr(providers.settings, "nanogpt_api_key", "")
+    nanogpt_config.set_nanogpt_config()
+    nanogpt_usage.reset_state()
     yield
     lmstudio_config.set_lmstudio_config()
     lmstudio_config.set_lmstudio_adult_content(False)
     lmstudio_client.reset_cache()
+    nanogpt_config.set_nanogpt_config()
+    nanogpt_usage.reset_state()
 
 
 @pytest.fixture

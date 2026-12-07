@@ -4,6 +4,7 @@ LLMサービス
 画像説明（Vision）と心境生成（LLM）のプロバイダー切り替えを管理。
 - selfhost: LiteLLM Proxy経由でローカルモデル使用
 - openrouter: OpenRouter API経由でクラウドモデル使用
+- nanogpt: NanoGPT API経由でクラウドモデル使用(モデルは設定画面で選ぶ)
 """
 
 from __future__ import annotations
@@ -18,6 +19,10 @@ from typing import Any, Literal, Protocol
 import httpx
 
 from ..consts.lmstudio import LMSTUDIO_ADULT_CONTENT_NOTE
+from ..consts.nanogpt import (
+    NANOGPT_PROMPT_CHAIN_IMAGE_RULE,
+    NANOGPT_PROMPT_CHAIN_RULE,
+)
 from ..settings.config import settings
 from .aux_text_routing import aux_text_scope
 from .cost_tracker import record_cost
@@ -25,10 +30,12 @@ from .http_client import async_client
 from .llm_json import strip_code_fence
 from .lmstudio_config import lmstudio_adult_note_scope, lmstudio_adult_note_wanted
 from .model_execution_gate import model_execution_gate
+from .nanogpt_config import nanogpt_vision_model_id
 from .novelai_generation_guard import consume_novelai_text_generation
 from .providers import (
     Provider,
     resolve_image_description_provider,
+    resolve_image_provider,
     resolve_text_provider,
     route_text_provider,
 )
@@ -54,7 +61,7 @@ class LLMResult:
     """LLM呼び出し結果"""
 
     content: str
-    provider: str  # "selfhost" / "openrouter" / "novelai" / "lmstudio"
+    provider: str  # "selfhost" / "openrouter" / "novelai" / "nanogpt" / "lmstudio"
     usage: UsageInfo | None = None
     cost_usd: float | None = None
     model: str | None = None
@@ -718,6 +725,122 @@ class _LMStudioTextClient:
         raise LLMServiceError("LM Studio is not used for image edit prompts")
 
 
+# やり直しても結果が変わらない NanoGPT の失敗(キー・枠)
+_NANOGPT_NO_RETRY_KINDS = frozenset(
+    {"not_configured", "unauthorized", "quota_text", "quota_image"}
+)
+
+
+class _NanoGPTTextClient:
+    """NanoGPT。用途によらず設定画面で選んだ文章モデルを使う。
+
+    呼び出し側の model_override は NovelAI のモデル名なので使わない。max_tokens は
+    NovelAI 向けに小さいことがあるため、クライアントが下限まで引き上げる。
+    """
+
+    @staticmethod
+    async def _chat(
+        messages: list[dict[str, Any]],
+        *,
+        model: str | None = None,
+        max_tokens: int | None = None,
+    ) -> LLMResult:
+        from . import nanogpt_client
+
+        try:
+            result = await nanogpt_client.chat(
+                messages, model=model, max_tokens=max_tokens
+            )
+        except nanogpt_client.NanoGPTError as exc:
+            # 生成の受け側がそろって受けられる型にする
+            raise LLMServiceError(nanogpt_client.failure_message(exc)) from exc
+        return LLMResult(
+            content=result.content,
+            provider="nanogpt",
+            usage=UsageInfo(
+                prompt_tokens=result.prompt_tokens,
+                completion_tokens=result.completion_tokens,
+                total_tokens=result.prompt_tokens + result.completion_tokens,
+            ),
+            # サブスクリプションの枠内は 0(料金の集計には載らない)
+            cost_usd=result.charged_usd or None,
+            model=result.model,
+        )
+
+    async def describe_image(self, image_bytes: bytes, prompt: str) -> LLMResult:
+        from . import nanogpt_client
+
+        return await self._chat(
+            [
+                {
+                    "role": "user",
+                    "content": nanogpt_client.vision_user_content(prompt, image_bytes),
+                }
+            ],
+            model=nanogpt_vision_model_id(),
+        )
+
+    async def generate(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        purpose: Literal["feeling", "text"],
+        model_override: str | None = None,
+        max_tokens: int | None = None,
+    ) -> LLMResult:
+        return await self._chat(
+            build_chat_messages(system_prompt, user_prompt), max_tokens=max_tokens
+        )
+
+    async def stream(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        model_override: str | None = None,
+        max_tokens: int | None = None,
+        usage_callback: Callable[[float | None], None] | None = None,
+        history: list[dict[str, str]] | None = None,
+    ) -> AsyncGenerator[str, None]:
+        from . import nanogpt_client
+
+        try:
+            async for piece in nanogpt_client.chat_stream(
+                build_chat_messages(system_prompt, user_prompt, history),
+                max_tokens=max_tokens,
+                on_usage=usage_callback,
+            ):
+                yield piece
+        except nanogpt_client.NanoGPTError as exc:
+            raise LLMServiceError(nanogpt_client.failure_message(exc)) from exc
+
+    async def image_edit_prompt(
+        self,
+        *,
+        instruction: str,
+        current_description: str,
+        provider: str,
+        nsfw_mode: bool,
+        extra_system_suffix: str,
+        suppress_gender_discomfort_cues: bool,
+    ) -> LLMResult:
+        from .prompts import build_image_edit_prompt, get_image_edit_system_prompt
+
+        system_prompt = get_image_edit_system_prompt(
+            image_provider=provider,
+            nsfw_mode=nsfw_mode,
+            suppress_gender_discomfort_cues=suppress_gender_discomfort_cues,
+        )
+        if extra_system_suffix:
+            system_prompt = system_prompt + extra_system_suffix
+        user_prompt = build_image_edit_prompt(
+            instruction=instruction,
+            current_description=current_description,
+        )
+        return await self._chat(build_chat_messages(system_prompt, user_prompt))
+
+
 class LLMService:
     """LLMサービス
 
@@ -756,16 +879,20 @@ class LLMService:
         if provider == Provider.LMSTUDIO:
             # 明示しないと下の LiteLLM(利用者が選んでいない送り先)へ落ちる
             return _LMStudioTextClient()
+        if provider == Provider.NANOGPT:
+            return _NanoGPTTextClient()
         return _SelfhostTextClient(self._get_litellm_client())
 
     def _vision_or_edit_client_for(self, provider: Provider) -> _TextClient:
         """画像説明と画像編集プロンプトのクライアント。
 
         NovelAI のテキスト API にはこの 2 つの経路が無いため、従来どおり
-        openrouter 以外はすべて LiteLLM(selfhost) を使う。
+        openrouter・nanogpt 以外はすべて LiteLLM(selfhost) を使う。
         """
         if provider == Provider.OPENROUTER:
             return _OpenRouterTextClient(self._get_openrouter_client())
+        if provider == Provider.NANOGPT:
+            return _NanoGPTTextClient()
         return _SelfhostTextClient(self._get_litellm_client())
 
     async def describe_image(
@@ -923,11 +1050,13 @@ class LLMService:
         session_characters_section: str | None = None,
         extra_system_suffix: str = "",
         suppress_gender_discomfort_cues: bool = False,
+        image_bytes: bytes | None = None,
     ) -> str:
         """NovelAI画像生成プロンプトを生成する (T006)
 
         ユーザーの指示をNovelAI用タグプロンプトに変換する。
-        NovelAI GLM-4.6を使用。
+        NovelAI GLM-4.6を使用。画像が NanoGPT の構成では NanoGPT で作り、
+        image_bytes(いまの絵)があれば添えて読ませる。
 
         Args:
             instruction: ユーザーの指示
@@ -977,23 +1106,29 @@ class LLMService:
             session_characters_section=session_characters_section,
         )
 
-        # NovelAI GLM-4.6を使用。タグへの変換は補助の生成なので、設定画面
-        # 「補助の文章生成」で選んだ送り先があればそちらで生成する
-        provider = route_text_provider(Provider.NOVELAI, aux=True)
-        if provider is Provider.NOVELAI:
-            result = await self._get_novelai_client().generate_text(
-                system_prompt, user_prompt, model_override=novelai_model_override
+        if resolve_image_provider() is Provider.NANOGPT:
+            # 絵を文章だけから描くモデル向け。文章生成のプロバイダーによらず NanoGPT で作る
+            generated_prompt = await self._nanogpt_chain_prompt(
+                system_prompt, user_prompt, image_bytes
             )
         else:
-            with lmstudio_adult_note_scope():
-                result = await self._client_for(provider).generate(
-                    system_prompt, user_prompt, purpose="text"
+            # NovelAI GLM-4.6を使用。タグへの変換は補助の生成なので、設定画面
+            # 「補助の文章生成」で選んだ送り先があればそちらで生成する
+            provider = route_text_provider(Provider.NOVELAI, aux=True)
+            if provider is Provider.NOVELAI:
+                result = await self._get_novelai_client().generate_text(
+                    system_prompt, user_prompt, model_override=novelai_model_override
                 )
-            # 戻り値は文字列だけなので、料金はここで集計へ加算する
-            record_cost(getattr(result, "cost_usd", None))
+            else:
+                with lmstudio_adult_note_scope():
+                    result = await self._client_for(provider).generate(
+                        system_prompt, user_prompt, purpose="text"
+                    )
+                # 戻り値は文字列だけなので、料金はここで集計へ加算する
+                record_cost(getattr(result, "cost_usd", None))
 
-        # 生成されたプロンプトをクリーンアップ（余分な空白・改行を除去）
-        generated_prompt = result.content.strip()
+            # 生成されたプロンプトをクリーンアップ（余分な空白・改行を除去）
+            generated_prompt = result.content.strip()
 
         # 「ショーツ」を英語の shorts と直訳した単独タグだけを panties に直す。
         # 一律に置換すると men's shorts / black shorts まで下着になる。
@@ -1005,6 +1140,52 @@ class LLMService:
         )
 
         return generated_prompt
+
+    @staticmethod
+    async def _nanogpt_chain_prompt(
+        system_prompt: str, user_prompt: str, image_bytes: bytes | None
+    ) -> str:
+        """NanoGPT の画像モデル向けのタグのプロンプトを作る。
+
+        いまの絵があれば添えて、絵を読めるモデルに状態を読み取らせる。絵つきの生成が
+        失敗したら、絵を添えずに 1 回だけやり直す(送り先は NanoGPT のまま)。
+        """
+        from . import nanogpt_client
+
+        system = system_prompt + NANOGPT_PROMPT_CHAIN_RULE
+        try:
+            if image_bytes:
+                try:
+                    content = nanogpt_client.vision_user_content(
+                        user_prompt, image_bytes
+                    )
+                    result = await nanogpt_client.chat(
+                        [
+                            {
+                                "role": "system",
+                                "content": system + NANOGPT_PROMPT_CHAIN_IMAGE_RULE,
+                            },
+                            {"role": "user", "content": content},
+                        ],
+                        model=nanogpt_vision_model_id(),
+                    )
+                    record_cost(result.charged_usd)
+                    return result.content.strip()
+                except nanogpt_client.NanoGPTError as exc:
+                    if exc.kind in _NANOGPT_NO_RETRY_KINDS:
+                        raise
+                    logger.warning(
+                        "NanoGPT prompt with image failed (%s); retrying without it",
+                        exc.kind,
+                    )
+                except OSError as exc:
+                    # 添える絵を読めなかった(壊れた画像など)
+                    logger.warning("NanoGPT prompt image unreadable: %s", exc)
+            result = await nanogpt_client.chat(build_chat_messages(system, user_prompt))
+        except nanogpt_client.NanoGPTError as exc:
+            raise LLMServiceError(nanogpt_client.failure_message(exc)) from exc
+        record_cost(result.charged_usd)
+        return result.content.strip()
 
     async def generate_character_tags_batch(
         self,

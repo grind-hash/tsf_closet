@@ -282,6 +282,14 @@ class Settings:
     openrouter_llm_model: str = os.getenv("OPENROUTER_LLM_MODEL", "x-ai/grok-4.3")
     openrouter_llm_timeout: float = float(os.getenv("OPENROUTER_LLM_TIMEOUT", "120"))
 
+    # NanoGPT 設定 (文章・画像)。モデルは設定画面で選ぶ(users に保存)
+    nanogpt_api_key: str = os.getenv("NANOGPT_API_KEY", "").strip()
+    nanogpt_base_url: str = os.getenv("NANOGPT_BASE_URL", "https://api.nano-gpt.com")
+    nanogpt_text_timeout: float = float(os.getenv("NANOGPT_TEXT_TIMEOUT", "120"))
+    nanogpt_image_timeout: float = float(os.getenv("NANOGPT_IMAGE_TIMEOUT", "180"))
+    # 絵を読む生成に使うモデル(選んだ文章モデルが画像を読めないとき)
+    nanogpt_vision_model: str = os.getenv("NANOGPT_VISION_MODEL", "z-ai/glm-5.4")
+
     # キャラクター設定
     characters_dir: Path = _resolve_path(
         os.getenv("CHARACTERS_DIR", "images/characters")

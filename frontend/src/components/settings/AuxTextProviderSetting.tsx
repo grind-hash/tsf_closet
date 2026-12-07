@@ -35,6 +35,7 @@ const NOT_READY_KEYS: Record<
   openrouter: "settings.auxTextProviderOpenrouterNotReady",
   lmstudio: "settings.auxTextProviderLmstudioNotReady",
   selfhost: "settings.auxTextProviderSelfhostNotReady",
+  nanogpt: "settings.auxTextProviderNanogptNotReady",
 };
 
 function isAuxTextProvider(value: unknown): value is AuxTextProvider {
@@ -42,7 +43,8 @@ function isAuxTextProvider(value: unknown): value is AuxTextProvider {
     value === "default" ||
     value === "openrouter" ||
     value === "lmstudio" ||
-    value === "selfhost"
+    value === "selfhost" ||
+    value === "nanogpt"
   );
 }
 
@@ -92,6 +94,7 @@ export default function AuxTextProviderSetting() {
       // OpenRouter は従量課金なので、料金の表示を出す
       if (next === "openrouter") setShowCost(true);
       // 送り先によって NovelAI の文章の方針で止めるモードが変わる
+      // (NanoGPT にしたときの利用状況の表示も、この読み直しで切り替わる)
       void refreshNovelaiTextPolicy();
     } catch (error) {
       setStatus((current) =>
@@ -120,6 +123,10 @@ export default function AuxTextProviderSetting() {
     selfhost: {
       label: t("settings.auxTextProviderSelfhost"),
       description: t("settings.auxTextProviderSelfhostDesc"),
+    },
+    nanogpt: {
+      label: t("settings.auxTextProviderNanogpt"),
+      description: t("settings.auxTextProviderNanogptDesc"),
     },
   };
   const choiceFor = (id: AuxTextProvider): SetupChoice => ({
@@ -170,6 +177,12 @@ export default function AuxTextProviderSetting() {
           <LmStudioSetup
             choice={choiceFor("lmstudio")}
             onChanged={() => void load()}
+          />
+          <ConfigFileSetup
+            provider="nanogpt"
+            choice={choiceFor("nanogpt")}
+            configured={status.options.includes("nanogpt")}
+            details={status.details.nanogpt}
           />
           <ConfigFileSetup
             provider="selfhost"

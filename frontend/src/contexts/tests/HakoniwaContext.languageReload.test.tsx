@@ -6,6 +6,7 @@ import type { HakoniwaWorld } from "../../apis/hakoniwa";
 import { HakoniwaProvider, useHakoniwa } from "../HakoniwaContext";
 
 const mocks = vi.hoisted(() => ({
+  confirmImageBatch: vi.fn(async () => true),
   fetchHakoniwaWorld: vi.fn(),
   fetchHakoniwaCatalog: vi.fn(),
   settings: { value: {} as Record<string, unknown> },
@@ -24,6 +25,7 @@ vi.mock("../SettingsContext", () => ({
     state: mocks.settings.value,
     addTotalCost: vi.fn(),
     setAnlasBalance: vi.fn(),
+    nanogpt: { confirmImageBatch: mocks.confirmImageBatch },
   }),
 }));
 vi.mock("../NotificationContext", () => ({

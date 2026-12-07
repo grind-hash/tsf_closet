@@ -398,8 +398,9 @@ export default function ChatInput({
           aria-label={t("chat.input.messageInputAria")}
         />
 
-        {/* File attach - hidden in NovelAI mode */}
-        {imageProvider !== "novelai" && (
+        {/* 画像の添付。いまの絵を元に描き変えられない構成(NovelAI・NanoGPT の
+            描き変え非対応の画像モデル)では、添えた画像を使えないので出さない */}
+        {imageProvider !== "novelai" && settingsState.imageEditSupported && (
           <>
             <input
               ref={fileInputRef}

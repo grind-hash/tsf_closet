@@ -14,6 +14,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import NanoGptUsageBar from "../nanogpt/NanoGptUsageBar";
 import SideMenu from "./SideMenu";
 import "./MainLayout.css";
 
@@ -46,7 +47,11 @@ export default function MainLayout({
       </aside>
 
       {/* メインコンテンツエリア */}
-      <main className="main-layout__content">{children}</main>
+      <main className="main-layout__content">
+        {/* NanoGPT を使う構成では、どの画面でも利用状況を上端に出す */}
+        <NanoGptUsageBar />
+        {children}
+      </main>
 
       {/* 右パネル（オプション、開閉式） */}
       {rightPanel && (

@@ -883,6 +883,8 @@ export const hakoniwa = {
   draw: {
     title: "Draw one at a time",
     lead: "You are using NovelAI, so each press of Draw draws exactly one image.",
+    leadDeclined:
+      "You chose not to generate them all at once, so each press of Draw draws one of the remaining images. You can also close this without drawing.",
     next: "Next: {{label}}",
     progress: "{{done}} / {{total}}",
     drawButton: "Draw ({{count}} left)",

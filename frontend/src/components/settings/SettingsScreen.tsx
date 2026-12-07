@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useNanogptSettings } from "../../hooks/useNanogptSettings";
 import { usePersistedState } from "../../hooks/usePersistedState";
 /**
  * SettingsScreen - 設定画面
@@ -32,6 +33,11 @@ import {
 } from "./HakoniwaSettings";
 import Live2dSettings, { type Live2dCoreStatus } from "./Live2dSettings";
 import MemorySettings from "./MemorySettings";
+import {
+  NanoGptImageModelItem,
+  NanoGptStatusItem,
+  NanoGptTextModelItem,
+} from "./NanoGptSettings";
 import SelfProfileEditor from "./SelfProfileEditor";
 import SettingsChoice from "./SettingsChoice";
 import SettingsNav from "./SettingsNav";
@@ -249,6 +255,8 @@ export default function SettingsScreen() {
     setActiveCategory,
     setSearchParams,
   ]);
+
+  const nanogptSettings = useNanogptSettings();
 
   // NovelAI を絵か文章のどちらかで使っているか(使っていなければ「以前の動き」は効かない)
   const novelaiInUse =
@@ -602,6 +610,8 @@ export default function SettingsScreen() {
           {state.imageProvider === "selfhost" && t("settings.selfhost")}
           {state.imageProvider === "openrouter" && t("settings.openrouter")}
           {state.imageProvider === "novelai" && t("settings.novelai")}
+          {state.imageProvider === "nanogpt" &&
+            t("settings.nanogptProviderName")}
         </div>
       </div>
     ),
@@ -691,6 +701,9 @@ export default function SettingsScreen() {
     memory: <MemorySettings />,
     speech: <SpeechSynthesisSettings />,
     auxTextProvider: <AuxTextProviderSetting />,
+    nanogptStatus: <NanoGptStatusItem />,
+    nanogptTextModel: <NanoGptTextModelItem data={nanogptSettings} />,
+    nanogptImageModel: <NanoGptImageModelItem data={nanogptSettings} />,
     novelaiAutoGeneration: (
       <div className="settings-screen__item settings-screen__item--caution">
         <label className="settings-screen__toggle">
@@ -1179,6 +1192,14 @@ export default function SettingsScreen() {
           {t("settings.novelaiSectionNote")}
         </p>
         {renderItems("novelai")}
+      </SettingsSection>
+
+      {/* NanoGPT(サブスクリプションで生成する構成の、接続・利用状況とモデル) */}
+      <SettingsSection category="nanogpt" title={t("settings.nanogptSection")}>
+        <p className="settings-screen__section-note">
+          {t("settings.nanogptSectionNote")}
+        </p>
+        {renderItems("nanogpt")}
       </SettingsSection>
 
       {/* TSFシナリオ(v0.9.0 で Experimental から昇格。既定 ON) */}

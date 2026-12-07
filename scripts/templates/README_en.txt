@@ -275,6 +275,21 @@
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Support Policy
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  From v0.13.0 onward, development and testing
+  focus on the NovelAI and NanoGPT editions.
+
+  The Selfhost and OpenRouter editions remain
+  available, but as a rule they are not tested
+  in a live environment for each release.
+
+  Bugs are handled depending on development
+  status and what is feasible.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   Credits (Audio Materials)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 

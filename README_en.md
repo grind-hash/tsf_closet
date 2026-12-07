@@ -56,7 +56,7 @@ This README describes the implementation on `develop`. For packaged versions, se
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Character Selection**   | Bundled characters, or characters made on the Characters screen (an uploaded image can be the portrait)                                             |
 | **Dress-Up Execution**    | Natural language outfit instructions (e.g. "Change into a bunny suit")                                                                              |
-| **AI Image Generation**   | Switch between ComfyUI / OpenRouter / NovelAI providers                                                                                             |
+| **AI Image Generation**   | Switch between ComfyUI / OpenRouter / NovelAI / NanoGPT providers                                                                                   |
 | **Mood Text Generation**  | Vision LLM + Text LLM stream character reactions in real-time                                                                                       |
 | **Parameter System**      | Bloom, Shame, and Adaptation fluctuate based on outfits                                                                                             |
 | **Critical-Point Events** | Special dialogue triggers when Bloom reaches thresholds                                                                                             |
@@ -88,23 +88,23 @@ This README describes the implementation on `develop`. For packaged versions, se
 flowchart TD
     Browser["Browser: React / Live2D / VRM"] -->|HTTP / SSE| Backend["FastAPI :8000"]
     Backend --> Data["SQLite / images / avatars"]
-    Backend --> Images["Images: ComfyUI / OpenRouter / NovelAI"]
-    Backend --> Text["Text: LiteLLM + Ollama / OpenRouter / NovelAI"]
+    Backend --> Images["Images: ComfyUI / OpenRouter / NovelAI / NanoGPT"]
+    Backend --> Text["Text: LiteLLM + Ollama / OpenRouter / NovelAI / NanoGPT"]
     Backend --> Speech["Speech: AivisSpeech / VOICEVOX-compatible engine"]
     Backend --> Optional["Optional: Jev / Tavily / weather"]
 ```
 
 ### Tech Stack
 
-| Layer     | Technology                                         |
-| --------- | -------------------------------------------------- |
-| Frontend  | React 19 + TypeScript + Vite                       |
-| Backend   | FastAPI + Python 3.12                              |
-| Database  | SQLite (aiosqlite + SQLAlchemy + Alembic)          |
-| Image Gen | ComfyUI (Qwen Image Edit) / OpenRouter / NovelAI   |
-| Text Gen  | LiteLLM Proxy → Ollama / OpenRouter / NovelAI Text |
-| i18n      | i18next (ja / en)                                  |
-| Container | Docker Compose (7 services)                        |
+| Layer     | Technology                                                   |
+| --------- | ------------------------------------------------------------ |
+| Frontend  | React 19 + TypeScript + Vite                                 |
+| Backend   | FastAPI + Python 3.12                                        |
+| Database  | SQLite (aiosqlite + SQLAlchemy + Alembic)                    |
+| Image Gen | ComfyUI (Qwen Image Edit) / OpenRouter / NovelAI / NanoGPT   |
+| Text Gen  | LiteLLM Proxy → Ollama / OpenRouter / NovelAI Text / NanoGPT |
+| i18n      | i18next (ja / en)                                            |
+| Container | Docker Compose (7 services)                                  |
 
 ---
 
@@ -112,14 +112,22 @@ flowchart TD
 
 ### Play a Packaged Version
 
-Choose a package for your OS and provider from [Releases](https://github.com/grind-hash/tsf_closet/releases) and extract it. For the NovelAI package, set `NOVELAI_API_KEY` in `config.env`, then run `start.bat` on Windows or `bash start.sh` on Linux. Open `http://127.0.0.1:8000/`. See the README bundled with the package for details.
+Choose a package for your OS and provider from [Releases](https://github.com/grind-hash/tsf_closet/releases) and extract it. For the NovelAI package, set `NOVELAI_API_KEY` in `config.env` (`NANOGPT_API_KEY` for the NanoGPT package), then run `start.bat` on Windows or `bash start.sh` on Linux. Open `http://127.0.0.1:8000/`. See the README bundled with the package for details.
+
+> **Support policy**
+>
+> From v0.13.0 onward, development and testing focus on the NovelAI and NanoGPT editions.
+>
+> The Selfhost and OpenRouter editions remain available, but as a rule they are not tested in a live environment for each release.
+>
+> Bugs are handled depending on development status and what is feasible.
 
 ### Prerequisites for Running from Source
 
 - Git, Python 3.12+, and Node.js 24 (the development and CI baseline)
 - [uv](https://docs.astral.sh/uv/) (Python package manager)
-- Image and text generation: a NovelAI API key, an OpenRouter API key, or a self-hosted ComfyUI + LiteLLM / Ollama environment
-- The examples below use Windows PowerShell. NovelAI / OpenRouter do not require a local GPU for image generation.
+- Image and text generation: a NovelAI API key, a NanoGPT API key, an OpenRouter API key, or a self-hosted ComfyUI + LiteLLM / Ollama environment
+- The examples below use Windows PowerShell. NovelAI / NanoGPT / OpenRouter do not require a local GPU for image generation.
 
 ### 1. Prepare the Repository and Environment
 
@@ -131,7 +139,7 @@ cd tsf_closet
 Copy-Item .env.example.novelai .env
 ```
 
-For OpenRouter, copy `.env.example.openrouter`; for selfhost, copy `.env.example.selfhost`. If `.env` already exists, update the required settings instead of overwriting it. The generic `.env.example` defaults to selfhost. Keep `.env` at the repository root.
+For NanoGPT, copy `.env.example.nanogpt`; for OpenRouter, copy `.env.example.openrouter`; for selfhost, copy `.env.example.selfhost`. If `.env` already exists, update the required settings instead of overwriting it. The generic `.env.example` defaults to selfhost. Keep `.env` at the repository root.
 
 ### 2. Prepare Dependencies and the Database
 
@@ -208,14 +216,14 @@ Build portable packages for Windows / Linux. Run the commands below from the rep
 .\scripts\build_portable.ps1 -Version "dev" -Provider novelai
 ```
 
-| Parameter       | Description                           | Default   |
-| --------------- | ------------------------------------- | --------- |
-| `-Version`      | Version string                        | `dev`     |
-| `-Provider`     | `novelai` / `selfhost` / `openrouter` | `novelai` |
-| `-Force`        | Overwrite existing output             | —         |
-| `-NoZip`        | Skip ZIP creation                     | —         |
-| `-SkipFrontend` | Skip frontend build                   | —         |
-| `-SkipPython`   | Skip Python environment setup         | —         |
+| Parameter       | Description                                       | Default   |
+| --------------- | ------------------------------------------------- | --------- |
+| `-Version`      | Version string                                    | `dev`     |
+| `-Provider`     | `novelai` / `nanogpt` / `selfhost` / `openrouter` | `novelai` |
+| `-Force`        | Overwrite existing output                         | —         |
+| `-NoZip`        | Skip ZIP creation                                 | —         |
+| `-SkipFrontend` | Skip frontend build                               | —         |
+| `-SkipPython`   | Skip Python environment setup                     | —         |
 
 Output: `dist/tsf_closet_v{Version}_{Provider}/`
 
@@ -225,7 +233,7 @@ Output: `dist/tsf_closet_v{Version}_{Provider}/`
 bash scripts/build_portable_linux.sh --version dev --provider novelai
 ```
 
-`--provider` accepts `novelai`, `selfhost`, or `openrouter`. Other options include `--force`, `--no-archive`, `--skip-frontend`, and `--skip-python`. Building requires Node.js / npm, curl, tar, bc, and related system tools.
+`--provider` accepts `novelai`, `nanogpt`, `selfhost`, or `openrouter`. Other options include `--force`, `--no-archive`, `--skip-frontend`, and `--skip-python`. Building requires Node.js / npm, curl, tar, bc, and related system tools.
 
 Output: `dist/tsf_closet_v{Version}_{Provider}_linux/` (archived as `.tar.gz`).
 
@@ -239,11 +247,12 @@ Dependencies are installed at the exact versions recorded in `backend/uv.lock` a
 
 Switch via the `IMAGE_PROVIDER` environment variable:
 
-| Provider     | Example Env Var                          | Requirements                |
-| ------------ | ---------------------------------------- | --------------------------- |
-| `selfhost`   | `COMFYUI_BASE_URL=http://127.0.0.1:8188` | NVIDIA GPU + ComfyUI        |
-| `openrouter` | `OPENROUTER_API_KEY=sk-...`              | OpenRouter API key          |
-| `novelai`    | `NOVELAI_API_KEY=pst-...`                | NovelAI API key (Opus rec.) |
+| Provider     | Example Env Var                          | Requirements                   |
+| ------------ | ---------------------------------------- | ------------------------------ |
+| `selfhost`   | `COMFYUI_BASE_URL=http://127.0.0.1:8188` | NVIDIA GPU + ComfyUI           |
+| `openrouter` | `OPENROUTER_API_KEY=sk-...`              | OpenRouter API key             |
+| `novelai`    | `NOVELAI_API_KEY=pst-...`                | NovelAI API key (Opus rec.)    |
+| `nanogpt`    | `NANOGPT_API_KEY=...`                    | NanoGPT API key (subscription) |
 
 Text generation (mood text) can also be switched via `FEELING_PROVIDER`.
 
@@ -257,6 +266,16 @@ Text generation (mood text) can also be switched via `FEELING_PROVIDER`.
 > - The image models used for NSFW and SFW (V4.5 Full / V5 Full / V4.5 Curated / V5 Curated) can each be selected in the settings screen.
 > - Remaining V5 usage is displayed (generation after the cap consumes Anlas).
 > - Precise reference is available with V4.5 and V5 (Full / Curated); V5 Full economy mode is not supported. With V5 you can choose the "Outfit" reference type and "Also reference outfit", and strength goes up to 5.0 (fidelity was removed in V5). It cannot be combined with V5 inpainting.
+
+> **Notes for NanoGPT**
+>
+> - Set `IMAGE_PROVIDER`, `IMAGE_DESCRIPTION_PROVIDER`, and `FEELING_PROVIDER` all to `nanogpt` to generate both text and images with NanoGPT.
+> - It is designed for use with a subscription (a weekly allowance of input tokens and a daily allowance of images). We recommend the "Subscription only" API key type, which never pays from your balance even after the allowance runs out. The subscription is for personal use; sharing one API key among several people is not a good fit.
+> - Choose the text model (GLM 5.4 / 5.3 / 4.7 / 4.6) and the image model (Chroma / Z-Image Turbo / Qwen Image / HiDream) under "NanoGPT" in Settings. GLM 5.4 counts input tokens double.
+> - Every screen shows this week's input tokens, today's remaining images, and the cost (a pay-as-you-go estimate and the amount actually charged). Before an action that generates two or more images at once, the app asks you to confirm the number of images.
+> - Qwen Image is the only image model that can redraw from the current image. With the other image models, in normal play a vision-capable model (GLM 5.4) looks at the current image and writes the prompt for the next one.
+> - Inpainting, precise reference, scenery images, and Prompt Expander are not available with NanoGPT.
+> - In the NovelAI package, setting `NANOGPT_API_KEY` lets you choose NanoGPT as the destination under "Auxiliary text generation" in Settings.
 
 ---
 
@@ -315,7 +334,7 @@ Start an independent novel-game scenario from a transformed state (any point of 
 - **Auto BGM**: picks background music to match the scene (tracks made with Suno AI); a BGM test screen is available
 - **Narration & Speech Styles**: choose the narrative person (first / second / third) and the speech styles of the protagonist and the partner
 - **More**: turn rewind, scene-image prompt editing and regeneration, a log view, and Anlas cost estimates
-- Playable with OpenRouter / selfhost (ComfyUI) in addition to NovelAI (some features are limited depending on the provider)
+- Playable with NanoGPT / OpenRouter / selfhost (ComfyUI) in addition to NovelAI (some features are limited depending on the provider)
 
 See [docs/adventure-flow.md](docs/adventure-flow.md) for the detailed processing flow (Japanese).
 
@@ -476,7 +495,7 @@ Additional events include cost (`cost`), Anlas balance (`anlas`), and processing
 | ---------------------------- | ------------------------------------------------------------------------------------------ | ---------- |
 | `PORT`                       | Server port                                                                                | `8000`     |
 | `LOG_LEVEL`                  | Log level                                                                                  | `info`     |
-| `IMAGE_PROVIDER`             | Image gen provider (`selfhost` / `openrouter` / `novelai`)                                 | `selfhost` |
+| `IMAGE_PROVIDER`             | Image gen provider (`selfhost` / `openrouter` / `novelai` / `nanogpt`)                     | `selfhost` |
 | `IMAGE_DESCRIPTION_PROVIDER` | Image description provider                                                                 | `selfhost` |
 | `FEELING_PROVIDER`           | Mood text provider                                                                         | `selfhost` |
 | `ENABLE_PROMPT_PREVIEW`      | Prompt preview feature for the TSF Scenario                                                | `false`    |
@@ -518,6 +537,17 @@ In the selfhost configuration (`.env.example.selfhost`) the default for all thre
 | `OPENROUTER_IMAGE_MODEL`  | `google/gemini-2.5-flash-image` |
 | `OPENROUTER_VISION_MODEL` | `google/gemini-3-flash-preview` |
 | `OPENROUTER_LLM_MODEL`    | `google/gemini-3-flash-preview` |
+
+### NanoGPT
+
+| Variable                | Default        |
+| ----------------------- | -------------- |
+| `NANOGPT_API_KEY`       | (required)     |
+| `NANOGPT_TEXT_TIMEOUT`  | `120`          |
+| `NANOGPT_IMAGE_TIMEOUT` | `180`          |
+| `NANOGPT_VISION_MODEL`  | `z-ai/glm-5.4` |
+
+The text model and the image model are chosen under "NanoGPT" in Settings, not through environment variables. `NANOGPT_VISION_MODEL` is the model used to read images when the chosen text model cannot read them.
 
 ### TypeSafe AI (Jev) — experimental
 
@@ -667,6 +697,7 @@ This project was forked from [wakuwaku-transform-magic](https://github.com/nata-
 - Parameter system redesign (Excitement → Bloom / Shame / Adaptation)
 - Ending condition redesign
 - NovelAI provider added (including NAI Diffusion V5 support)
+- NanoGPT provider added
 - Inpaint / mask feature added
 - Achievement system added
 - Gallery feature expanded (favorite outfits, transform comparison, keyword search, session branching)

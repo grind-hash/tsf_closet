@@ -1,5 +1,22 @@
 import { requestJson } from "../utils/http";
 
+/** 画像を生成するプロバイダー(サーバーの IMAGE_PROVIDER) */
+export type ImageProvider = "selfhost" | "openrouter" | "novelai" | "nanogpt";
+
+const IMAGE_PROVIDERS: readonly ImageProvider[] = [
+  "selfhost",
+  "openrouter",
+  "novelai",
+  "nanogpt",
+];
+
+/** サーバーやキャッシュの値を画像プロバイダーとして読む。知らない値は null */
+export function parseImageProvider(value: unknown): ImageProvider | null {
+  return IMAGE_PROVIDERS.includes(value as ImageProvider)
+    ? (value as ImageProvider)
+    : null;
+}
+
 /**
  * GET /health の応答。API_BASE の外（ルート直下）にある互換エンドポイントで、
  * 起動時にプロバイダー構成を知るためだけに使う。
@@ -11,6 +28,8 @@ export interface HealthStatus {
   feeling_provider?: string;
   /** 従量課金の外部 API を使う構成か。未定義なら旧サーバーなのでプロバイダー名から推定する */
   cost_tracking?: boolean;
+  /** NanoGPT へ生成を送る構成か(利用状況の表示を出すか) */
+  nanogpt_in_use?: boolean;
   judge?: {
     enabled?: boolean;
     transport?: string | null;

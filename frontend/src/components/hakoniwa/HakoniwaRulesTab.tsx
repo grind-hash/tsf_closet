@@ -6,6 +6,7 @@ import {
   hakoniwaMediaUrl,
 } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
+import NanoGptBatchQuota from "../nanogpt/NanoGptBatchQuota";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import HakoniwaErrorBanner from "./HakoniwaErrorBanner";
 import HakoniwaLookFields from "./HakoniwaLookFields";
@@ -153,6 +154,7 @@ export default function HakoniwaRulesTab() {
               confirmLook.target,
               confirmLook.regenerate,
               confirmLook.residentIds,
+              { batchConfirmed: true },
             );
           }
           setConfirmLook(null);
@@ -164,6 +166,7 @@ export default function HakoniwaRulesTab() {
             count: confirmLook?.count ?? 0,
           })}
         </p>
+        <NanoGptBatchQuota count={confirmLook?.count ?? 0} />
       </ConfirmDialog>
       <button
         type="button"

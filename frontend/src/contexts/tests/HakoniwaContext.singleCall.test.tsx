@@ -6,13 +6,16 @@ import type { HakoniwaEvent, HakoniwaWorld } from "../../apis/hakoniwa";
 import { HakoniwaProvider, useHakoniwa } from "../HakoniwaContext";
 
 const mocks = vi.hoisted(() => ({
+  confirmImageBatch: vi.fn(async () => true),
   fetchHakoniwaWorld: vi.fn(),
   fetchHakoniwaChat: vi.fn(),
   chatHakoniwaResident: vi.fn(),
   createHakoniwaDirectedEvent: vi.fn(),
   planHakoniwaEventLooks: vi.fn(),
+  applyHakoniwaEventLook: vi.fn(),
   continueHakoniwaEvent: vi.fn(),
   generateHakoniwaSceneImage: vi.fn(),
+  generateHakoniwaAvatar: vi.fn(),
   updateHakoniwaSettings: vi.fn(),
   planHakoniwaMemoLook: vi.fn(),
   confrontHakoniwaWorld: vi.fn(),
@@ -31,8 +34,10 @@ vi.mock("../../apis/hakoniwa", async (importOriginal) => ({
   chatHakoniwaResident: mocks.chatHakoniwaResident,
   createHakoniwaDirectedEvent: mocks.createHakoniwaDirectedEvent,
   planHakoniwaEventLooks: mocks.planHakoniwaEventLooks,
+  applyHakoniwaEventLook: mocks.applyHakoniwaEventLook,
   continueHakoniwaEvent: mocks.continueHakoniwaEvent,
   generateHakoniwaSceneImage: mocks.generateHakoniwaSceneImage,
+  generateHakoniwaAvatar: mocks.generateHakoniwaAvatar,
   updateHakoniwaSettings: mocks.updateHakoniwaSettings,
   planHakoniwaMemoLook: mocks.planHakoniwaMemoLook,
   confrontHakoniwaWorld: mocks.confrontHakoniwaWorld,
@@ -50,6 +55,7 @@ vi.mock("../SettingsContext", () => ({
     state: mocks.settings.value,
     addTotalCost: vi.fn(),
     setAnlasBalance: vi.fn(),
+    nanogpt: { confirmImageBatch: mocks.confirmImageBatch },
   }),
 }));
 vi.mock("../NotificationContext", () => ({
@@ -472,5 +478,106 @@ describe("HakoniwaContext: 1 回の操作で文章 1 回", () => {
     });
     expect(mocks.confrontHakoniwaWorld).toHaveBeenCalledTimes(1);
     expect(result.current.playbackQueue).toEqual([reaction, confrontation]);
+  });
+
+  describe("NanoGPT: まとめて生成する前の確認", () => {
+    const residents = [
+      { id: "aoi", name: "アオイ" },
+      { id: "rin", name: "リン" },
+    ];
+
+    beforeEach(() => {
+      useSetup({ auxLimited: false });
+      mocks.settings.value.imageProvider = "nanogpt";
+    });
+
+    /** 2 人の姿が変わる出来事を指示する */
+    async function directEventWithTwoLooks() {
+      const world = makeWorld({ residents } as Partial<HakoniwaWorld>);
+      const rendered = await openWorld(world);
+      const scene = makeEvent("e1");
+      mocks.createHakoniwaDirectedEvent.mockResolvedValue({
+        world: { ...world, events: [scene] },
+        new_events: [scene],
+        cost_usd: null,
+      });
+      mocks.planHakoniwaEventLooks.mockResolvedValue({
+        world: { ...world, events: [{ ...scene, looks_planned: true }] },
+        changes: [
+          { resident_id: "aoi", description: "着替えた" },
+          { resident_id: "rin", description: "着替えた" },
+        ],
+        cost_usd: null,
+      });
+      mocks.applyHakoniwaEventLook.mockResolvedValue({
+        world: { ...world, events: [{ ...scene, looks_planned: true }] },
+        cost_usd: null,
+      });
+      act(() => {
+        rendered.result.current.directEvent(
+          "aoi",
+          {
+            instruction: "服を交換する",
+            scope: "selected",
+            partnerIds: ["rin"],
+            location: null,
+          },
+          true,
+        );
+      });
+      return rendered;
+    }
+
+    it("続けると、決まった枚数を確かめてから全員ぶんを描いて場面を開く", async () => {
+      mocks.confirmImageBatch.mockResolvedValue(true);
+      const { result } = await directEventWithTwoLooks();
+      await waitFor(() => expect(result.current.advEventId).toBe("e1"));
+
+      expect(mocks.confirmImageBatch).toHaveBeenCalledWith(2);
+      expect(mocks.applyHakoniwaEventLook).toHaveBeenCalledTimes(2);
+      expect(result.current.drawQueue).toBeNull();
+    });
+
+    it("やめると、決めた姿の変化を捨てずに 1 人ずつ描ける順番待ちへ回す", async () => {
+      mocks.confirmImageBatch.mockResolvedValue(false);
+      const { result } = await directEventWithTwoLooks();
+      await waitFor(() => expect(result.current.drawQueue?.total).toBe(2));
+
+      expect(mocks.confirmImageBatch).toHaveBeenCalledWith(2);
+      expect(mocks.applyHakoniwaEventLook).not.toHaveBeenCalled();
+      // 場面は、描き終えるか閉じてから開く
+      expect(result.current.advEventId).toBeNull();
+      act(() => {
+        result.current.closeDrawQueue();
+      });
+      expect(result.current.advEventId).toBe("e1");
+    });
+
+    it("立ち絵の無い住民をまとめて描く前に、枚数を確かめる", async () => {
+      mocks.confirmImageBatch.mockResolvedValue(true);
+      const world = makeWorld({ residents } as Partial<HakoniwaWorld>);
+      mocks.generateHakoniwaAvatar.mockResolvedValue({ world, cost_usd: null });
+      const { result } = await openWorld(world);
+      act(() => {
+        result.current.generateMissingAvatars();
+      });
+      await waitFor(() =>
+        expect(mocks.generateHakoniwaAvatar).toHaveBeenCalledTimes(2),
+      );
+      expect(mocks.confirmImageBatch).toHaveBeenCalledWith(2);
+    });
+
+    it("呼び出し側のダイアログで枚数と残りを確かめ済みなら、確認を重ねない", async () => {
+      const world = makeWorld({ residents } as Partial<HakoniwaWorld>);
+      mocks.generateHakoniwaAvatar.mockResolvedValue({ world, cost_usd: null });
+      const { result } = await openWorld(world);
+      act(() => {
+        result.current.generateMissingAvatars({ batchConfirmed: true });
+      });
+      await waitFor(() =>
+        expect(mocks.generateHakoniwaAvatar).toHaveBeenCalledTimes(2),
+      );
+      expect(mocks.confirmImageBatch).not.toHaveBeenCalled();
+    });
   });
 });

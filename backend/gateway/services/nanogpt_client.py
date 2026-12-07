@@ -1,0 +1,555 @@
+"""NanoGPT への通信(OpenAI 互換の文章生成、画像生成、利用状況、モデル一覧)。
+
+API キーと選んだモデルは呼ぶたびに nanogpt_config から読む(設定画面での保存がすぐ効く)。
+生成のたびに nanogpt_usage の台帳へ積む。
+
+実機(2026-12-07)で確かめた挙動:
+- 末尾が :thinking でないモデルは、思考の指定を送らなければ思考トークンを使わない。
+  z-ai/glm-5.4 に reasoning_effort="none" を送ると 400 になるため、思考の指定は送らない。
+- usage は、非ストリームでは usage: {include: true}、ストリームでは
+  stream_options: {include_usage: true} で返る。ストリームでは finish_reason の付いた
+  最後のチャンクに載る。サブスクリプションの枠内は usage.cost が 0。
+- 画像は data[0].b64_json に JPEG で返る。枠内は cost の項目が無い。
+- モデルが受け付けない項目(chroma への seed など)を送ると 400 で断られる。
+- X-Provider・billing_mode・キャッシュ制御を送ると従量課金に切り替わり、サブスクリプション
+  専用のキーでは断られる。送る項目はここで組み立てたものだけにする。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import logging
+import weakref
+from collections.abc import AsyncGenerator, Callable
+from dataclasses import dataclass
+from io import BytesIO
+from typing import Any
+
+import httpx
+from PIL import Image
+
+from ..consts.nanogpt import (
+    NANOGPT_EDIT_SOURCE_MAX_SIDE,
+    NANOGPT_IMAGE_CONCURRENCY,
+    NANOGPT_MIN_MAX_TOKENS,
+    NANOGPT_RETRY_AFTER_MAX_SECONDS,
+    NANOGPT_TEXT_CONCURRENCY,
+    NANOGPT_VISION_MAX_SIDE,
+    NanoGPTImageModel,
+)
+from ..settings.config import settings
+from . import nanogpt_usage
+from .http_client import async_client
+from .lmstudio_client import strip_reasoning
+from .nanogpt_config import (
+    nanogpt_api_key,
+    nanogpt_base_url,
+    nanogpt_image_model,
+    nanogpt_image_size,
+    nanogpt_text_model,
+)
+
+logger = logging.getLogger(__name__)
+
+_CHAT_PATH = "/api/v1/chat/completions"
+_IMAGE_PATH = "/v1/images/generations"
+_USAGE_PATH = "/api/subscription/v1/usage"
+_TEXT_CATALOG_PATH = "/api/v1/models?detailed=true"
+_IMAGE_CATALOG_PATH = "/api/subscription/v1/image-models"
+
+# 利用状況・モデル一覧の取得(すぐ返る通信)
+_PROBE_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+# Retry-After が無い 429 で待つ秒数
+_DEFAULT_RETRY_AFTER_SECONDS = 2.0
+# URL で返った画像を取りに行くときの大きさの上限
+_MAX_IMAGE_DOWNLOAD_BYTES = 32 * 1024 * 1024
+# 枠を使い切ったことを表す語(エラーの本文から拾う)
+_QUOTA_WORDS = (
+    "quota",
+    "allowance",
+    "limit reached",
+    "daily limit",
+    "weekly limit",
+    "usage limit",
+    "insufficient",
+    "balance",
+    "exhausted",
+)
+
+
+class NanoGPTError(Exception):
+    """NanoGPT との通信の失敗。
+
+    kind: not_configured / unauthorized / quota_text / quota_image / rate_limited /
+          timeout / unreachable / http / invalid_response / empty
+    """
+
+    def __init__(self, kind: str, message: str, *, status: int | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.status = status
+
+
+# 失敗は各モードの画面にそのまま出る
+_FAILURE_HINTS: dict[str, str] = {
+    "not_configured": (
+        "NanoGPT の API キーが設定されていません。"
+        "設定ファイルの NANOGPT_API_KEY を確かめてください。"
+    ),
+    "unauthorized": (
+        "NanoGPT に API キーを断られました。"
+        "設定ファイルの NANOGPT_API_KEY を確かめてください。"
+    ),
+    "quota_text": (
+        "NanoGPT の入力トークンの枠を使い切りました。"
+        "枠が戻るまで、文章は生成できません。"
+    ),
+    "quota_image": (
+        "NanoGPT の今日の画像の枠を使い切りました。枠が戻るまで、画像は生成できません。"
+    ),
+    "rate_limited": (
+        "NanoGPT への要求が混み合っています。少し待ってからもう一度お試しください。"
+    ),
+    "timeout": "NanoGPT の応答が時間内に返りませんでした。",
+    "unreachable": "NanoGPT に接続できません。",
+}
+_FAILURE_FALLBACK = "NanoGPT での生成に失敗しました。"
+
+
+def failure_message(exc: NanoGPTError) -> str:
+    """失敗を、画面にそのまま出せる文にする(原因の英文を後ろに添える)。"""
+    return f"{_FAILURE_HINTS.get(exc.kind, _FAILURE_FALLBACK)} ({exc})"
+
+
+@dataclass(frozen=True)
+class NanoGPTChatResult:
+    content: str
+    model: str
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    # NanoGPT が請求した額(USD)。サブスクリプションの枠内は 0
+    charged_usd: float = 0.0
+
+
+@dataclass(frozen=True)
+class NanoGPTImageResult:
+    # PNG にそろえた画像
+    images: list[bytes]
+    model: str
+    charged_usd: float = 0.0
+
+
+# イベントループごとの同時実行の枠(テストはループを作り直すため、ループに結び付ける)
+_slots: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[str, asyncio.Semaphore]
+] = weakref.WeakKeyDictionary()
+
+
+def _slot(kind: str) -> asyncio.Semaphore:
+    slots = _slots.setdefault(asyncio.get_running_loop(), {})
+    if kind not in slots:
+        limit = (
+            NANOGPT_IMAGE_CONCURRENCY if kind == "image" else NANOGPT_TEXT_CONCURRENCY
+        )
+        slots[kind] = asyncio.Semaphore(limit)
+    return slots[kind]
+
+
+def _headers() -> dict[str, str]:
+    api_key = nanogpt_api_key()
+    if not api_key:
+        raise NanoGPTError("not_configured", "NANOGPT_API_KEY is not set.")
+    return {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+
+
+def _max_tokens(requested: int | None) -> int:
+    return max(int(requested or 0), NANOGPT_MIN_MAX_TOKENS)
+
+
+def _number(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0.0
+    return float(value)
+
+
+def _error_detail(body: bytes) -> str:
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return body.decode("utf-8", "replace").strip()[:300]
+    error = data.get("error") if isinstance(data, dict) else None
+    if isinstance(error, dict):
+        return str(error.get("message") or error.get("code") or "")[:300]
+    if isinstance(error, str):
+        return error[:300]
+    return ""
+
+
+def _looks_like_quota(detail: str) -> bool:
+    lowered = detail.lower()
+    return any(word in lowered for word in _QUOTA_WORDS)
+
+
+def _http_error(status: int, body: bytes, scope: str) -> NanoGPTError:
+    """HTTP のエラーを失敗の種類に振り分ける。scope は "text" / "image" / "probe"。"""
+    detail = _error_detail(body)
+    message = f"NanoGPT returned HTTP {status}" + (f": {detail}" if detail else "")
+    # 枠を使い切ったときの本文の形は文書に無いため、実物をログに残す
+    logger.warning("NanoGPT error: scope=%s status=%s detail=%s", scope, status, detail)
+    quota_kind = "quota_image" if scope == "image" else "quota_text"
+    if status == 402 or (status in (403, 429) and _looks_like_quota(detail)):
+        return NanoGPTError(quota_kind, message, status=status)
+    if status in (401, 403):
+        return NanoGPTError("unauthorized", message, status=status)
+    if status == 429:
+        return NanoGPTError("rate_limited", message, status=status)
+    return NanoGPTError("http", message, status=status)
+
+
+def _retry_wait(response: httpx.Response, body: bytes) -> float | None:
+    """429 のあと待つ秒数。やり直さないときは None。"""
+    if response.status_code != 429 or _looks_like_quota(_error_detail(body)):
+        return None
+    raw = response.headers.get("Retry-After", "").strip()
+    try:
+        wait = float(raw) if raw else _DEFAULT_RETRY_AFTER_SECONDS
+    except ValueError:
+        wait = _DEFAULT_RETRY_AFTER_SECONDS
+    if wait > NANOGPT_RETRY_AFTER_MAX_SECONDS:
+        return None
+    return max(0.0, wait)
+
+
+def _transport_error(exc: httpx.RequestError) -> NanoGPTError:
+    if isinstance(exc, httpx.TimeoutException) and not isinstance(
+        exc, httpx.ConnectTimeout
+    ):
+        return NanoGPTError("timeout", "NanoGPT did not respond in time.")
+    return NanoGPTError(
+        "unreachable", f"Could not connect to NanoGPT ({type(exc).__name__})."
+    )
+
+
+async def _request_json(
+    method: str,
+    path: str,
+    *,
+    payload: dict[str, Any] | None = None,
+    timeout: float | httpx.Timeout,
+    scope: str,
+) -> Any:
+    """NanoGPT へ送り、JSON を返す。失敗は NanoGPTError。429 は 1 回だけやり直す。"""
+    headers = _headers()
+    url = f"{nanogpt_base_url()}{path}"
+    for attempt in range(2):
+        try:
+            async with async_client(timeout=timeout) as client:
+                response = await client.request(
+                    method, url, headers=headers, json=payload
+                )
+        except httpx.RequestError as exc:
+            raise _transport_error(exc) from exc
+        if response.status_code >= 400:
+            wait = _retry_wait(response, response.content) if attempt == 0 else None
+            if wait is not None:
+                await asyncio.sleep(wait)
+                continue
+            raise _http_error(response.status_code, response.content, scope)
+        try:
+            return response.json()
+        except ValueError as exc:
+            raise NanoGPTError(
+                "invalid_response", "NanoGPT returned a non-JSON response."
+            ) from exc
+    raise NanoGPTError("rate_limited", "NanoGPT returned HTTP 429.", status=429)
+
+
+def _record_text_usage(model: str, usage: object) -> tuple[int, int, float]:
+    """usage を台帳に積み、(入力トークン, 出力トークン, 請求額) を返す。"""
+    data = usage if isinstance(usage, dict) else {}
+    prompt_tokens = int(_number(data.get("prompt_tokens")))
+    completion_tokens = int(_number(data.get("completion_tokens")))
+    charged = _number(data.get("cost"))
+    nanogpt_usage.record_text(model, prompt_tokens, completion_tokens, charged)
+    return prompt_tokens, completion_tokens, charged
+
+
+async def chat(
+    messages: list[dict[str, Any]],
+    *,
+    model: str | None = None,
+    max_tokens: int | None = None,
+) -> NanoGPTChatResult:
+    """文章を生成する(ストリームなし)。model を省くと設定画面で選んだモデル。"""
+    model_id = model or nanogpt_text_model().id
+    payload = {
+        "model": model_id,
+        "messages": messages,
+        "max_tokens": _max_tokens(max_tokens),
+        "usage": {"include": True},
+    }
+    async with _slot("text"):
+        body = await _request_json(
+            "POST",
+            _CHAT_PATH,
+            payload=payload,
+            timeout=settings.nanogpt_text_timeout,
+            scope="text",
+        )
+    try:
+        raw_content = body["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise NanoGPTError(
+            "invalid_response", "NanoGPT returned an unexpected response."
+        ) from exc
+    prompt_tokens, completion_tokens, charged = _record_text_usage(
+        model_id, body.get("usage")
+    )
+    content = strip_reasoning(str(raw_content or ""))
+    if not content:
+        raise NanoGPTError("empty", "NanoGPT returned an empty response.")
+    return NanoGPTChatResult(
+        content=content,
+        model=model_id,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        charged_usd=charged,
+    )
+
+
+async def chat_stream(
+    messages: list[dict[str, Any]],
+    *,
+    model: str | None = None,
+    max_tokens: int | None = None,
+    on_usage: Callable[[float | None], None] | None = None,
+) -> AsyncGenerator[str, None]:
+    """文章をストリームで生成する。on_usage には請求額(USD)を渡す。
+
+    429 のやり直しは、本文が届き始める前の 1 回だけ。
+    """
+    model_id = model or nanogpt_text_model().id
+    payload = {
+        "model": model_id,
+        "messages": messages,
+        "max_tokens": _max_tokens(max_tokens),
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+    headers = _headers()
+    url = f"{nanogpt_base_url()}{_CHAT_PATH}"
+    async with _slot("text"):
+        for attempt in range(2):
+            try:
+                async with (
+                    async_client(timeout=settings.nanogpt_text_timeout) as client,
+                    client.stream("POST", url, headers=headers, json=payload) as resp,
+                ):
+                    if resp.status_code >= 400:
+                        body = await resp.aread()
+                        wait = _retry_wait(resp, body) if attempt == 0 else None
+                        if wait is not None:
+                            await asyncio.sleep(wait)
+                            continue
+                        raise _http_error(resp.status_code, body, "text")
+                    async for line in resp.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if data_str == "[DONE]":
+                            break
+                        try:
+                            data = json.loads(data_str)
+                        except ValueError:
+                            continue
+                        if not isinstance(data, dict):
+                            continue
+                        choices = data.get("choices") or []
+                        if choices:
+                            content = (choices[0].get("delta") or {}).get("content")
+                            if content:
+                                yield content
+                        if data.get("usage"):
+                            _, _, charged = _record_text_usage(model_id, data["usage"])
+                            if on_usage is not None:
+                                on_usage(charged)
+                    return
+            except httpx.RequestError as exc:
+                raise _transport_error(exc) from exc
+
+
+def jpeg_data_url(image_bytes: bytes, *, max_side: int, quality: int = 90) -> str:
+    """画像を、長辺を max_side までに縮めた JPEG のデータ URL にする(透過は白地に重ねる)。"""
+    with Image.open(BytesIO(image_bytes)) as source:
+        source.load()
+        if "A" in source.getbands() or "transparency" in source.info:
+            rgba = source.convert("RGBA")
+            image = Image.new("RGB", rgba.size, (255, 255, 255))
+            image.paste(rgba, mask=rgba.getchannel("A"))
+        else:
+            image = source.convert("RGB")
+    image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", quality=quality)
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
+def vision_user_content(text: str, image_bytes: bytes) -> list[dict[str, Any]]:
+    """絵を添えた user メッセージの content(OpenAI 互換の形)。"""
+    return [
+        {"type": "text", "text": text},
+        {
+            "type": "image_url",
+            "image_url": {
+                "url": jpeg_data_url(image_bytes, max_side=NANOGPT_VISION_MAX_SIDE)
+            },
+        },
+    ]
+
+
+def _to_png(raw: bytes) -> bytes:
+    """返ってきた画像(JPEG など)を PNG にそろえる。"""
+    try:
+        with Image.open(BytesIO(raw)) as image:
+            if image.format == "PNG":
+                return raw
+            converted = image.convert("RGBA" if "A" in image.getbands() else "RGB")
+        buffer = BytesIO()
+        converted.save(buffer, format="PNG")
+        return buffer.getvalue()
+    except Exception as exc:
+        raise NanoGPTError(
+            "invalid_response", "NanoGPT returned an unreadable image."
+        ) from exc
+
+
+async def _download_image(url: str) -> bytes:
+    """URL で返った画像を取りに行く(https だけ)。"""
+    if not url.startswith("https://"):
+        raise NanoGPTError("invalid_response", "NanoGPT returned a non-https URL.")
+    try:
+        async with async_client(timeout=settings.nanogpt_image_timeout) as client:
+            response = await client.get(url)
+    except httpx.RequestError as exc:
+        raise _transport_error(exc) from exc
+    if response.status_code >= 400:
+        raise NanoGPTError(
+            "http",
+            f"Image download returned HTTP {response.status_code}",
+            status=response.status_code,
+        )
+    if len(response.content) > _MAX_IMAGE_DOWNLOAD_BYTES:
+        raise NanoGPTError("invalid_response", "NanoGPT returned a too large image.")
+    return response.content
+
+
+async def _image_bytes(item: object) -> bytes:
+    if isinstance(item, dict):
+        encoded = item.get("b64_json")
+        if isinstance(encoded, str) and encoded:
+            try:
+                return _to_png(base64.b64decode(encoded))
+            except ValueError as exc:
+                raise NanoGPTError(
+                    "invalid_response", "NanoGPT returned broken image data."
+                ) from exc
+        url = item.get("url")
+        if isinstance(url, str) and url:
+            return _to_png(await _download_image(url))
+    raise NanoGPTError("invalid_response", "NanoGPT returned no image.")
+
+
+async def generate_image(
+    *,
+    prompt: str,
+    size: str | None = None,
+    seed: int | None = None,
+    source_image: bytes | None = None,
+    reference_image: bytes | None = None,
+    model: NanoGPTImageModel | None = None,
+) -> NanoGPTImageResult:
+    """画像を 1 枚生成する。model を省くと設定画面で選んだモデル。
+
+    size はプリセット名(portrait / landscape / square)。seed と source_image(描き変えの元)は、
+    モデルが受け付けるときだけ送る。reference_image は描き変えのときだけ 2 枚目として
+    添える(2 枚目が何の絵かは、呼び出し側が指示文に書く)。今日の枠を使い切っていれば
+    送らずに失敗にする。
+    """
+    target = model or nanogpt_image_model()
+    editing = target.edit and source_image is not None
+    with_reference = editing and reference_image is not None
+    payload: dict[str, Any] = {
+        "model": target.id,
+        "prompt": prompt.strip()[: target.max_prompt_chars],
+        "n": 1,
+        "size": nanogpt_image_size(size, target),
+        "response_format": "b64_json",
+    }
+    if editing:
+        assert source_image is not None
+        source_url = jpeg_data_url(source_image, max_side=NANOGPT_EDIT_SOURCE_MAX_SIDE)
+        if with_reference:
+            assert reference_image is not None
+            payload["imageDataUrls"] = [
+                source_url,
+                jpeg_data_url(reference_image, max_side=NANOGPT_EDIT_SOURCE_MAX_SIDE),
+            ]
+        else:
+            payload["imageDataUrl"] = source_url
+    elif target.seed and seed is not None:
+        payload["seed"] = int(seed) % (2**32)
+
+    _headers()  # キーが無ければ、利用状況を読む前に失敗にする
+    if nanogpt_usage.image_quota_exhausted(await nanogpt_usage.get_usage()):
+        raise NanoGPTError("quota_image", "The daily image allowance is used up.")
+
+    async with _slot("image"):
+        body = await _request_json(
+            "POST",
+            _IMAGE_PATH,
+            payload=payload,
+            timeout=settings.nanogpt_image_timeout,
+            scope="image",
+        )
+    items = body.get("data") if isinstance(body, dict) else None
+    if not isinstance(items, list) or not items:
+        raise NanoGPTError("invalid_response", "NanoGPT returned no image.")
+    images = [await _image_bytes(item) for item in items]
+    charged = _number(body.get("cost"))
+    nanogpt_usage.record_image(target.id, len(images), charged)
+    return NanoGPTImageResult(images=images, model=target.id, charged_usd=charged)
+
+
+async def fetch_usage() -> Any:
+    """サブスクリプションの利用状況(NanoGPT が返す形のまま)。"""
+    return await _request_json(
+        "GET", _USAGE_PATH, timeout=_PROBE_TIMEOUT, scope="probe"
+    )
+
+
+def _catalog_items(body: object) -> list[dict[str, Any]]:
+    items = body.get("data") if isinstance(body, dict) else body
+    if not isinstance(items, list):
+        raise NanoGPTError("invalid_response", "NanoGPT returned no model list.")
+    return [item for item in items if isinstance(item, dict)]
+
+
+async def fetch_text_catalog() -> list[dict[str, Any]]:
+    """文章モデルの一覧(単価・倍率つき)。"""
+    return _catalog_items(
+        await _request_json(
+            "GET", _TEXT_CATALOG_PATH, timeout=_PROBE_TIMEOUT, scope="probe"
+        )
+    )
+
+
+async def fetch_image_catalog() -> list[dict[str, Any]]:
+    """サブスクリプション対象の画像モデルの一覧(単価つき)。"""
+    return _catalog_items(
+        await _request_json(
+            "GET", _IMAGE_CATALOG_PATH, timeout=_PROBE_TIMEOUT, scope="probe"
+        )
+    )

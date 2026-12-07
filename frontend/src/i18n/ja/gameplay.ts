@@ -30,4 +30,48 @@ export const gameplay = {
   editMessageAction: "取り消して修正する",
   editMessageCancel: "キャンセル",
   anlasProceed: "続行",
+  nanogptUsageLabel: "NanoGPT の利用状況",
+  nanogptLoading: "利用状況を読み込み中…",
+  nanogptTokens: "入力 {{used}} / {{limit}}（今週）",
+  nanogptTokensLabel: "入力（今週）",
+  nanogptTokensTitle:
+    "NanoGPT のサブスクリプションの、今週の入力トークンです。リセットは {{reset}} です。",
+  nanogptImages: "画像 残り {{remaining}} 枚",
+  nanogptImagesLabel: "画像の残り（今日）",
+  nanogptImagesUnit: "{{remaining}} 枚",
+  nanogptImagesTitle:
+    "今日の画像の残りです（1 日 {{limit}} 枚）。リセットは {{reset}} です。",
+  nanogptReference: "従量課金なら約 {{amount}}",
+  nanogptReferenceLabel: "従量課金なら",
+  nanogptReferenceTitle:
+    "このブラウザで見てきた NanoGPT の生成を、従量課金の単価に換算した参考額です。サブスクリプションの枠の中なら、実際には請求されません。",
+  nanogptCharged: "請求 {{amount}}",
+  nanogptChargedTitle:
+    "NanoGPT が実際に請求した額です。サブスクリプションの枠の中なら $0 です。",
+  nanogptResetCost: "料金の表示を 0 に戻す",
+  nanogptNotConfigured:
+    "NANOGPT_API_KEY が設定されていません。設定ファイルに書き足して、起動し直してください。",
+  nanogptUnauthorized:
+    "NanoGPT の API キーが受け付けられませんでした。設定ファイルの NANOGPT_API_KEY を確かめてください。",
+  nanogptInactive:
+    "NanoGPT のサブスクリプションが有効ではありません。NanoGPT の契約の状態を確かめてください。",
+  nanogptUnavailable: "NanoGPT の利用状況を読めませんでした。",
+  nanogptImagesExhausted:
+    "今日の画像の枠を使い切りました（リセットは {{reset}}）。文章の生成は続けられます。",
+  nanogptImagesExhaustedOverflow:
+    "今日の画像の枠を使い切りました（リセットは {{reset}}）。この API キーでは、このあとの画像は残高から支払われます。",
+  nanogptTokensExhausted:
+    "今週の入力トークンの枠を使い切りました（リセットは {{reset}}）。",
+  nanogptTokensExhaustedOverflow:
+    "今週の入力トークンの枠を使い切りました（リセットは {{reset}}）。この API キーでは、このあとの文章は残高から支払われます。",
+  imageBatchTitle: "まとめて画像を生成します",
+  imageBatchBody: "{{count}} 枚の画像を生成します。よろしいですか。",
+  imageBatchBodyUpTo: "最大 {{count}} 枚の画像を生成します。よろしいですか。",
+  imageBatchRemaining: "今日の残りは {{remaining}} 枚です。",
+  imageBatchExceeds: "今日の残りを超えるため、途中から生成できなくなります。",
+  imageBatchExceedsOverflow:
+    "今日の残りを超えるため、超えた分は残高から支払われます。",
+  imageBatchProceed: "生成する",
+  imageBatchCancel: "やめる",
+  imageBatchDoNotShowAgain: "ブラウザを閉じるまで表示しない",
 };

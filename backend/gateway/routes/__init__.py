@@ -12,6 +12,7 @@ from .hakoniwa_router import router as hakoniwa_router
 from .history_router import router as history_router
 from .lmstudio_router import router as lmstudio_router
 from .memory_router import router as memory_router
+from .nanogpt_router import router as nanogpt_router
 from .novelai_router import router as novelai_router
 from .openai_images_router import router as openai_images_router
 from .prompt_expander_router import router as prompt_expander_router
@@ -34,6 +35,7 @@ __all__ = [
     "history_router",
     "lmstudio_router",
     "memory_router",
+    "nanogpt_router",
     "novelai_router",
     "openai_images_router",
     "prompt_expander_router",

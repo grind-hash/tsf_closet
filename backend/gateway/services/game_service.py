@@ -14,6 +14,7 @@ import json
 import logging
 import random
 import uuid
+import zlib
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -25,6 +26,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..consts.language import normalize_language
+from ..consts.nanogpt import NANOGPT_EDIT_REFERENCE_NOTE
 from ..consts.novelai_models import (
     resolve_user_image_model,
     supports_character_references,
@@ -168,7 +170,10 @@ from .prompts import (
     get_critical_speech,
 )
 from .providers import (
+    Provider,
     image_generation_needs_click,
+    image_prompt_chain_enabled,
+    nanogpt_prompt_chain_enabled,
     novelai_aux_text_limited,
     novelai_judge_text_limited,
     novelai_main_text_limited,
@@ -665,6 +670,33 @@ class TurnContext:
         return settings.is_novelai_opus_mode
 
     @property
+    def prompt_chain(self) -> bool:
+        """絵のプロンプトを手番の状態として引き継ぐ構成か。
+
+        NovelAI の Opus と、NanoGPT の描き変えのできない画像モデル。前回のプロンプトと
+        指示から完全なタグのプロンプトを作り直し、それを次の手番の「いまの姿」にする。
+        """
+        return image_prompt_chain_enabled()
+
+    @property
+    def chain_source_image(self) -> bytes | None:
+        """プロンプトづくりに添える、いまの絵(絵を読ませるのは NanoGPT の連鎖だけ)。"""
+        return self.before_image if nanogpt_prompt_chain_enabled() else None
+
+    @property
+    def image_seed(self) -> int | None:
+        """画像の seed。指定が無ければ、NanoGPT の連鎖ではセッションごとに固定する。
+
+        絵を文章だけから描くので、seed をそろえて手番をまたいだ顔立ちと構図の
+        ぶれを抑える(seed を受け付けないモデルでは送られない)。
+        """
+        if self.request.seed is not None:
+            return self.request.seed
+        if nanogpt_prompt_chain_enabled():
+            return zlib.crc32(str(self.session.id).encode())
+        return None
+
+    @property
     def stage_limit(self) -> int:
         """1 枚の画像に載せられる人物数（キャラクタープロンプト上限）。"""
         if self.is_novelai:
@@ -1155,6 +1187,16 @@ class GameService:
             # 保険: 呼び出し側で strip 漏れがあっても inventory 行は画像へ送らない
             image_prompt = strip_worn_under_layers_for_image(instruction)
             image_characters = strip_characters_worn_under_layers(characters)
+            if (
+                costume_image_bytes is not None
+                and image_bytes is not None
+                and resolve_image_provider() is Provider.NANOGPT
+            ):
+                # 2 枚目が衣装の絵だと書かないと、参照として使われない
+                image_prompt = (
+                    f"{image_prompt.rstrip().rstrip('.')}. "
+                    f"{NANOGPT_EDIT_REFERENCE_NOTE}"
+                )
 
             if image_bytes is None:
                 # ベース画像なし: text-to-image で新規生成する
@@ -2298,7 +2340,7 @@ class GameService:
         final_prompt = prompt
         override = ctx.request.prompt_override_text
         if apply_override and override:
-            if ctx.is_novelai:
+            if ctx.is_novelai or ctx.prompt_chain:
                 # プロンプトオーバーライドを結合（ユーザー指定タグを追加）
                 final_prompt = self._merge_prompts(prompt, override)
                 logger.info(f"Merged prompt with override: {len(final_prompt)} chars")
@@ -2654,7 +2696,7 @@ class GameService:
         if text_to_image:
             # ベース画像を使わないので Vision による現在画像の説明も行わない
             current_description = ""
-        elif ctx.is_novelai_opus:
+        elif ctx.prompt_chain:
             current_description = previous_description or ""
         else:
             current_description, describe_cost = await self._describe_image(
@@ -2673,13 +2715,13 @@ class GameService:
             log_label="image-only",
         )
         spec_look = sections.protagonist_spec_look()
-        if spec_look and ctx.is_novelai_opus and not text_to_image:
+        if spec_look and ctx.prompt_chain and not text_to_image:
             # 手番の後に主人公の設定が変わった・固定中: 直前の姿ではなく設定の姿から描く
             previous_description = spec_look
             current_description = spec_look
 
         characters: list[dict] | None = None
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             image_only_system = get_action_novelai_prompt_generation_system(
                 nsfw_mode=ctx.nsfw_mode,
                 language=ctx.language,
@@ -2707,6 +2749,7 @@ class GameService:
                 enable_multiple_people=request.enable_multiple_people,
                 session_characters_section=sections.image,
                 extra_system_suffix=memory_suffix,
+                image_bytes=None if text_to_image else ctx.chain_source_image,
             )
             image_edit_prompt, characters = self._parse_or_fallback_novelai_prompt(
                 generated_prompt, "Image-only"
@@ -2751,7 +2794,7 @@ class GameService:
             inpaint_noise=request.inpaint_noise,
             negative_prompt=payload.negative_prompt,
             character_references=ctx.character_references,
-            seed=request.seed,
+            seed=ctx.image_seed,
             characters=payload.api_characters,
             novelai_image_model_override=ctx.novelai_image_model,
         )
@@ -2883,7 +2926,7 @@ class GameService:
             log_label="action",
         )
         spec_look = sections.protagonist_spec_look()
-        if spec_look and ctx.is_novelai_opus:
+        if spec_look and ctx.prompt_chain:
             # 手番の後に主人公の設定が変わった・固定中: 直前の姿ではなく設定の姿から描く
             current_desc = spec_look
             if experience_request is not None:
@@ -2977,7 +3020,7 @@ class GameService:
                 inpaint_noise=request.inpaint_noise,
                 negative_prompt=payload.negative_prompt,
                 character_references=ctx.character_references,
-                seed=request.seed,
+                seed=ctx.image_seed,
                 characters=payload.api_characters,
                 novelai_image_model_override=ctx.novelai_image_model,
             )
@@ -3114,7 +3157,7 @@ class GameService:
     ) -> tuple[str, list[dict] | None]:
         """場面転換画像のプロンプトを作る。NovelAI Opus はタグ JSON、他は Vision + 編集指示。"""
         request = ctx.request
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             tag_system = get_action_novelai_prompt_generation_system(
                 nsfw_mode=ctx.nsfw_mode,
                 language=ctx.language,
@@ -3139,6 +3182,7 @@ class GameService:
                 enable_multiple_people=request.enable_multiple_people,
                 session_characters_section=multi_char_image_section,
                 extra_system_suffix=memory_suffix,
+                image_bytes=ctx.chain_source_image,
             )
             prompt, characters = self._parse_or_fallback_novelai_prompt(
                 generated, "Action"
@@ -3265,7 +3309,7 @@ class GameService:
         # 前回のプロンプト（NovelAI Opus では Vision の代わりに使う）
         last_history = await session_store.get_latest_history(ctx.session.id)
         previous_prompt: str | None = None
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             if last_history and last_history.after_description:
                 previous_prompt = last_history.after_description
             else:
@@ -3276,7 +3320,7 @@ class GameService:
             )
 
         # 2. 現在の画像を説明 (NovelAI Opusモードではスキップ)
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             before_desc = previous_prompt or ""
             logger.info("NovelAI Opus mode: Skipping Vision LLM (describe_image)")
         else:
@@ -3320,7 +3364,7 @@ class GameService:
             log_label="dress-up",
         )
         spec_look = sections.protagonist_spec_look()
-        if spec_look and ctx.is_novelai_opus:
+        if spec_look and ctx.prompt_chain:
             # 手番の後に主人公の設定が変わった・固定中: 直前の姿ではなく設定の姿から描く
             previous_prompt = spec_look
             before_desc = spec_look
@@ -3397,7 +3441,7 @@ class GameService:
                 inpaint_noise=request.inpaint_noise,
                 negative_prompt=payload.negative_prompt,
                 character_references=ctx.character_references,
-                seed=request.seed,
+                seed=ctx.image_seed,
                 characters=payload.api_characters,
                 novelai_image_model_override=ctx.novelai_image_model,
             )
@@ -3554,7 +3598,7 @@ class GameService:
             (プロンプト, character/scene 分離結果, Opus の生 JSON 応答)
         """
         request = ctx.request
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             memory_suffix = (
                 await self._get_memory_priority_suffix(ctx.language)
                 if request.use_memory
@@ -3576,6 +3620,7 @@ class GameService:
                 session_characters_section=multi_char_image_section,
                 extra_system_suffix=memory_suffix,
                 suppress_gender_discomfort_cues=suppress_gender_image_cues,
+                image_bytes=ctx.chain_source_image,
             )
             prompt, characters = self._parse_or_fallback_novelai_prompt(
                 generated, "Dress-up"
@@ -3793,7 +3838,7 @@ class GameService:
         Opus では生成プロンプトそのもの（レイヤーON時は inventory 付きの
         character プロンプトを優先）、それ以外は指示文から組み立てる。
         """
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             protagonist_prompt = GameService._protagonist_prompt(
                 payload.characters, stage
             )
@@ -4057,10 +4102,10 @@ class GameService:
             # Opus 以外では変身後の説明がこの手番の指示しか書いていないため、
             # 画像から読んだ手番前の姿を一緒に渡し、前の手番までの装いも判定に含める
             "previous_look": None
-            if ctx.is_novelai_opus
+            if ctx.prompt_chain
             else str(feeling_kwargs.get("before_desc") or ""),
             # Opus の姿はタグ列。根拠をタグ単位で照合する
-            "look_is_tags": ctx.is_novelai_opus,
+            "look_is_tags": ctx.prompt_chain,
         }
 
     @staticmethod
@@ -4942,17 +4987,22 @@ class GameService:
         # 直近履歴に保存された生成プロンプト(after_description)を現在の姿の記述として使う
         tracker = begin_cost_tracking()
         describe_cost: float | None = None
-        if settings.is_novelai_opus_mode:
+        if image_prompt_chain_enabled():
             latest_history = await session_store.get_latest_history(session_id)
             current_description = (
                 latest_history.after_description if latest_history else None
             )
             if not current_description:
-                raise GameServiceError("NovelAIモードでは、変身履歴が1件以上必要です")
-            instruction = enhance_prompt_for_novelai(
-                f"{current_description}, {STANDING_PORTRAIT_COMPOSITION_TAGS}",
-                nsfw_mode=effective_nsfw_mode,
-            )
+                raise GameServiceError(
+                    "NovelAIモードでは、変身履歴が1件以上必要です"
+                    if settings.is_novelai_opus_mode
+                    else "この画像モデルでは、変身履歴が1件以上必要です"
+                )
+            instruction = f"{current_description}, {STANDING_PORTRAIT_COMPOSITION_TAGS}"
+            if settings.is_novelai_opus_mode:
+                instruction = enhance_prompt_for_novelai(
+                    instruction, nsfw_mode=effective_nsfw_mode
+                )
         else:
             current_description, describe_cost = await self._describe_image(
                 current_image_bytes, nsfw_mode=effective_nsfw_mode
@@ -5108,7 +5158,7 @@ class GameService:
             # 画像プロンプト（NovelAI Opus / その他で分岐）
             image_edit_prompt = ""
             novelai_tag_prompt: str | None = None
-            if settings.is_novelai_opus_mode:
+            if image_prompt_chain_enabled():
                 action_tag_system = get_action_novelai_prompt_generation_system(
                     nsfw_mode=nsfw_mode,
                     language=settings.language

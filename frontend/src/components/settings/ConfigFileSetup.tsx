@@ -1,6 +1,6 @@
 /**
  * 設定画面「補助の文章生成」の中の、設定ファイルで準備する送り先
- * (OpenRouter・自分のサーバー)の欄。
+ * (OpenRouter・自分のサーバー・NanoGPT)の欄。
  *
  * 設定ファイルに書き足す内容をコピーできる形で出し、起動し直すよう案内する。
  * 設定済みかどうかはサーバーの設定から決まり、ここからは変えられない。
@@ -10,7 +10,7 @@ import type { AuxTextProviderDetails } from "../../apis/settings";
 import CommandLine from "./CommandLine";
 import SetupSection, { type SetupChoice } from "./SetupSection";
 
-export type ConfigFileProvider = "openrouter" | "selfhost";
+export type ConfigFileProvider = "openrouter" | "selfhost" | "nanogpt";
 
 /** 設定ファイルに書き足す内容。モデル名は例で、利用者が書き換える */
 const CONFIG_LINES: Record<ConfigFileProvider, string> = {
@@ -26,9 +26,14 @@ const CONFIG_LINES: Record<ConfigFileProvider, string> = {
     "LITELLM_FEELING_MODEL=ministral-3:3b-instruct-2512-q4_K_M",
     "LITELLM_REQUEST_TIMEOUT=1800",
   ].join("\n"),
+  nanogpt: "NANOGPT_API_KEY=",
 };
 
-const OPENROUTER_KEYS_URL = "https://openrouter.ai/keys";
+/** API キーを作るページ(キーを自分で用意する送り先だけ) */
+const KEY_PAGE_URLS: Partial<Record<ConfigFileProvider, string>> = {
+  openrouter: "https://openrouter.ai/keys",
+  nanogpt: "https://nano-gpt.com/api",
+};
 
 interface ConfigFileSetupProps {
   provider: ConfigFileProvider;
@@ -64,6 +69,7 @@ export default function ConfigFileSetup({
     .filter(Boolean)
     .join(" ");
   const variant = configured ? "ready" : "idle";
+  const keyPageUrl = KEY_PAGE_URLS[provider];
 
   return (
     <SetupSection
@@ -92,17 +98,17 @@ export default function ConfigFileSetup({
       </div>
 
       <ol className="setup-section__steps">
-        {provider === "openrouter" && (
+        {keyPageUrl && provider !== "selfhost" && (
           <li>
-            {t("settings.configSetup.openrouter.keyStep")}
+            {t(`settings.configSetup.${provider}.keyStep` as const)}
             <div>
               <a
                 className="speech-settings__button setup-section__link"
-                href={OPENROUTER_KEYS_URL}
+                href={keyPageUrl}
                 target="_blank"
                 rel="noreferrer"
               >
-                {t("settings.configSetup.openrouter.openKeyPage")}
+                {t(`settings.configSetup.${provider}.openKeyPage` as const)}
               </a>
             </div>
           </li>

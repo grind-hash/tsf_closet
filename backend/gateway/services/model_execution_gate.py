@@ -24,9 +24,10 @@ class ModelExecutionGate:
     async def hold(
         self, category: str, provider: str, model: str
     ) -> AsyncIterator[None]:
-        # OpenRouter は従量課金のクラウドAPIで同時リクエストを受け付けるため
-        # 直列化しない。ゲートはローカルGPU(selfhost)とNovelAIの保護が目的
-        if provider == "openrouter":
+        # OpenRouter と NanoGPT はクラウドAPIで同時リクエストを受け付けるため
+        # 直列化しない(NanoGPT の同時実行の上限は nanogpt_client が守る)。
+        # ゲートはローカルGPU(selfhost)とNovelAIの保護が目的
+        if provider in ("openrouter", "nanogpt"):
             yield
             return
         key = (category, provider, model)

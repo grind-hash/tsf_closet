@@ -161,9 +161,11 @@
   Q: Image generation errors after updating
 
   A: Check the following:
-     - Is NOVELAI_API_KEY set correctly
+     - Is the API key (NOVELAI_API_KEY or
+       NANOGPT_API_KEY) set correctly
        in config.env?
-     - Is your NovelAI subscription active?
+     - Is your NovelAI or NanoGPT
+       subscription active?
 
   ─────────────────────
 

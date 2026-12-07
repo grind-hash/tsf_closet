@@ -204,6 +204,8 @@ from .llm_json import (
 )
 from .llm_service import llm_service
 from .lmstudio_config import lmstudio_adult_note_scope
+from .nanogpt_config import nanogpt_image_model, nanogpt_image_model_edits
+from .nanogpt_image_prompt import build_nanogpt_image_prompt
 from .portrait_generation import (
     PORTRAIT_EXTRA_NEGATIVE,
     PORTRAIT_PROMPT_SUFFIX,
@@ -472,10 +474,10 @@ def _unread_scene_material(
 def _image_calls_parallelizable() -> bool:
     """画像生成APIを並列に呼んでよいか。
 
-    OpenRouterは従量課金のクラウドAPIで同時リクエストを受けられる。
+    OpenRouter と NanoGPT はクラウドAPIで同時リクエストを受けられる。
     selfhost(単一GPU)とNovelAI(直列ゲート対象)は従来どおり直列にする。
     """
-    return resolve_image_provider() == Provider.OPENROUTER
+    return resolve_image_provider() in (Provider.OPENROUTER, Provider.NANOGPT)
 
 
 async def _generate_text(
@@ -1149,6 +1151,15 @@ def _merge_player_tags(base: str, extra: str) -> str:
     if extra_clean.lower() in base_clean.lower():
         return base_clean
     return f"{base_clean}, {extra_clean}"[:1200]
+
+
+def _nanogpt_draws_from_text(provider: object) -> bool:
+    """画像が NanoGPT で、選んだ画像モデルが絵を文章だけから描く(描き変えられない)か。
+
+    そのモデルへは編集元も参照画像も送れないため、「添付の絵を元に」という指示文を
+    付けず、タグだけから描く。
+    """
+    return str(provider) == Provider.NANOGPT.value and not nanogpt_image_model_edits()
 
 
 def _flatten_scene_prompt(
@@ -7932,6 +7943,19 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                     size_override="landscape",
                     novelai_model_override=effective_image_model,
                 )
+            elif _nanogpt_draws_from_text(provider):
+                # 場面と人物のタグを 1 本のプロンプトへまとめて描く(まとめるのは
+                # 画像サービス側)
+                result = await self._dispatch_image_generation(
+                    scene_prompt,
+                    empty_message=scene_empty_message,
+                    image_bytes=None,
+                    provider_override=provider,
+                    nsfw_mode=nsfw_mode,
+                    characters=characters,
+                    seed=seed_override,
+                    size_override="landscape",
+                )
             else:
                 # キャラクター枠を持たないプロバイダーは単一プロンプトへ畳む。
                 # OpenRouter は編集元が無いターンで立ち絵/初期画像を編集元に
@@ -8248,6 +8272,16 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                     nsfw_mode, _json_load(getattr(run, "state_json", None), {})
                 ),
             )
+        elif provider == Provider.NANOGPT:
+            # タグだけで描く(英文の指示を足すと、既定の画風の語が付かなくなる)
+            result = await self._dispatch_image_generation(
+                scenery_prompt,
+                empty_message=background_empty_message,
+                image_bytes=None,
+                provider_override=provider,
+                nsfw_mode=nsfw_mode,
+                size_override="landscape",
+            )
         else:
             # OpenRouter は txt2img、selfhost(ComfyUI) は txt2img 用ワークフローで
             # 編集元画像なしに描く。横長固定で人物を含めない
@@ -8431,6 +8465,16 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                     size_override="portrait",
                     novelai_model_override=effective_image_model,
                 )
+            elif _nanogpt_draws_from_text(provider):
+                result = await self._dispatch_image_generation(
+                    player_prompt,
+                    empty_message=portrait_empty_message,
+                    image_bytes=None,
+                    provider_override=provider,
+                    nsfw_mode=nsfw_mode,
+                    seed=seed_override,
+                    size_override="portrait",
+                )
             else:
                 # 参照は追加課金なしで常に使い、同一性を保つ。OpenRouterは
                 # 参照を編集元として渡し、ComfyUIは編集元画像が必須なので
@@ -8570,6 +8614,16 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                 seed=seed_override,
                 size_override="portrait",
                 novelai_model_override=effective_image_model,
+            )
+        elif _nanogpt_draws_from_text(provider):
+            result = await self._dispatch_image_generation(
+                prompt,
+                empty_message=partner_empty_message,
+                image_bytes=None,
+                provider_override=provider,
+                nsfw_mode=nsfw_mode,
+                seed=seed_override,
+                size_override="portrait",
             )
         else:
             # 参照は追加課金なしで常に使い、同一性を保つ。参照が無いときは
@@ -9849,7 +9903,17 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             "use_precise_reference": use_precise_reference,
             "image_provider": provider,
         }
-        if provider != "novelai":
+        if _nanogpt_draws_from_text(provider):
+            # 送信経路と同じく、場面と人物のタグを 1 本にまとめた形を示す
+            payload["scene_prompt"] = build_nanogpt_image_prompt(
+                scene_prompt,
+                _scene_character_frames(
+                    image_prompt, player_prompt=player_prompt, nsfw_mode=nsfw_mode
+                ),
+                nanogpt_image_model(),
+            )
+            payload["negative_prompt"] = ""
+        elif provider != "novelai":
             # 非NovelAIはキャラクター枠を持たず、送信経路と同じ関数で
             # 1本に畳んだプロンプトを送る。negative prompt も送られない
             payload["scene_prompt"] = _flatten_scene_prompt(

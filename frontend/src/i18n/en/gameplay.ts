@@ -30,4 +30,49 @@ export const gameplay = {
     "Undo the latest message and restore it to the input for editing? (Image and parameter changes will not be rolled back)",
   editMessageAction: "Undo & Edit",
   editMessageCancel: "Cancel",
+  nanogptUsageLabel: "NanoGPT usage",
+  nanogptLoading: "Loading usage…",
+  nanogptTokens: "Input {{used}} / {{limit}} (this week)",
+  nanogptTokensLabel: "Input (this week)",
+  nanogptTokensTitle:
+    "Input tokens used this week on your NanoGPT subscription. Resets at {{reset}}.",
+  nanogptImages: "Images left: {{remaining}}",
+  nanogptImagesLabel: "Images left (today)",
+  nanogptImagesUnit: "{{remaining}}",
+  nanogptImagesTitle:
+    "Images left today ({{limit}} per day). Resets at {{reset}}.",
+  nanogptReference: "Pay-as-you-go: about {{amount}}",
+  nanogptReferenceLabel: "Pay-as-you-go",
+  nanogptReferenceTitle:
+    "A reference amount: the NanoGPT generation seen in this browser, converted at pay-as-you-go prices. Within the subscription allowance, it is not actually charged.",
+  nanogptCharged: "Charged {{amount}}",
+  nanogptChargedTitle:
+    "The amount NanoGPT actually charged. It is $0 within the subscription allowance.",
+  nanogptResetCost: "Reset the cost display to 0",
+  nanogptNotConfigured:
+    "NANOGPT_API_KEY is not set. Add it to the config file and restart.",
+  nanogptUnauthorized:
+    "NanoGPT did not accept the API key. Check NANOGPT_API_KEY in the config file.",
+  nanogptInactive:
+    "The NanoGPT subscription is not active. Check your subscription on NanoGPT.",
+  nanogptUnavailable: "Could not read the NanoGPT usage.",
+  nanogptImagesExhausted:
+    "The daily image allowance is used up (resets at {{reset}}). Text generation still works.",
+  nanogptImagesExhaustedOverflow:
+    "The daily image allowance is used up (resets at {{reset}}). With this API key, further images are paid from your balance.",
+  nanogptTokensExhausted:
+    "The weekly input token allowance is used up (resets at {{reset}}).",
+  nanogptTokensExhaustedOverflow:
+    "The weekly input token allowance is used up (resets at {{reset}}). With this API key, further text is paid from your balance.",
+  imageBatchTitle: "Generate several images",
+  imageBatchBody: "This will generate {{count}} images. Continue?",
+  imageBatchBodyUpTo: "This will generate up to {{count}} images. Continue?",
+  imageBatchRemaining: "You have {{remaining}} left today.",
+  imageBatchExceeds:
+    "This is more than you have left today, so generation will stop partway.",
+  imageBatchExceedsOverflow:
+    "This is more than you have left today, so the rest is paid from your balance.",
+  imageBatchProceed: "Generate",
+  imageBatchCancel: "Cancel",
+  imageBatchDoNotShowAgain: "Don’t show again until the browser closes",
 };

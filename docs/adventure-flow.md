@@ -152,13 +152,16 @@ sequenceDiagram
 ### 補足
 
 - **プロバイダーは通常ゲームと同じ設定に従う**。テキストは `FEELING_PROVIDER`、
-  画像は `IMAGE_PROVIDER`（selfhost / openrouter / novelai）。NovelAI固有機能は
+  画像は `IMAGE_PROVIDER`（selfhost / openrouter / novelai / nanogpt）。NovelAI固有機能は
   次のように劣化する: 非NovelAIではキャラクター枠・negative prompt・seed が
   使えず1本のプロンプトへ畳む（`_flatten_scene_prompt`）。参照画像は追加費用
   なしで常に使う（精密参照トグルはNovelAI専用）。selfhost（ComfyUI）は
   背景を txt2img 用ワークフロー（`COMFYUI_TXT2IMG_WORKFLOW_PATH`、既定は編集用
   テンプレート名の `image_edit` を `image_txt2img` に置き換えたもの）で生成し、
-  立ち絵・合成は既存画像の編集で賄う。
+  立ち絵・合成は既存画像の編集で賄う。NanoGPT は、選んだ画像モデルが描き変えに
+  対応していれば（Qwen Image）既存画像の編集で、対応していなければ外見のタグから
+  文章だけで描く（`_nanogpt_draws_from_text`、プロンプトは
+  `build_nanogpt_image_prompt`）。
 - **並列なのは②と③だけ**で、①の本文が確定してから走る。③は本文を入力に取るため。
 - **画像は③の中で直列**に生成する（背景 → 主人公の立ち絵 → 攻略対象の立ち絵 →
   合成シーン）。run 作成時に固定したシード（`state_json["image_seed"]`）を開幕と

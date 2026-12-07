@@ -5,6 +5,7 @@ import type { AdventureBgmKey } from "../../apis/adventure";
 import { canActOnRun } from "../../apis/adventure";
 import { useAdventure } from "../../contexts/AdventureContext";
 import { useSettings } from "../../contexts/SettingsContext";
+import { useNanogptUsageView } from "../../hooks/useNanogptUsageView";
 import type { AnlasBalance } from "../../types";
 import { speechStyleLabel } from "../../utils/adventureFormat";
 import type { AdventureSceneView } from "../../utils/adventureSceneView";
@@ -93,6 +94,64 @@ interface AdventureHudProps {
 }
 
 /** 画面上部の HUD。メトリクス・チップ列と、チップで開くポップオーバー */
+/**
+ * NanoGPT の枠 1 つ分(今週の入力トークン・今日の画像の残り)。
+ * romance では共通タイル、それ以外は V5 の利用上限と同じ体裁で出す。
+ */
+function NanogptHudQuota({
+  sim,
+  testId,
+  title,
+  label,
+  value,
+  limit,
+  gaugeRatio,
+  warning,
+}: {
+  sim: boolean;
+  testId: string;
+  title: string;
+  label: string;
+  value: string;
+  limit: string | null;
+  gaugeRatio: number | null;
+  warning: boolean;
+}) {
+  const body = (
+    <>
+      {value}
+      {limit !== null && <i>/{limit}</i>}
+    </>
+  );
+  if (sim) {
+    return (
+      <HudTile
+        className={`adventure-hud__usage-tile${warning ? " is-warning" : ""}`}
+        title={title}
+        label={label}
+        value={body}
+        gaugeRatio={gaugeRatio}
+        badge={null}
+      />
+    );
+  }
+  return (
+    <div
+      className={`adventure-hud__usage adventure-hud__nanogpt${
+        warning ? " is-warning" : ""
+      }`}
+      title={title}
+      data-testid={testId}
+    >
+      <span>{label}</span>
+      <strong>{body}</strong>
+      <span className="adventure-hud__gauge" aria-hidden>
+        <i style={{ width: `${gaugeRatio ?? 0}%` }} />
+      </span>
+    </div>
+  );
+}
+
 export default function AdventureHud({
   scene,
   hudPanel,
@@ -117,6 +176,7 @@ export default function AdventureHud({
   const navigate = useNavigate();
   const { activeRun, activeRunPreciseReferenceAvailable } = useAdventure();
   const { state: settingsState } = useSettings();
+  const nanogpt = useNanogptUsageView();
   if (!activeRun) return null;
   const {
     sim,
@@ -390,6 +450,64 @@ export default function AdventureHud({
             <div className="adventure-hud__cost" title={t("gameplay.apiCost")}>
               <span>{t("gameplay.apiCost")}</span>
               <strong>${settingsState.totalCost.toFixed(4)}</strong>
+            </div>
+          ))}
+        {/* NanoGPT の利用状況(今週の入力トークン・今日の画像の残り・料金)。
+            ステージの上には浮かせず、ほかの値と同じ HUD の並びに置く */}
+        {nanogpt.visible && nanogpt.tokens && (
+          <NanogptHudQuota
+            sim={Boolean(sim)}
+            testId="adventure-hud-nanogpt-tokens"
+            title={t("gameplay.nanogptTokensTitle", {
+              reset: nanogpt.tokens.reset ?? "-",
+            })}
+            label={t("gameplay.nanogptTokensLabel")}
+            value={nanogpt.tokens.used}
+            limit={nanogpt.tokens.limit}
+            gaugeRatio={nanogpt.tokens.usedPercent}
+            warning={nanogpt.tokens.exhausted}
+          />
+        )}
+        {nanogpt.visible && nanogpt.images && (
+          <NanogptHudQuota
+            sim={Boolean(sim)}
+            testId="adventure-hud-nanogpt-images"
+            title={t("gameplay.nanogptImagesTitle", {
+              limit: nanogpt.images.limit ?? "-",
+              reset: nanogpt.images.reset ?? "-",
+            })}
+            label={t("gameplay.nanogptImagesLabel")}
+            value={nanogpt.images.remaining ?? "-"}
+            limit={nanogpt.images.limit}
+            gaugeRatio={
+              nanogpt.images.usedPercent === null
+                ? null
+                : 100 - nanogpt.images.usedPercent
+            }
+            warning={nanogpt.images.exhausted}
+          />
+        )}
+        {nanogpt.visible &&
+          (sim ? (
+            <HudTile
+              className="adventure-hud__cost-tile"
+              title={t("gameplay.nanogptReferenceTitle")}
+              label={t("gameplay.nanogptReferenceLabel")}
+              value={nanogpt.reference}
+              gaugeRatio={null}
+              badge={t("gameplay.nanogptCharged", { amount: nanogpt.charged })}
+            />
+          ) : (
+            <div
+              className="adventure-hud__cost"
+              title={`${t("gameplay.nanogptReferenceTitle")} ${t(
+                "gameplay.nanogptCharged",
+                { amount: nanogpt.charged },
+              )}`}
+              data-testid="adventure-hud-nanogpt-cost"
+            >
+              <span>{t("gameplay.nanogptReferenceLabel")}</span>
+              <strong>{nanogpt.reference}</strong>
             </div>
           ))}
         {activeRun.milestones.length > 0 && (

@@ -25,6 +25,7 @@ from gateway.databases.models import (
     User,
 )
 from gateway.services import adventure_service as adventure_module
+from gateway.services import nanogpt_config
 from gateway.services import novelai_generation_guard as generation_guard
 from gateway.services.adventure_romance import (
     apply_romance_outcome,
@@ -5522,6 +5523,134 @@ async def test_generate_portrait_openrouter_uses_reference_as_edit_source(
     assert "character_references" not in image_kwargs
     prompt = generate_image.await_args.args[0]
     assert prompt.startswith("Redraw the exact character")
+
+
+# NanoGPT: 絵を文章だけから描くモデルには編集元・参照画像を送らない
+
+
+def _nanogpt_adventure_run(tmp_path, monkeypatch) -> tuple[AdventureService, AsyncMock]:
+    monkeypatch.setattr(app_settings, "image_provider", "nanogpt")
+    service = AdventureService()
+    service._images_dir = tmp_path
+    run_dir = tmp_path / "run-1"
+    run_dir.mkdir()
+    initial_path = run_dir / "initial.png"
+    initial_path.write_bytes(b"initial")
+    run = SimpleNamespace(
+        id="run-1",
+        state_json=(
+            '{"use_precise_reference": false, "visual_state":{"location":"売り場",'
+            '"appearance":"黒髪","clothing":"紺色のドレス","surroundings":"婦人服売り場",'
+            '"main_characters":[]}}'
+        ),
+        current_image_path=str(initial_path),
+        initial_image_path=str(initial_path),
+        background_image_path=None,
+        text_model="glm-4-6",
+        image_model="nai-diffusion-4-5-full",
+        nsfw_mode=False,
+        turn_count=1,
+    )
+    persisted_run = SimpleNamespace(
+        id="run-1",
+        portrait_image_path=None,
+        background_image_path=None,
+        updated_at=None,
+        state_json="{}",
+    )
+    generate_image = AsyncMock(
+        return_value=SimpleNamespace(images=[b"picture"], cost_usd=None)
+    )
+    monkeypatch.setattr(service, "get_run_orm", AsyncMock(return_value=run))
+    monkeypatch.setattr(
+        "gateway.services.adventure_service.session_store.get_user_settings",
+        AsyncMock(return_value={"nsfw_mode": False, "language": "ja"}),
+    )
+    monkeypatch.setattr(
+        "gateway.services.adventure_service.llm_service.generate_text",
+        AsyncMock(
+            return_value=SimpleNamespace(
+                content=make_image_prompt_content(with_guard=False)
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        "gateway.services.adventure_service.image_service.generate_image",
+        generate_image,
+    )
+    monkeypatch.setattr(
+        "gateway.services.adventure_service.async_session_factory",
+        fake_database_factory({(AdventureRun, None): persisted_run}),
+    )
+    return service, generate_image
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_adventure_portrait_is_drawn_from_tags(
+    tmp_path, monkeypatch
+) -> None:
+    service, generate_image = _nanogpt_adventure_run(tmp_path, monkeypatch)
+
+    await service._generate_portrait_unlocked(
+        "run-1", None, turn_number=1, seed_override=9
+    )
+
+    kwargs = generate_image.await_args.kwargs
+    assert kwargs["provider_override"] == "nanogpt"
+    assert kwargs["image_bytes"] is None
+    assert (kwargs["seed"], kwargs["size_override"]) == (9, "portrait")
+    assert not generate_image.await_args.args[0].startswith("Redraw")
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_adventure_portrait_edits_the_reference_with_an_edit_model(
+    tmp_path, monkeypatch
+) -> None:
+    nanogpt_config.set_nanogpt_config(image_model="qwen-image")
+    service, generate_image = _nanogpt_adventure_run(tmp_path, monkeypatch)
+
+    await service._generate_portrait_unlocked("run-1", None, turn_number=1)
+
+    assert generate_image.await_args.kwargs["image_bytes"] == b"initial"
+    assert generate_image.await_args.args[0].startswith("Redraw the exact character")
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_adventure_background_is_drawn_from_tags_only(
+    tmp_path, monkeypatch
+) -> None:
+    service, generate_image = _nanogpt_adventure_run(tmp_path, monkeypatch)
+
+    await service._generate_background_image_unlocked(
+        "run-1", scene_tags="cafe interior", nsfw_mode=False
+    )
+
+    prompt = generate_image.await_args.args[0]
+    kwargs = generate_image.await_args.kwargs
+    assert prompt.startswith("no humans, empty, uninhabited, scenery")
+    assert "Generate one wide background" not in prompt
+    assert kwargs["image_bytes"] is None
+    assert kwargs["size_override"] == "landscape"
+
+
+@pytest.mark.asyncio
+async def test_nanogpt_adventure_scene_sends_character_frames_without_an_edit_source(
+    tmp_path, monkeypatch
+) -> None:
+    service, generate_image = _nanogpt_adventure_run(tmp_path, monkeypatch)
+    monkeypatch.setattr(service, "_mark_image_failed", AsyncMock())
+
+    await service._generate_image_unlocked("run-1", None, turn_number=1)
+
+    kwargs = generate_image.await_args.kwargs
+    assert kwargs["provider_override"] == "nanogpt"
+    assert kwargs["image_bytes"] is None
+    assert "reference_image_bytes" not in kwargs
+    assert kwargs["size_override"] == "landscape"
+    assert kwargs["characters"][0]["position"] == (0.55, 0.5)
+    assert (
+        "Create one single-frame illustration" not in generate_image.await_args.args[0]
+    )
 
 
 def test_progressive_reality_rules_detects_per_turn_changes() -> None:

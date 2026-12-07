@@ -8,8 +8,20 @@ const state = vi.hoisted(() => ({
   value: {} as Record<string, unknown>,
 }));
 
+const settings = vi.hoisted(() => ({
+  value: {
+    imageProvider: "novelai",
+    novelaiAutoGeneration: false,
+    novelaiAuxTextLimited: false,
+  },
+}));
+
 vi.mock("../../contexts/HakoniwaContext", () => ({
   useHakoniwa: () => state.value,
+}));
+
+vi.mock("../../contexts/SettingsContext", () => ({
+  useSettings: () => ({ state: settings.value }),
 }));
 
 afterEach(cleanup);
@@ -47,6 +59,21 @@ describe("HakoniwaDrawStepper", () => {
     expect(drawNext).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "描かずに閉じる" }));
     expect(closeDrawQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("1 枚ずつにしている理由を、構成に合わせて伝える", async () => {
+    await i18n.changeLanguage("ja");
+    setup();
+    const { unmount } = render(<HakoniwaDrawStepper />);
+    expect(screen.getByText(/^NovelAI を使っているので/)).toBeTruthy();
+    unmount();
+
+    // NanoGPT では、まとめて生成する前の確認をやめたときにここへ回る
+    settings.value = { ...settings.value, imageProvider: "nanogpt" };
+    setup();
+    render(<HakoniwaDrawStepper />);
+    expect(screen.getByText(/^まとめての生成をやめたので/)).toBeTruthy();
+    settings.value = { ...settings.value, imageProvider: "novelai" };
   });
 
   it("開幕の演出中と、積んだ絵が無いときは出さない", () => {
