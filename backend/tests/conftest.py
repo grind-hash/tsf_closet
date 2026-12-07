@@ -31,6 +31,7 @@ from gateway.services import (
     lmstudio_client,
     lmstudio_config,
     nanogpt_config,
+    nanogpt_image_prose,
     nanogpt_usage,
     providers,
     secret_box,
@@ -210,6 +211,7 @@ def _pin_provider_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(providers.settings, "nanogpt_api_key", "")
     nanogpt_config.set_nanogpt_config()
     nanogpt_usage.reset_state()
+    nanogpt_image_prose.clear_cache()
     yield
     lmstudio_config.set_lmstudio_config()
     lmstudio_config.set_lmstudio_adult_content(False)

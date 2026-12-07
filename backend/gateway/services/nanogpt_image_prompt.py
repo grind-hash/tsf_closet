@@ -5,12 +5,17 @@
 人物ごとのタグは立ち位置を添えて並べ、モデルの文字数の上限に収める。
 人数タグ(1boy / 1girl など)は、成人を表す語(1man / 1woman)へ直す。
 ネガティブプロンプトは、受け付けて効くモデルが無いため作らない。
+
+英文の説明で描かせるモデル(書き方 prompt_style を持つモデル)では、画風の語の代わりに
+モデルごとの書き出しを先頭に置く。タグを英文へ直す文章生成は nanogpt_image_prose が行い、
+ここではその材料(nanogpt_prompt_tags)と、応答の仕上げ(build_nanogpt_prose_prompt)を持つ。
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from ..consts.nanogpt import NANOGPT_STYLE_PREFIX, NanoGPTImageModel
@@ -47,6 +52,11 @@ _ADULT_WORDS = {
     ("girl", "s"): "women",
 }
 
+# 成人向けの印のタグ。書き方を持つモデルでは、書き出しの側に印を置く
+_NSFW_TAG = "nsfw"
+# これより短い英文の説明は、使えない応答として扱う(文字)
+_MIN_PROSE_CHARS = 20
+
 # 画風をすでに書いてあるプロンプトには、既定の画風を足さない
 _STYLE_WORDS = (
     "anime",
@@ -82,17 +92,18 @@ def _adult_count_tag(tag: str) -> str:
     return f"{match.group(1)}{word}"
 
 
-def _tags(text: str) -> list[str]:
+def _tags(text: str, skip: frozenset[str] = frozenset()) -> list[str]:
     """カンマ区切りのタグへ分け、NovelAI 向けの品質タグと重複を落とす。
 
     人数タグ(1boy / 1girl など)は、成人を表す語(1man / 1woman)へ直す。
+    skip に挙げたタグ(小文字)も落とす。
     """
     result: list[str] = []
     seen: set[str] = set()
     for raw in strip_novelai_syntax(text).replace("\n", ",").split(","):
         tag = _adult_count_tag(_SPACES.sub(" ", raw).strip())
         key = tag.lower()
-        if not tag or key in _NOVELAI_ONLY_TAGS or key in seen:
+        if not tag or key in _NOVELAI_ONLY_TAGS or key in skip or key in seen:
             continue
         seen.add(key)
         result.append(tag)
@@ -116,10 +127,12 @@ def _position_label(position: Any, index: int, count: int) -> str:
     return "center"
 
 
-def _character_parts(characters: Sequence[dict[str, Any]]) -> list[str]:
+def _character_parts(
+    characters: Sequence[dict[str, Any]], skip: frozenset[str] = frozenset()
+) -> list[str]:
     """人物ごとのタグを、1 人なら並びのまま、複数なら立ち位置を添えた文にする。"""
     entries = [
-        (entry, _tags(str(entry.get("prompt") or "")))
+        (entry, _tags(str(entry.get("prompt") or ""), skip))
         for entry in characters
         if isinstance(entry, dict)
     ]
@@ -139,6 +152,77 @@ def _has_style(text: str) -> bool:
     return any(word in lowered for word in _STYLE_WORDS)
 
 
+@dataclass(frozen=True)
+class NanoGPTPromptTags:
+    """英文の説明へ直す前の、場面と人物のタグ。"""
+
+    # 画風の書き出しを付けずに 1 本にまとめたタグ
+    text: str
+    # 成人向けの印(nsfw タグ)があったか
+    nsfw: bool
+
+
+def _has_nsfw_tag(prompt: str, characters: Sequence[dict[str, Any]] | None) -> bool:
+    texts = [prompt, *(str(entry.get("prompt") or "") for entry in characters or [])]
+    return any(_NSFW_TAG in (tag.lower() for tag in _tags(text)) for text in texts)
+
+
+def _compose(
+    prompt: str,
+    characters: Sequence[dict[str, Any]] | None,
+    limit: int,
+    *,
+    lead: Sequence[str],
+    skip: frozenset[str] = frozenset(),
+) -> str:
+    """場面のタグと人物のタグを 1 本にまとめる。lead は先頭に置く語。
+
+    長すぎるときは場面のタグを後ろから削り、人物のタグは残す。
+    """
+    scene_tags = _tags(prompt, skip)
+    people = _character_parts(characters or [], skip)
+    separator = ". " if len(people) > 1 else ", "
+    people_text = separator.join(people)
+
+    head = list(lead)
+    if len(people) > 1:
+        head.append(f"{len(people)} characters in one picture")
+
+    def assemble(scene: list[str]) -> str:
+        if len(people) > 1:
+            # 人物の文の前に、画風・人数・場面を置く
+            opening = ", ".join([*head, *scene])
+            return f"{opening}. {people_text}" if opening else people_text
+        return ", ".join([*head, *([people_text] if people_text else []), *scene])
+
+    scene = list(scene_tags)
+    text = assemble(scene)
+    while len(text) > limit and scene:
+        scene.pop()
+        text = assemble(scene)
+    return text[:limit]
+
+
+def nanogpt_prompt_tags(
+    prompt: str,
+    characters: Sequence[dict[str, Any]] | None,
+    model: NanoGPTImageModel,
+) -> NanoGPTPromptTags:
+    """場面と人物のタグを、画風の書き出しを付けずに 1 本にまとめる。
+
+    英文の説明へ直す材料。成人向けの印(nsfw タグ)は書き出しの側に置くので、
+    タグからは外して有無だけを返す。
+    """
+    text = _compose(
+        prompt,
+        characters,
+        model.max_prompt_chars,
+        lead=[],
+        skip=frozenset({_NSFW_TAG}),
+    )
+    return NanoGPTPromptTags(text=text, nsfw=_has_nsfw_tag(prompt, characters))
+
+
 def build_nanogpt_image_prompt(
     prompt: str,
     characters: Sequence[dict[str, Any]] | None,
@@ -150,30 +234,50 @@ def build_nanogpt_image_prompt(
 
     editing(いまの絵を元に描き変える指示文)のときは、書式を外すだけで並べ替えない。
     長すぎるときは場面のタグを後ろから削り、人物のタグは残す。
+    書き方を持つモデルでは、モデルごとの書き出しにタグを続ける(英文の説明へ直せなかった
+    ときも、この形で送る)。
     """
     limit = model.max_prompt_chars
     if editing:
         return _SPACES.sub(" ", strip_novelai_syntax(prompt)).strip()[:limit]
 
-    scene_tags = _tags(prompt)
-    people = _character_parts(characters or [])
-    separator = ". " if len(people) > 1 else ", "
-    people_text = separator.join(people)
+    style = model.prompt_style
+    if style is not None:
+        opening = style.nsfw_lead if _has_nsfw_tag(prompt, characters) else style.lead
+        tags = _compose(
+            prompt,
+            characters,
+            limit - len(opening) - 1,
+            lead=[],
+            skip=frozenset({_NSFW_TAG}),
+        )
+        return f"{opening} {tags}".strip()
 
-    head = [] if _has_style(f"{prompt} {people_text}") else [NANOGPT_STYLE_PREFIX]
-    if len(people) > 1:
-        head.append(f"{len(people)} characters in one picture")
+    people_text = " ".join(_character_parts(characters or []))
+    lead = [] if _has_style(f"{prompt} {people_text}") else [NANOGPT_STYLE_PREFIX]
+    return _compose(prompt, characters, limit, lead=lead)
 
-    def assemble(scene: list[str]) -> str:
-        if len(people) > 1:
-            # 人物の文の前に、画風・人数・場面を置く
-            lead = ", ".join([*head, *scene])
-            return f"{lead}. {people_text}" if lead else people_text
-        return ", ".join([*head, *([people_text] if people_text else []), *scene])
 
-    scene = list(scene_tags)
-    text = assemble(scene)
-    while len(text) > limit and scene:
-        scene.pop()
-        text = assemble(scene)
-    return text[:limit]
+def build_nanogpt_prose_prompt(
+    description: str, model: NanoGPTImageModel, *, nsfw: bool
+) -> str | None:
+    """文章生成が返した英文の説明に、モデルごとの書き出しと締めを付ける。
+
+    書き出しで始まっていない・短すぎる応答(断りの文など)は使えないので None を返す。
+    """
+    style = model.prompt_style
+    if style is None:
+        return None
+    text = _SPACES.sub(" ", description or "").strip().strip("\"'“”").strip()
+    if not text.lower().startswith(style.lead.lower()):
+        return None
+    body = text[len(style.lead) :].strip()
+    if len(body) < _MIN_PROSE_CHARS:
+        return None
+    if body[-1] not in ".!?":
+        body += "."
+    opening = style.nsfw_lead if nsfw else style.lead
+    parts = [opening, body]
+    if style.tail and style.tail.lower() not in body.lower():
+        parts.append(style.tail)
+    return " ".join(parts)[: model.max_prompt_chars]

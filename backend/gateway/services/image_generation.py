@@ -1173,25 +1173,38 @@ class ImageGenerationService:
 
         設定画面で選んだ画像モデルを使う。マスク・ネガティブプロンプト・精密参照は
         受け付けるモデルが無いため送らない。人物ごとのプロンプトは 1 本のプロンプトへ
-        まとめる。編集元の画像と 2 枚目の参照は、描き変えのできるモデル(qwen-image)の
+        まとめる。英文の説明で描かせるモデル(chroma)では、送る直前に文章生成を 1 回行い、
+        タグを英文の説明へ直す(直せなければ、書き出しにタグを続けた形で送る)。
+        編集元の画像と 2 枚目の参照は、描き変えのできるモデル(qwen-image)の
         ときだけ送る。edit は、編集元が無いと成り立たない生成(表情だけを変えるなど)で、
         選んだモデルが描き変えられなければ描き変え用のモデルを使う。大きさの指定が
         無ければ、編集元があればその縦横に、無ければ縦長にそろえる。
         """
         from . import nanogpt_client
         from .nanogpt_config import nanogpt_edit_image_model, nanogpt_image_model
-        from .nanogpt_image_prompt import build_nanogpt_image_prompt
+        from .nanogpt_image_prompt import (
+            build_nanogpt_image_prompt,
+            nanogpt_prompt_tags,
+        )
+        from .nanogpt_image_prose import describe_prompt
 
         model = nanogpt_edit_image_model() if edit else nanogpt_image_model()
         editing = model.edit and image_bytes is not None
         size = size_override
         if size is None and image_bytes is not None:
             size = _size_preset_of(image_bytes)
+        image_prompt = build_nanogpt_image_prompt(
+            prompt, characters, model, editing=editing
+        )
+        if model.prompt_style is not None and not editing:
+            described = await describe_prompt(
+                nanogpt_prompt_tags(prompt, characters, model), model
+            )
+            if described:
+                image_prompt = described
         try:
             result = await nanogpt_client.generate_image(
-                prompt=build_nanogpt_image_prompt(
-                    prompt, characters, model, editing=editing
-                ),
+                prompt=image_prompt,
                 size=size,
                 seed=seed,
                 source_image=image_bytes,

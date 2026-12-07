@@ -70,6 +70,29 @@ NANOGPT_DEFAULT_SIZE_PRESET = "portrait"
 
 
 @dataclass(frozen=True)
+class NanoGPTPromptStyle:
+    """タグの並びではなく、書き出しを決めた英文の説明で描かせるモデルの書き方。"""
+
+    # 説明の書き出し。画風をここで決める
+    lead: str
+    # 成人向け(nsfw タグつき)のプロンプトの書き出し
+    nsfw_lead: str
+    # 説明の締めに足す画風の文
+    tail: str
+
+
+# chroma はタグの並びだけを渡すと、3D 寄りの塗りや紙に描いたスケッチのように画風がぶれる。
+# 書き出しを決めた英文の説明にすると 2D のアニメ調で安定する(実機 2026-12-07)。
+# 締めの文が無いと、漫画のコマ割りやつやのある塗りになることがあった。
+# 成人向けの書き出しは、実機で通った形に合わせる
+NANOGPT_CHROMA_PROMPT_STYLE = NanoGPTPromptStyle(
+    lead="A 2D Japanese anime illustration of",
+    nsfw_lead="Not Safe for Work, A 2D Japanese anime illustration of nsfw,",
+    tail="Clean line art, flat cel shading, 2D anime style.",
+)
+
+
+@dataclass(frozen=True)
 class NanoGPTImageModel:
     id: str
     label: str
@@ -83,6 +106,8 @@ class NanoGPTImageModel:
     max_prompt_chars: int
     # プリセット名 -> API へ送る size
     sizes: dict[str, str] = field(default_factory=dict)
+    # 英文の説明で描かせるモデルの書き方。None ならタグの並びのまま送る
+    prompt_style: NanoGPTPromptStyle | None = None
 
 
 NANOGPT_IMAGE_MODELS: tuple[NanoGPTImageModel, ...] = (
@@ -98,6 +123,7 @@ NANOGPT_IMAGE_MODELS: tuple[NanoGPTImageModel, ...] = (
             "landscape": "1536x1024",
             "square": "1024x1024",
         },
+        prompt_style=NANOGPT_CHROMA_PROMPT_STYLE,
     ),
     NanoGPTImageModel(
         "z-image-turbo",
@@ -161,6 +187,28 @@ NANOGPT_PROMPT_CHAIN_RULE = """
 NANOGPT_PROMPT_CHAIN_IMAGE_RULE = """
 - The attached image is the picture as it is now. Read the current look, pose and background from it.
 - When the attached image and the previous prompt disagree, trust the image."""
+
+# タグを英文の説明へ直させる指示。{lead} は書き出し、{max_chars} は長さの上限。
+# 書き出しと成人向けの印は Python が決め、ここでは本文だけを書かせる
+NANOGPT_PROSE_SYSTEM = """You rewrite an image prompt written as comma-separated tags into an English description for a text-to-image model that reads natural language.
+
+Rules:
+- Start with exactly: "{lead}"
+- Describe in this order: each person (man or woman, hair, eyes, body), the clothing, the pose, action and expression, then the background.
+- Keep every detail in the tags. Do not add details that are not in the tags, and do not drop any.
+- Say nothing about what the tags leave out. Never write that something is not specified.
+- The image model does not know tag vocabulary. Replace Japanese and booru terms (such as gakuran, ahoge, zettai ryouiki) with plain English words that describe how they look.
+- Count tags such as 1man or 2women mean that many adult men or women.
+- When the tags are split into parts such as "Character 1 (left): ...", describe each character in turn and say where each one is.
+- 2 to 5 sentences, under {max_chars} characters. No lists, no tags, no quotation marks, no line breaks.
+- Output the description only."""
+
+# 成人向け(nsfw タグつき)のときに足す規則。控えめに言い換えた説明では、絵に描かれない
+NANOGPT_PROSE_NSFW_RULE = """
+- This is an adult illustration. Name nudity, body parts, sexual acts and positions plainly in English. Do not tone them down, hint at them or leave them out."""
+
+# 英文の説明の長さの上限(文字)
+NANOGPT_PROSE_MAX_CHARS = 700
 
 # モデル名の長さの上限(users の列の長さ)
 NANOGPT_MODEL_MAX_LENGTH = 100
