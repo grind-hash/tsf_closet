@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import random
+from copy import deepcopy
 
 import pytest
 
@@ -279,19 +281,87 @@ class TestRelease:
 
 
 class TestRepeatedFusion:
-    def test_sources_are_flattened_with_multiplied_shares(self):
+    def test_a_fused_resident_is_stashed_whole(self):
         state = _fuse(_rich_world(), "aoi", ["tamako"], new_id="fusion_1")
         state = {**state, "day": 3}
         state = _fuse(
             state, "fusion_1", ["ren"], {"fusion_1": 60, "ren": 40}, new_id="fusion_2"
         )
         fused = _by_id(state)["fusion_2"]
+        # 融合した住民は元の住民へ開かず、融合する直前の1人として控える
         assert [
             (item["resident"]["id"], item["weight"], item["fused_day"])
             for item in fused["fusion"]["sources"]
-        ] == [("aoi", 30, 1), ("tamako", 30, 1), ("ren", 40, 3)]
+        ] == [("fusion_1", 60, 3), ("ren", 40, 3)]
+        inner = fused["fusion"]["sources"][0]["resident"]
+        assert [item["resident"]["id"] for item in inner["fusion"]["sources"]] == [
+            "aoi",
+            "tamako",
+        ]
+        # 中にいる元の住民は、割合を掛け合わせて奥まで引ける
+        assert [
+            (item["resident"]["id"], item["weight"], item["fused_day"])
+            for item in logic.fusion_originals(fused)
+        ] == [("aoi", 30.0, 1), ("tamako", 30.0, 1), ("ren", 40.0, 3)]
+        assert [item["resident"]["id"] for item in logic.stashed_sources(fused)] == [
+            "fusion_1",
+            "aoi",
+            "tamako",
+            "ren",
+        ]
         # 名前は、この融合で割合が最大だった住民(先に融合していた住民)から引き継ぐ
         assert fused["name"] == "高瀬 葵"
+
+    def test_release_goes_back_one_fusion_at_a_time(self):
+        state = _fuse(_rich_world(), "aoi", ["tamako"], new_id="fusion_1")
+        state = play.append_chat(
+            {**state, "day": 2}, "fusion_1", [{"role": "player", "text": "調子はどう?"}]
+        )
+        before = deepcopy(_by_id(state)["fusion_1"])
+        history = deepcopy(state["chat_histories"]["fusion_1"])
+        state = _fuse({**state, "day": 3}, "fusion_1", ["ren"], new_id="fusion_2")
+
+        released, restored_ids = fusion.release_fusion(state, "fusion_2")
+
+        # 1つ前の融合した住民と、そのとき加わった住民が戻る(元の住民までは開かない)
+        assert restored_ids == ["fusion_1", "ren"]
+        assert set(_by_id(released)) == {"fusion_1", "ren", "shiori"}
+        back = _by_id(released)["fusion_1"]
+        assert back["name"] == before["name"]
+        assert back["fusion"]["story"] == before["fusion"]["story"]
+        assert [item["resident"]["id"] for item in back["fusion"]["sources"]] == [
+            "aoi",
+            "tamako",
+        ]
+        # 融合した住民として過ごした間の会話も、融合する直前のまま戻る
+        assert released["chat_histories"]["fusion_1"] == history
+        assert set(released["former_residents"]) == {"fusion_2", "aoi", "tamako"}
+
+        again, restored_ids = fusion.release_fusion(released, "fusion_1")
+        assert restored_ids == ["aoi", "tamako"]
+        assert set(_by_id(again)) == {"aoi", "tamako", "ren", "shiori"}
+        assert set(again["former_residents"]) == {"fusion_1", "fusion_2"}
+
+    def test_release_to_originals_returns_everyone_at_once(self):
+        state = _fuse(_rich_world(), "aoi", ["tamako"], new_id="fusion_1")
+        state = _fuse(state, "fusion_1", ["ren"], new_id="fusion_2")
+
+        released, restored_ids = fusion.release_fusion(
+            state, "fusion_2", to_originals=True
+        )
+
+        assert restored_ids == ["aoi", "tamako", "ren"]
+        assert [resident["id"] for resident in released["residents"]][:3] == [
+            "aoi",
+            "tamako",
+            "ren",
+        ]
+        assert set(_by_id(released)) == {"aoi", "tamako", "ren", "shiori"}
+        # 融合していた住民は、どちらも名前を引けるように残る
+        assert set(released["former_residents"]) == {"fusion_1", "fusion_2"}
+        stepwise, _ = fusion.release_fusion(state, "fusion_2")
+        stepwise, _ = fusion.release_fusion(stepwise, "fusion_1")
+        assert released["residents"] == stepwise["residents"]
 
     def test_every_original_is_kept_however_often_fused(self):
         state = _fuse(_rich_world(), "aoi", ["tamako"], {"aoi": 40, "tamako": 60})
@@ -303,11 +373,31 @@ class TestRepeatedFusion:
         # 3回重ねても、元の住民は全員ぶんを融合した日の姿で控えている
         assert [
             (item["resident"]["id"], item["weight"], item["fused_day"])
-            for item in fused["fusion"]["sources"]
-        ] == [("aoi", 10, 1), ("tamako", 15, 1), ("ren", 25, 3), ("shiori", 50, 5)]
+            for item in logic.fusion_originals(fused)
+        ] == [
+            ("aoi", 10.0, 1),
+            ("tamako", 15.0, 1),
+            ("ren", 25.0, 3),
+            ("shiori", 50.0, 5),
+        ]
         assert logic.head_count(state) == 4
+        assert logic.known_resident_ids(state) == {
+            "fusion_3",
+            "fusion_2",
+            "fusion_1",
+            "aoi",
+            "tamako",
+            "ren",
+            "shiori",
+        }
 
         released, restored_ids = fusion.release_fusion(state, "fusion_3")
+        assert restored_ids == ["fusion_2", "shiori"]
+        assert logic.head_count(released) == 4
+
+        released, restored_ids = fusion.release_fusion(
+            state, "fusion_3", to_originals=True
+        )
         assert restored_ids == ["aoi", "tamako", "ren", "shiori"]
         assert set(_by_id(released)) == {"aoi", "tamako", "ren", "shiori"}
 
@@ -337,10 +427,9 @@ class TestRepeatedFusion:
 
         # 世界の住民の上限(控えも数える)まで、誰も失わずに1人へ融合できる
         assert [resident["id"] for resident in state["residents"]] == [center]
-        sources = _by_id(state)[center]["fusion"]["sources"]
-        assert [item["resident"]["id"] for item in sources] == everyone
-        assert sum(item["weight"] for item in sources) == 100
-        assert all(item["weight"] >= 1 for item in sources)
+        originals = logic.fusion_originals(_by_id(state)[center])
+        assert [item["resident"]["id"] for item in originals] == everyone
+        assert sum(item["weight"] for item in originals) == pytest.approx(100)
         assert logic.head_count(state) == HAKONIWA_MAX_RESIDENTS
         with pytest.raises(HakoniwaError) as error:
             logic.add_resident(
@@ -355,19 +444,22 @@ class TestRepeatedFusion:
             )
         assert error.value.code == "too_many_residents"
         state = logic.finish_day(state, random.Random(0))
+        # 保存し直しても、重ねた融合の内側の控えは減らない
+        state = logic.normalize_state(json.loads(json.dumps(state)))
+        assert logic.head_count(state) == HAKONIWA_MAX_RESIDENTS
 
-        released, restored_ids = fusion.release_fusion(state, center)
+        # 1段ずつ解いていくと、重ねた順の逆に戻っていく
+        stepwise = state
+        current = center
+        while logic.is_fused(_by_id(stepwise).get(current, {})):
+            stepwise, restored_ids = fusion.release_fusion(stepwise, current)
+            assert logic.head_count(stepwise) == HAKONIWA_MAX_RESIDENTS
+            current = restored_ids[0]
+        assert [resident["id"] for resident in stepwise["residents"]] == everyone
+
+        released, restored_ids = fusion.release_fusion(state, center, to_originals=True)
         assert restored_ids == everyone
         assert [resident["id"] for resident in released["residents"]] == everyone
-
-    def test_release_returns_everyone_at_once(self):
-        state = _fuse(_rich_world(), "aoi", ["tamako"], new_id="fusion_1")
-        state = _fuse(state, "fusion_1", ["ren"], new_id="fusion_2")
-        released, restored_ids = fusion.release_fusion(state, "fusion_2")
-        assert restored_ids == ["aoi", "tamako", "ren"]
-        assert set(_by_id(released)) == {"aoi", "tamako", "ren", "shiori"}
-        # 融合していた住民は、どちらも名前を引けるように残る
-        assert set(released["former_residents"]) == {"fusion_1", "fusion_2"}
 
 
 class TestHeadCount:
@@ -402,6 +494,22 @@ class TestGuards:
         # 融合した住民の年齢は成人でも、元の住民の目印を引き継ぐ
         assert fused["age"] == "20代後半"
         assert invite.minor_markers(fused_state, fused)
+
+    def test_minor_markers_reach_inside_a_repeated_fusion(self):
+        state = _world("aoi", "shiori", "ren")
+        young = logic.custom_resident(
+            name="ミナ",
+            personality="元気いっぱい。",
+            gender="female",
+            appearance_text="",
+            base_tags="1girl, short hair",
+            age="16歳",
+        )
+        state = logic.add_resident(state, young)
+        state = _fuse(state, "aoi", [young["id"]], new_id="fusion_1")
+        state = _fuse(state, "fusion_1", ["ren"], new_id="fusion_2")
+        # 重ねた融合の内側に控えた住民の目印も引き継ぐ
+        assert invite.minor_markers(state, _by_id(state)["fusion_2"])
 
     def test_adult_sources_do_not_add_markers(self):
         fused_state = _fuse(_rich_world(), "aoi", ["tamako"])
@@ -463,6 +571,19 @@ class TestMemoFusion:
         )
         resolved = fusion.resolve_memo_group(state, state["memo_fusion"]["groups"][0])
         assert (resolved["status"], resolved["reason"]) == ("invalid", "member_missing")
+
+    def test_members_inside_a_repeated_fusion_resolve_to_the_holder(self):
+        state = _fuse(_rich_world(), "aoi", ["tamako"], new_id="fusion_1")
+        state = _fuse(state, "fusion_1", ["ren"], new_id="fusion_2")
+        # 重ねた融合の内側の住民も、いま控えている住民へたどれる
+        assert fusion.holder_of(state, "tamako")["id"] == "fusion_2"
+        assert fusion.holder_of(state, "fusion_1")["id"] == "fusion_2"
+        assert fusion.member_name(state, "tamako", "ja") == "大島 珠子"
+        resolved = fusion.resolve_memo_group(
+            state, {"member_ids": ["aoi", "tamako"], "weights": []}
+        )
+        assert resolved["status"] == "applied"
+        assert resolved["resident_ids"] == ["fusion_2"]
 
     def test_missing_note_only_after_the_memo_was_read_again(self):
         state = {**_rich_world(), "world_memo": "葵と珠子は融合している"}

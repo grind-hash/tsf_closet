@@ -358,7 +358,7 @@ export interface HakoniwaIntimacy {
 export const HAKONIWA_FUSION_PARTNERS_MAX = 2;
 export const HAKONIWA_FUSION_INSTRUCTION_MAX = 500;
 
-/** 融合した住民が控えている、元の住民 */
+/** 融合した住民が控えている、融合する直前の住民 */
 export interface HakoniwaFusionSource {
   id: string;
   name: string;
@@ -367,6 +367,11 @@ export interface HakoniwaFusionSource {
   /** 融合した日(その時点の姿を控えている) */
   fused_day: number;
   avatar_url: string | null;
+  /**
+   * この住民自身が融合した住民のとき、中にいる元の住民(融合していない住民)の名前。
+   * 融合していない住民なら空
+   */
+  members: string[];
 }
 
 export interface HakoniwaFusion {
@@ -377,7 +382,10 @@ export interface HakoniwaFusion {
   /** 1つの人生として語る、混ざった身の上 */
   story: string;
   voice: string;
-  /** 控えている元の住民。融合を重ねても全員ぶん残る */
+  /**
+   * 控えている、融合する直前の住民。融合した住民も丸ごと控えるので、
+   * 融合を重ねても元の住民は全員ぶん残る
+   */
   sources: HakoniwaFusionSource[];
   /** 世界のメモで起こした融合の記述が、いまのメモから無くなっている */
   memo_missing: boolean;
@@ -1244,15 +1252,19 @@ export function fuseHakoniwaResidents(
   );
 }
 
-/** 融合を解いて、控えていた元の住民を全員戻す(文章も画像も生成しない) */
+/**
+ * 融合を解いて、控えていた住民を戻す(文章も画像も生成しない)。
+ * 重ねた融合は1段だけ解く。toOriginals なら、融合していない元の住民まで全員戻す
+ */
 export function releaseHakoniwaFusion(
   worldId: string,
   residentId: string,
   language: string,
+  toOriginals = false,
 ): Promise<HakoniwaFusionReleaseResult> {
   return requestJson<HakoniwaFusionReleaseResult>(
     `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/fusion/release`,
-    jsonInit("POST", { language }),
+    jsonInit("POST", { language, to_originals: toOriginals }),
   );
 }
 

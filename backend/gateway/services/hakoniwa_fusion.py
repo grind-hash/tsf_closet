@@ -173,27 +173,18 @@ def _snapshot(
     }
 
 
-def flatten_sources(
+def member_snapshots(
     state: dict[str, Any], member_ids: list[str], weights: dict[str, int]
 ) -> list[dict[str, Any]]:
-    """融合する住民を、元の住民の控えの並びにする。
+    """融合する住民を、いまの状態のまま控えにする。
 
-    すでに融合している住民は、控えている元の住民へ開く(割合は掛け合わせる)。
-    割合は整える前の値(端数があり、合計は 100 と限らない)。
+    すでに融合している住民も元の住民へは開かず、丸ごと控える(中の控えごと)。
+    融合を解くと、融合する直前の住民が戻る。
     """
-    flat: list[dict[str, Any]] = []
-    for member_id in member_ids:
-        member = logic.find_resident(state, member_id)
-        share = float(weights.get(member_id, 0))
-        inner = logic.fusion_sources(member)
-        if not inner:
-            flat.append(_snapshot(state, member, share))
-            continue
-        for source in inner:
-            entry = deepcopy(source)
-            entry["weight"] = share * _int(source.get("weight")) / 100
-            flat.append(entry)
-    return flat
+    return [
+        _snapshot(state, logic.find_resident(state, member_id), weights[member_id])
+        for member_id in member_ids
+    ]
 
 
 def fusion_outcome(
@@ -204,20 +195,16 @@ def fusion_outcome(
 ) -> dict[str, Any]:
     """融合の結果の見通し {main_id, name, weights, sources}。
 
-    name は割合が最大の住民の名前。weights は融合する住民(いまの姿)ごとの割合。
-    sources は元の住民の控え(割合は合計 100)。融合を重ねても控えは減らさない
-    (元に戻すと全員が戻る)。
+    name は割合が最大の住民の名前。weights は融合する住民ごとの割合(合計 100)。
+    sources は融合する住民の控え。融合した住民も丸ごと控えるので、融合を重ねても
+    元の住民は減らない(1段ずつ解いていくと全員が戻る)。
     """
     main_id = main_member_id(member_ids, weights)
-    sources = flatten_sources(state, member_ids, weights)
-    shares = _split_percent([float(item.get("weight") or 0) for item in sources])
-    for item, share in zip(sources, shares, strict=True):
-        item["weight"] = share
     return {
         "main_id": main_id,
         "name": logic.resident_name(logic.find_resident(state, main_id), language),
         "weights": dict(weights),
-        "sources": sources,
+        "sources": member_snapshots(state, member_ids, weights),
     }
 
 
@@ -355,11 +342,10 @@ def fuse_residents(
         member_id = member["id"]
         former[member_id] = _former_record(state, member)
         relations = logic.detach_resident(new_state, member_id)
-        if member_id in sources:
-            # 一緒に融合する住民どうしの値は、それぞれの控えのエントリに残っている
-            sources[member_id]["relations_from"] = {
-                key: value for key, value in relations.items() if key not in member_ids
-            }
+        # 一緒に融合する住民どうしの値は、それぞれの控えのエントリに残っている
+        sources[member_id]["relations_from"] = {
+            key: value for key, value in relations.items() if key not in member_ids
+        }
         new_state = _leave(new_state, member_id)
 
     entry = logic.custom_resident(
@@ -409,13 +395,34 @@ def fuse_residents(
 
 
 def release_fusion(
+    state: dict[str, Any], resident_id: str, *, to_originals: bool = False
+) -> tuple[dict[str, Any], list[str]]:
+    """融合を解き、控えていた住民を戻した状態と、戻った住民の id を返す。
+
+    戻るのは融合する直前の住民(重ねた融合なら、1つ前の融合した住民と、そのとき加わった
+    住民)。to_originals=True なら、戻った住民の融合も解いていき、融合していない元の
+    住民まで全員戻す。住民は控えた時点の状態へ戻る(融合している間の会話・好感度・変身は
+    残らない)。持ち帰るのは、いまいる場所だけ。
+    """
+    new_state, restored = _release_once(state, resident_id)
+    if not to_originals:
+        return new_state, restored
+    originals: list[str] = []
+    queue = list(restored)
+    while queue:
+        current = queue.pop(0)
+        if logic.is_fused(logic.find_resident(new_state, current)):
+            new_state, inner = _release_once(new_state, current)
+            queue = [*inner, *queue]
+        else:
+            originals.append(current)
+    return new_state, originals
+
+
+def _release_once(
     state: dict[str, Any], resident_id: str
 ) -> tuple[dict[str, Any], list[str]]:
-    """融合を解き、控えていた元の住民を全員戻した状態と、戻った住民の id を返す。
-
-    元の住民は控えた時点の状態へ戻る(融合している間の会話・好感度・変身は残らない)。
-    持ち帰るのは、いまいる場所だけ。
-    """
+    """融合を1段だけ解く(release_fusion の本体)。"""
     fused = logic.find_resident(state, resident_id)
     sources = logic.fusion_sources(fused)
     if not sources:
@@ -530,7 +537,7 @@ def holder_of(state: dict[str, Any], member_id: str) -> dict[str, Any] | None:
             return resident
         if any(
             source["resident"].get("id") == member_id
-            for source in logic.fusion_sources(resident)
+            for source in logic.stashed_sources(resident)
         ):
             return resident
     return None
@@ -541,7 +548,7 @@ def member_name(state: dict[str, Any], member_id: str, language: str) -> str:
     for resident in state["residents"]:
         if resident["id"] == member_id:
             return logic.resident_name(resident, language)
-        for source in logic.fusion_sources(resident):
+        for source in logic.stashed_sources(resident):
             if source["resident"].get("id") == member_id:
                 return logic.resident_name(source["resident"], language)
     return logic.former_resident_name(state, member_id, language) or "?"

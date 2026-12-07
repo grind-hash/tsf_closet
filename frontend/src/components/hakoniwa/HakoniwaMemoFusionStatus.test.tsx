@@ -145,9 +145,27 @@ describe("HakoniwaMemoFusionStatus", () => {
             name: "タマコ",
             fusion: {
               sources: [
-                { id: "aoi", name: "アオイ", weight: 20, fused_day: 1 },
-                { id: "tamako", name: "タマコ", weight: 30, fused_day: 1 },
-                { id: "ren", name: "レン", weight: 50, fused_day: 3 },
+                {
+                  id: "aoi",
+                  name: "アオイ",
+                  weight: 20,
+                  fused_day: 1,
+                  members: [],
+                },
+                {
+                  id: "tamako",
+                  name: "タマコ",
+                  weight: 30,
+                  fused_day: 1,
+                  members: [],
+                },
+                {
+                  id: "ren",
+                  name: "レン",
+                  weight: 50,
+                  fused_day: 3,
+                  members: [],
+                },
               ],
             },
           },

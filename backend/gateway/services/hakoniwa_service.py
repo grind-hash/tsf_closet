@@ -249,8 +249,9 @@ def _layered_look_view(
 def _fusion_view(
     world_id: str, state: dict[str, Any], resident: dict[str, Any], language: str
 ) -> dict[str, Any] | None:
-    """融合した住民の、元の住民の控え(名前・割合・控えた時点の姿)。
+    """融合した住民が控えている、融合する直前の住民(名前・割合・控えた時点の姿)。
 
+    控えた住民自身が融合した住民なら、中にいる元の住民の名前を members に入れる。
     控えている会話・記憶・タグは返さない。
     """
     sources = logic.fusion_sources(resident)
@@ -272,6 +273,10 @@ def _fusion_view(
                 "avatar_url": look_url(
                     world_id, source["resident"], source.get("look") or {}
                 ),
+                "members": [
+                    logic.resident_name(item["resident"], language)
+                    for item in logic.fusion_originals(source["resident"])
+                ],
             }
             for source in sources
         ],
@@ -1920,7 +1925,7 @@ class HakoniwaService:
             for resident in state["residents"]
             for item in (
                 resident,
-                *(source["resident"] for source in logic.fusion_sources(resident)),
+                *(source["resident"] for source in logic.stashed_sources(resident)),
             )
         ):
             raise HakoniwaError(
@@ -2643,28 +2648,47 @@ class HakoniwaService:
         }
 
     async def release_fusion(
-        self, world_id: str, resident_id: str, language: str | None = None
+        self,
+        world_id: str,
+        resident_id: str,
+        language: str | None = None,
+        *,
+        to_originals: bool = False,
     ) -> dict[str, Any]:
-        """融合を解き、控えていた元の住民を全員戻す(文章も画像も生成しない)。"""
+        """融合を解き、控えていた住民を戻す(文章も画像も生成しない)。
+
+        重ねた融合は1段だけ解く。to_originals=True なら元の住民まで全員戻す。
+        """
         lang, user_settings = await self._context(language)
         async with self._world_locks[world_id]:
             async with async_session_factory() as db:
                 state = _load_state(await self._load(db, world_id))
             fused = logic.find_resident(state, resident_id)
             name = logic.resident_name(fused, lang)
-            state, restored = fusion.release_fusion(state, resident_id)
-            texts = FUSION_EVENT_TEXT["ja" if lang == "ja" else "en"]
-            members = texts["join"].join(
-                logic.resident_name(logic.find_resident(state, member_id), lang)
-                for member_id in restored
+            state, restored = fusion.release_fusion(
+                state, resident_id, to_originals=to_originals
             )
+            texts = FUSION_EVENT_TEXT["ja" if lang == "ja" else "en"]
+            back = [logic.find_resident(state, member_id) for member_id in restored]
+            members = texts["join"].join(
+                logic.resident_name(member, lang) for member in back
+            )
+            narration = texts["release_narration"].format(name=name, members=members)
+            still_fused = [
+                logic.resident_name(member, lang)
+                for member in back
+                if logic.is_fused(member)
+            ]
+            if still_fused:
+                # 同じ名前を引き継いでいることが多いので、まだ融合した姿だと書き添える
+                narration += texts["release_still_fused"].format(
+                    names=texts["join"].join(still_fused)
+                )
             state = logic.apply_event(
                 state,
                 {
                     "title": texts["release_title"].format(name=name),
-                    "narration": texts["release_narration"].format(
-                        name=name, members=members
-                    ),
+                    "narration": narration,
                     "lines": [],
                     "participants": restored,
                     "mood_delta": {},

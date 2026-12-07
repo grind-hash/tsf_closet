@@ -443,6 +443,44 @@ class TestFusionNote:
         assert "never give them lines" in note
         assert "know that they fused" in note
 
+    def test_note_of_a_repeated_fusion_names_every_original(self):
+        state = _fused_world()
+        members, shares = _members(
+            state, "fusion_1", ["ren"], {"fusion_1": 60, "ren": 40}
+        )
+        state = fusion.fuse_residents(
+            state,
+            members,
+            shares,
+            {**PROFILE, "pronoun": "俺"},
+            origin="event",
+            instruction="",
+            new_id="fusion_2",
+            language="ja",
+        )
+
+        note = prompts.fusion_note(logic.find_resident(state, "fusion_2"), "ja")
+
+        # 重ねた融合は元の住民まで開き、割合は外側の割合を掛け合わせる
+        assert "九条 薫 (as they were on day 1, 20%)" in note
+        assert "大島 珠子 (as they were on day 1, 20%)" in note
+        assert "苑田 蓮 (as they were on day 1, 40%)" in note
+        # 途中の融合した住民の一人称も、使わない語に挙げる
+        assert "Always says '俺' for the first person" in note
+        assert "'あたし'" in note and "'僕'" in note and "'私'" in note
+        # 途中の融合した住民は名前を引き継いでいるので、同じ名前は一度だけ挙げる
+        assert (
+            "九条 薫, 高瀬 葵, 大島 珠子, 苑田 蓮 are not here as separate residents"
+            in note
+        )
+        # メモの融合で名指しできるのは、元の住民の id
+        assert gen.memo_fusion_candidates(state, "ja") == {
+            "九条 薫": "ritsu",
+            "高瀬 葵": "aoi",
+            "大島 珠子": "tamako",
+            "苑田 蓮": "ren",
+        }
+
     def test_memo_fusion_is_common_sense(self):
         state = _fused_world(origin="memo")
 

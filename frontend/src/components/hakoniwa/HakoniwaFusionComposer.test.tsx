@@ -155,16 +155,22 @@ describe("HakoniwaFusionComposer", () => {
         story: "",
         memo_missing: false,
         sources: [
-          { id: "aoi", name: "アオイ", weight: 20, fused_day: 1 },
-          { id: "tamako", name: "タマコ", weight: 30, fused_day: 1 },
-          { id: "ren", name: "レン", weight: 50, fused_day: 3 },
+          { id: "aoi", name: "アオイ", weight: 20, fused_day: 1, members: [] },
+          {
+            id: "tamako",
+            name: "タマコ",
+            weight: 30,
+            fused_day: 1,
+            members: [],
+          },
+          { id: "ren", name: "レン", weight: 50, fused_day: 3, members: [] },
         ],
       },
     });
     const { fuse } = setup([fused, shiori], { day: 5 });
     render(<HakoniwaFusionComposer resident={fused} />);
     fireEvent.click(chip("シオリ"));
-    expect(screen.getByText(/融合を何度重ねても/)).toBeTruthy();
+    expect(screen.getByText(/融合を重ねたときは、1つ前の姿へ/)).toBeTruthy();
 
     fireEvent.click(runButton());
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -183,15 +189,15 @@ describe("HakoniwaFusionComposer", () => {
         story: "カフェで働きながら大学に通っている",
         memo_missing: true,
         sources: [
-          { id: "aoi", name: "アオイ", weight: 60, fused_day: 2 },
-          { id: "ren", name: "レン", weight: 40, fused_day: 2 },
+          { id: "aoi", name: "アオイ", weight: 60, fused_day: 2, members: [] },
+          { id: "ren", name: "レン", weight: 40, fused_day: 2, members: [] },
         ],
       },
     });
     const { releaseFusion } = setup([fused, shiori]);
     render(<HakoniwaFusionComposer resident={fused} />);
 
-    const sources = screen.getByRole("list", { name: "元の住民" });
+    const sources = screen.getByRole("list", { name: "融合する前の住民" });
     expect(within(sources).getByText("レン")).toBeTruthy();
     expect(within(sources).getByText("40%")).toBeTruthy();
     expect(within(sources).getAllByText("2日目の姿")).toHaveLength(2);
@@ -200,6 +206,13 @@ describe("HakoniwaFusionComposer", () => {
       screen.getByText(/メモから融合の記述がなくなっています/),
     ).toBeTruthy();
 
+    // 重ねていない融合は、戻し方が1つだけ
+    expect(
+      screen.queryByRole("button", { name: "1つ前の姿に戻す" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "全員を元の住民に戻す" }),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "元の住民に戻す" }));
     expect(releaseFusion).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
@@ -207,7 +220,64 @@ describe("HakoniwaFusionComposer", () => {
       within(dialog).getByText(/会話・好感度・変身・記録は残りません/),
     ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "戻す" }));
-    expect(releaseFusion).toHaveBeenCalledWith("fusion_1");
+    expect(releaseFusion).toHaveBeenCalledWith("fusion_1", false);
+  });
+
+  it("重ねた融合は、1つ前の姿へ戻すか、全員を元の住民へ戻すかを選べる", () => {
+    const fused = resident("fusion_2", "アオイ", {
+      fusion: {
+        day: 5,
+        origin: "event",
+        story: "",
+        memo_missing: false,
+        sources: [
+          {
+            id: "fusion_1",
+            name: "アオイ",
+            weight: 60,
+            fused_day: 5,
+            members: ["アオイ", "タマコ"],
+          },
+          { id: "ren", name: "レン", weight: 40, fused_day: 5, members: [] },
+        ],
+      },
+    });
+    const { releaseFusion } = setup([fused, shiori], { day: 6 });
+    render(<HakoniwaFusionComposer resident={fused} />);
+
+    // 控えている融合した住民は、中にいる元の住民を省略せずに出す
+    const sources = screen.getByRole("list", { name: "融合する前の住民" });
+    expect(within(sources).getAllByRole("listitem")).toHaveLength(2);
+    expect(
+      within(sources).getByText("融合した住民（アオイ、タマコ）"),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "元の住民に戻す" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "1つ前の姿に戻す" }));
+    let dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("1つ前の姿に戻しますか？")).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        /アオイ、レンを融合したときの状態に戻します。アオイは融合した姿のまま戻り/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "戻す" }));
+    expect(releaseFusion).toHaveBeenLastCalledWith("fusion_2", false);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "全員を元の住民に戻す" }),
+    );
+    dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText("全員を元の住民に戻しますか？"),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText(
+        /アオイ、タマコ、レンをそれぞれが融合したときの状態に戻します/,
+      ),
+    ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "戻す" }));
+    expect(releaseFusion).toHaveBeenLastCalledWith("fusion_2", true);
   });
 
   it("補助の文章も NovelAI の構成では、反応の場面をあとから作ると案内する", () => {

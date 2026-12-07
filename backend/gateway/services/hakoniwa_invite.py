@@ -27,7 +27,8 @@ from .hakoniwa_scene import look_tags
 def minor_markers(state: dict[str, Any], resident: dict[str, Any]) -> list[str]:
     """成人向けの誘いを止める、未成年を思わせる目印(姿・年齢・設定)。
 
-    融合した住民は、控えている元の住民の目印も数える(元のだれか1人でも該当すれば止める)。
+    融合した住民は、控えている住民(重ねた融合の内側も)の目印も数える
+    (だれか1人でも該当すれば止める)。
     """
     markers = [
         *find_minor_markers(
@@ -39,7 +40,7 @@ def minor_markers(state: dict[str, Any], resident: dict[str, Any]) -> list[str]:
             str(resident.get("personality") or ""), character_setting=True
         ),
     ]
-    for source in logic.fusion_sources(resident):
+    for source in logic.stashed_sources(resident):
         original = source.get("resident") or {}
         text = logic.resident_text(original, "ja")
         markers.extend(

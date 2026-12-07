@@ -925,22 +925,31 @@ export const hakoniwa = {
     weightOf: "Share of {{name}}",
     weightsNote:
       "The shares are a guide. They decide whose name is kept, whose traits lead, and how mood and affinity are blended. The look and personality may not follow the numbers exactly.",
-    sourcesHeading: "Original residents",
+    sourcesHeading: "Residents before the fusion",
+    sourceMembers: "A fusion of {{names}}",
     sourceDay: "as of day {{day}}",
     sourceWeight: "{{weight}}%",
     story: "Background: {{story}}",
     memoMissing:
-      "The world memo no longer mentions this fusion. It is not undone automatically. Press “Split back into the originals” to undo it.",
+      "The world memo no longer mentions this fusion. It is not undone automatically. Use the button below to undo it.",
     release: "Split back into the originals",
     releaseTitle: "Split back into the originals?",
     releaseConfirm: "Split",
     releaseBody:
       "The fusion is undone and {{names}} return as they were when they fused. Conversations, affinity, transformations and records from the time they were fused are not kept (only the current place carries over). Chronicle events stay.",
+    releaseStep: "Undo the last fusion",
+    releaseStepTitle: "Undo the last fusion?",
+    releaseStepBody:
+      "Only the latest fusion is undone: {{names}} return as they were when they fused. {{fused}} comes back still fused and can be split further from its own Fuse section. Conversations, affinity, transformations and records from the time they were fused are not kept (only the current place carries over). Chronicle events stay.",
+    releaseAll: "Split everyone back into the originals",
+    releaseAllTitle: "Split everyone back into the originals?",
+    releaseAllBody:
+      "Every fusion is undone at once: {{names}} return as they were when they fused. The fused forms in between ({{fused}}) do not come back. Conversations, affinity, transformations and records from the time they were fused are not kept (only the current place carries over). Chronicle events stay.",
     run: "Fuse",
     running: "Generating the fused look…",
-    note: "The chosen residents melt into a single resident, and one portrait is generated. Nearby residents' reactions are added to the chronicle. Every original is kept however many times you fuse, so you can split everyone back from this section of the fused resident.",
+    note: "The chosen residents melt into a single resident, and one portrait is generated. Nearby residents' reactions are added to the chronicle. The residents are kept as they were, so you can split them back from this section of the fused resident. After fusing again, you can undo just the last fusion or split everyone back into the originals at once.",
     noteLater:
-      "The chosen residents melt into a single resident, and one portrait is generated. Because you are using NovelAI, the reaction scene is not written together with the fusion. After fusing, use “Watch the reactions” to write it. Every original is kept however many times you fuse, so you can split everyone back from this section of the fused resident.",
+      "The chosen residents melt into a single resident, and one portrait is generated. Because you are using NovelAI, the reaction scene is not written together with the fusion. After fusing, use “Watch the reactions” to write it. The residents are kept as they were, so you can split them back from this section of the fused resident. After fusing again, you can undo just the last fusion or split everyone back into the originals at once.",
     imageFailed:
       "The residents fused, but the portrait could not be generated. Use “Generate the usual look” on the Looks & edit tab to draw it again.",
     badge: "Fused",

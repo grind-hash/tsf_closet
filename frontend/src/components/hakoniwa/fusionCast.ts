@@ -1,4 +1,4 @@
-import type { HakoniwaResident } from "../../apis/hakoniwa";
+import type { HakoniwaFusion, HakoniwaResident } from "../../apis/hakoniwa";
 
 /** スライダーで選べる割合の範囲(バックエンドは 1〜100 を受け、合計 100 にそろえ直す) */
 export const FUSION_WEIGHT_MIN = 10;
@@ -60,12 +60,32 @@ export function fusionMainMember(
 }
 
 /**
- * 住民の頭数。融合した住民は、控えている元の住民の人数で数える
- * (融合を解くと全員が戻るので、人数の上限はこの数で見る。バックエンドの head_count と同じ)
+ * 融合した住民の中にいる元の住民(融合していない住民)の名前。
+ * 重ねた融合では、控えている融合した住民の中まで開く
+ */
+export function fusionOriginalNames(fusion: HakoniwaFusion): string[] {
+  return fusion.sources.flatMap((source) =>
+    source.members.length > 0 ? source.members : [source.name],
+  );
+}
+
+/** 重ねた融合か(控えている住民の中に、融合した住民がいる) */
+export function isStackedFusion(fusion: HakoniwaFusion): boolean {
+  return fusion.sources.some((source) => source.members.length > 0);
+}
+
+/**
+ * 住民の頭数。融合した住民は、中にいる元の住民の人数で数える
+ * (融合を解いていくと全員が戻るので、人数の上限はこの数で見る。
+ * バックエンドの head_count と同じ)
  */
 export function headCount(residents: HakoniwaResident[]): number {
   return residents.reduce(
-    (sum, resident) => sum + Math.max(1, resident.fusion?.sources.length ?? 0),
+    (sum, resident) =>
+      sum +
+      (resident.fusion
+        ? Math.max(1, fusionOriginalNames(resident.fusion).length)
+        : 1),
     0,
   );
 }

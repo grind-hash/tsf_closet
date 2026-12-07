@@ -2545,8 +2545,11 @@
   border-bottom: 1px solid var(--hk-border);
 }
 
-.hakoniwa-fusion > .hakoniwa-button {
-  justify-self: start;
+/* 元に戻すボタン(重ねた融合では、1つ前の姿へ・全員を元の住民へ の2つ) */
+.hakoniwa-fusion__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .hakoniwa-fusion > .hakoniwa-note {
@@ -2579,6 +2582,14 @@
   color: var(--hk-muted);
   font-size: 0.82rem;
   white-space: nowrap;
+}
+
+/* 控えた住民が融合した住民のとき、名前の下に中の元の住民を並べる(省略せず折り返す) */
+.hakoniwa-fusion__source-members {
+  grid-column: 2 / -1;
+  margin-top: -4px;
+  color: var(--hk-muted);
+  font-size: 0.82rem;
 }
 
 .hakoniwa-fusion__weights {

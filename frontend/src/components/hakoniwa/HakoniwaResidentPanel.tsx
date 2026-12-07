@@ -11,6 +11,7 @@ import { useInsertAtCaret } from "../../hooks/useInsertAtCaret";
 import { readStorage, writeStorage } from "../../utils/storage";
 import { FavoritePromptInsertButton } from "../favoritePrompts/FavoritePromptButtons";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import { fusionOriginalNames } from "./fusionCast";
 import HakoniwaEventComposer from "./HakoniwaEventComposer";
 import HakoniwaFusionComposer from "./HakoniwaFusionComposer";
 import HakoniwaPortrait from "./HakoniwaPortrait";
@@ -291,9 +292,9 @@ export default function HakoniwaResidentPanel({
               <li
                 className="hakoniwa-badge hakoniwa-badge--accent"
                 title={t("hakoniwa.fusion.badgeTitle", {
-                  names: resident.fusion.sources
-                    .map((item) => item.name)
-                    .join(t("hakoniwa.panel.listJoin")),
+                  names: fusionOriginalNames(resident.fusion).join(
+                    t("hakoniwa.panel.listJoin"),
+                  ),
                 })}
               >
                 {t("hakoniwa.fusion.badge")}
@@ -692,10 +693,10 @@ export default function HakoniwaResidentPanel({
         {resident.fusion && (
           <p>
             {t("hakoniwa.fusion.removeBody", {
-              count: resident.fusion.sources.length,
-              names: resident.fusion.sources
-                .map((item) => item.name)
-                .join(t("hakoniwa.panel.listJoin")),
+              count: fusionOriginalNames(resident.fusion).length,
+              names: fusionOriginalNames(resident.fusion).join(
+                t("hakoniwa.panel.listJoin"),
+              ),
             })}
           </p>
         )}

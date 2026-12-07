@@ -436,7 +436,8 @@ interface HakoniwaContextValue {
     },
   ) => void;
   /** 融合を解いて、控えていた元の住民を全員戻す */
-  releaseFusion: (residentId: string) => Promise<void>;
+  /** toOriginals: 重ねた融合をすべて解き、元の住民まで全員戻す(既定は1段だけ) */
+  releaseFusion: (residentId: string, toOriginals?: boolean) => Promise<void>;
   /** 世界のメモに融合の記述があるかを読み取る(force なら読み取り済みでも読み取り直す) */
   planMemoFusion: (force?: boolean) => Promise<void>;
   /** 世界のメモから読み取った融合の組(world.memo_fusion.groups の index)を反映する */
@@ -1371,10 +1372,10 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
   );
 
   const releaseFusion = useCallback(
-    async (residentId: string) => {
+    async (residentId: string, toOriginals = false) => {
       if (!worldId) return;
       const result = await run("fusion", () =>
-        releaseHakoniwaFusion(worldId, residentId, language),
+        releaseHakoniwaFusion(worldId, residentId, language, toOriginals),
       );
       if (!result) return;
       applyWorld(result.world);

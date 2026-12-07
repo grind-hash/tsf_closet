@@ -79,12 +79,13 @@ from .hakoniwa_logic import (
     clean_address_style,
     ensure_gender_token,
     find_resident,
-    fusion_sources,
+    fusion_originals,
     is_male_in_feminine_form,
     resident_name,
     resident_text,
     set_gender_token,
     settle_event_location,
+    stashed_sources,
     tags_gender,
 )
 from .hakoniwa_prompts import (
@@ -1185,10 +1186,17 @@ async def plan_fusion(
     """
     members = [find_resident(state, member_id) for member_id in member_ids]
     main = find_resident(state, outcome["main_id"])
-    # 一人称は、控えている元の住民のものも選べる
+    # 一人称は、控えている住民(重ねた融合の内側も)のものも選べる
     pronouns = {
         str(resident_text(resident, language)["pronoun"])
-        for resident in [*members, *(item["resident"] for item in outcome["sources"])]
+        for resident in [
+            *members,
+            *(
+                item["resident"]
+                for member in members
+                for item in stashed_sources(member)
+            ),
+        ]
     } - {""}
     system_prompt, user_prompt = fusion_plan_prompts(
         fusion_member_entries(state, members, outcome["weights"], language),
@@ -1243,13 +1251,15 @@ def memo_fusion_candidates(state: dict[str, Any], language: str) -> dict[str, st
     """世界のメモの融合で名指しできる住民 {名前: 住民 id}。
 
     融合した住民が控えている元の住民も、元の住民の id で引ける(元に戻したあとも同じ組を
-    指せる)。融合した住民自身の名前は、元の住民の名前と重ならないときだけ足す。
+    指せる)。融合した住民の名前(いまの住民も、重ねた融合の内側に控えた住民も)は、元の住民の
+    名前と重ならないときだけ足す。
     """
     names: dict[str, str] = {}
-    for resident in state["residents"]:
-        for source in fusion_sources(resident):
-            original = source["resident"]
-            names.setdefault(resident_name(original, language), str(original["id"]))
+    for sources_of in (fusion_originals, stashed_sources):
+        for resident in state["residents"]:
+            for source in sources_of(resident):
+                original = source["resident"]
+                names.setdefault(resident_name(original, language), str(original["id"]))
     for resident in state["residents"]:
         names.setdefault(resident_name(resident, language), str(resident["id"]))
     names.pop("", None)

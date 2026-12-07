@@ -28,6 +28,7 @@ from ..schemas.hakoniwa import (
     HakoniwaEventLookPlanResponse,
     HakoniwaFavoriteRequest,
     HakoniwaFurnitureRequest,
+    HakoniwaFusionReleaseRequest,
     HakoniwaFusionReleaseResponse,
     HakoniwaFusionRequest,
     HakoniwaFusionResponse,
@@ -853,18 +854,25 @@ async def fuse_residents(
 @router.post(
     "/worlds/{world_id}/residents/{resident_id}/fusion/release",
     response_model=HakoniwaFusionReleaseResponse,
-    summary="融合を解いて元の住民に戻す",
+    summary="融合を解いて、融合する前の住民に戻す",
     description=(
-        "控えていた元の住民を全員戻す。元の住民は控えた時点の状態に戻り、融合している間の"
-        "会話・好感度・変身は残らない。文章も画像も生成しない"
+        "控えていた住民を戻す。重ねた融合は1段だけ解き(1つ前の融合した住民と、そのとき"
+        "加わった住民が戻る)、to_originals=true なら融合していない元の住民まで全員戻す。"
+        "住民は控えた時点の状態に戻り、融合している間の会話・好感度・変身は残らない。"
+        "文章も画像も生成しない"
     ),
     responses=_ERROR_RESPONSES,
 )
 async def release_fusion(
-    world_id: str, resident_id: str, request: HakoniwaLanguageRequest
+    world_id: str, resident_id: str, request: HakoniwaFusionReleaseRequest
 ) -> HakoniwaFusionReleaseResponse:
     result = await _call(
-        hakoniwa_service.release_fusion(world_id, resident_id, request.language)
+        hakoniwa_service.release_fusion(
+            world_id,
+            resident_id,
+            request.language,
+            to_originals=request.to_originals,
+        )
     )
     return HakoniwaFusionReleaseResponse(**result)
 

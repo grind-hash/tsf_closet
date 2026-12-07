@@ -62,6 +62,8 @@ FUSION_EVENT_TEXT = {
         "memo_narration": "{members}は、{name}という1人の住民として暮らしている。",
         "release_title": "{name}の融合が解けた",
         "release_narration": "{name}はほどけ、{members}がそれぞれの姿に戻った。",
+        # 重ねた融合を1段だけ解いたとき(戻った住民が、まだ融合した住民)に足す
+        "release_still_fused": "{names}は、ひとつ前の融合した姿に戻っている。",
     },
     "en": {
         "join": ", ",
@@ -75,6 +77,7 @@ FUSION_EVENT_TEXT = {
         "release_narration": (
             "{name} came apart, and {members} returned to their own forms."
         ),
+        "release_still_fused": " Back in the earlier fused form: {names}.",
     },
 }
 

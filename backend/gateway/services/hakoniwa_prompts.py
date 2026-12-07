@@ -68,6 +68,7 @@ from .hakoniwa_logic import (
     combo_tags,
     current_transformation,
     custom_rule,
+    fusion_originals,
     fusion_sources,
     is_feminine_transformation,
     is_male_in_feminine_form,
@@ -79,6 +80,7 @@ from .hakoniwa_logic import (
     resident_gender,
     resident_name,
     resident_text,
+    stashed_sources,
     swap_partner_id,
     tags_gender,
     transform_layer,
@@ -580,16 +582,19 @@ def fusion_note(resident: dict[str, Any], language: str) -> str:
 
     元の住民は別々の住民としては居ないので、台詞や行動を与えさせない。身の上と話し方は
     JSON の文字列で渡す(「」で渡すと出力の JSON にも書き写して壊れる)。
+    重ねた融合は、いちばん奥の元の住民まで開いて名前と割合を挙げる(途中の融合した住民も、
+    別々の住民としては居ない)。
     """
-    sources = fusion_sources(resident)
+    sources = fusion_originals(resident)
     if not sources:
         return ""
+    stashed = stashed_sources(resident)
     fusion = resident["fusion"]
     name = resident_name(resident, language)
     source_names = [resident_name(item["resident"], language) for item in sources]
     members = ", ".join(
         f"{source_name} (as they were on day {item.get('fused_day')}, "
-        f"{item.get('weight')}%)"
+        f"{round(float(item.get('weight') or 0))}%)"
         for source_name, item in zip(source_names, sources, strict=True)
     )
     note = (
@@ -607,14 +612,21 @@ def fusion_note(resident: dict[str, Any], language: str) -> str:
         note += f" Way of speaking: {json.dumps(voice, ensure_ascii=False)}."
     own = resident_text(resident, language)["pronoun"]
     others = sorted(
-        {str(resident_text(item["resident"], language)["pronoun"]) for item in sources}
+        {str(resident_text(item["resident"], language)["pronoun"]) for item in stashed}
         - {own, ""}
     )
     if own and others:
         # 体や元の住民に合わせて一人称を変えてしまう癖があるので、使う語と使わない語を名指しする
         avoided = ", ".join(f"'{pronoun}'" for pronoun in others)
         note += f" Always says '{own}' for the first person, never {avoided}."
-    absent = ", ".join(source_names)
+    absent = ", ".join(
+        dict.fromkeys(
+            [
+                *source_names,
+                *(resident_name(item["resident"], language) for item in stashed),
+            ]
+        )
+    )
     note += (
         f" {name} holds the knowledge, habits, work and memories of all of them as "
         "their own past and mixes them naturally in what they say, in one consistent "

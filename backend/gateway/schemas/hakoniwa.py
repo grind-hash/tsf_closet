@@ -568,13 +568,20 @@ class HakoniwaIntimacy(BaseModel):
 
 
 class HakoniwaFusionSource(BaseModel):
-    """融合した住民が控えている、元の住民。"""
+    """融合した住民が控えている、融合する直前の住民。"""
 
     id: str
     name: str
     weight: int = Field(..., description="融合した住民に占める割合(合計 100)")
     fused_day: int = Field(..., description="融合した日(その時点の姿を控えている)")
     avatar_url: str | None = Field(None, description="控えた時点の姿")
+    members: list[str] = Field(
+        default_factory=list,
+        description=(
+            "この住民自身が融合した住民のとき、中にいる元の住民(融合していない住民)の"
+            "名前。融合していない住民なら空"
+        ),
+    )
 
 
 class HakoniwaFusion(BaseModel):
@@ -1117,10 +1124,20 @@ class HakoniwaFusionResponse(BaseModel):
     cost_usd: float | None = None
 
 
+class HakoniwaFusionReleaseRequest(HakoniwaLanguageRequest):
+    to_originals: bool = Field(
+        False,
+        description=(
+            "false=1段だけ解く(融合する直前の住民が戻る) / "
+            "true=重ねた融合をすべて解き、融合していない元の住民まで全員戻す"
+        ),
+    )
+
+
 class HakoniwaFusionReleaseResponse(BaseModel):
     world: HakoniwaWorldResponse
     new_events: list[HakoniwaEvent]
-    resident_ids: list[str] = Field(..., description="戻った元の住民の id")
+    resident_ids: list[str] = Field(..., description="戻った住民の id")
 
 
 class HakoniwaReactionResponse(BaseModel):

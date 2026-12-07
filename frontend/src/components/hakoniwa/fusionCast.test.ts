@@ -2,16 +2,20 @@ import { describe, expect, it } from "vitest";
 import type { HakoniwaResident } from "../../apis/hakoniwa";
 import {
   fusionMainMember,
+  fusionOriginalNames,
   fusionShares,
   headCount,
+  isStackedFusion,
   splitPercent,
 } from "./fusionCast";
 
+/** sources: 控えている住民の id → その住民が融合した住民なら、中にいる元の住民の名前 */
 function resident(
   id: string,
   name: string,
-  sourceIds: string[] = [],
+  sources: Record<string, string[]> = {},
 ): HakoniwaResident {
+  const sourceIds = Object.keys(sources);
   return {
     id,
     name,
@@ -24,6 +28,7 @@ function resident(
               weight: Math.floor(100 / sourceIds.length),
               fused_day: 1,
               avatar_url: null,
+              members: sources[sourceId],
             })),
           }
         : null,
@@ -75,14 +80,42 @@ describe("fusionMainMember", () => {
   });
 });
 
+describe("fusionOriginalNames", () => {
+  it("重ねた融合は、控えている融合した住民の中まで開く", () => {
+    const stacked = resident("fusion_2", "タマコ", {
+      fusion_1: ["アオイ", "タマコ"],
+      ren: [],
+    });
+    const flat = resident("fusion_1", "タマコ", { aoi: [], tamako: [] });
+
+    expect(stacked.fusion && fusionOriginalNames(stacked.fusion)).toEqual([
+      "アオイ",
+      "タマコ",
+      "ren",
+    ]);
+    expect(stacked.fusion && isStackedFusion(stacked.fusion)).toBe(true);
+    expect(flat.fusion && fusionOriginalNames(flat.fusion)).toEqual([
+      "aoi",
+      "tamako",
+    ]);
+    expect(flat.fusion && isStackedFusion(flat.fusion)).toBe(false);
+  });
+});
+
 describe("headCount", () => {
-  it("融合した住民は、控えている元の住民の人数で数える", () => {
+  it("融合した住民は、中にいる元の住民の人数で数える", () => {
     expect(
       headCount([
-        resident("fusion_2", "タマコ", ["aoi", "tamako", "ren", "shiori"]),
+        resident("fusion_2", "タマコ", {
+          fusion_1: ["アオイ", "タマコ", "シオリ"],
+          ren: [],
+        }),
         resident("ritsu", "リツ"),
       ]),
     ).toBe(5);
+    expect(
+      headCount([resident("fusion_1", "タマコ", { aoi: [], tamako: [] })]),
+    ).toBe(2);
   });
 
   it("融合していなければ住民の数と同じ", () => {

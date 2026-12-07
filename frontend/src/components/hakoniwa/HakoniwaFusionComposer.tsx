@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   HAKONIWA_FUSION_INSTRUCTION_MAX,
   HAKONIWA_FUSION_PARTNERS_MAX,
+  type HakoniwaFusion,
   type HakoniwaResident,
   hakoniwaMediaUrl,
 } from "../../apis/hakoniwa";
@@ -16,7 +17,9 @@ import {
   FUSION_WEIGHT_MIN,
   FUSION_WEIGHT_STEP,
   fusionMainMember,
+  fusionOriginalNames,
   fusionShares,
+  isStackedFusion,
 } from "./fusionCast";
 import HakoniwaPortrait from "./HakoniwaPortrait";
 
@@ -24,10 +27,17 @@ interface HakoniwaFusionComposerProps {
   resident: HakoniwaResident;
 }
 
+/** 控えている住民のうち、それ自身が融合した住民である住民の名前 */
+function stackedNames(fusion: HakoniwaFusion): string[] {
+  return fusion.sources
+    .filter((source) => source.members.length > 0)
+    .map((source) => source.name);
+}
+
 /**
  * 住民パネルの「融合」: 選んだ住民と溶け合って 1 人の住民になる。
- * 元の住民は控えておき、融合した住民のパネルから元に戻せる。融合した住民をさらに融合させても、
- * 元の住民は全員ぶん控える。
+ * 融合する前の住民は控えておき、融合した住民のパネルから元に戻せる。融合した住民をさらに
+ * 融合させたときは、1つ前の姿へ戻すか、全員をまとめて元の住民へ戻すかを選べる。
  */
 export default function HakoniwaFusionComposer({
   resident,
@@ -45,7 +55,10 @@ export default function HakoniwaFusionComposer({
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [useWeights, setUseWeights] = useState(false);
   const [weights, setWeights] = useState<Record<string, number>>({});
-  const [confirmRelease, setConfirmRelease] = useState(false);
+  // 元に戻す確認: step=1段だけ解く / originals=元の住民まで全員戻す
+  const [confirmRelease, setConfirmRelease] = useState<
+    "step" | "originals" | null
+  >(null);
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const draft = drafts[resident.id] ?? "";
@@ -74,6 +87,8 @@ export default function HakoniwaFusionComposer({
   const locked = busy !== null || playbackQueue.length > 0;
   const ready = partners.length > 0 && !selfSwapped;
   const fusion = resident.fusion ?? null;
+  const stacked = fusion !== null && isStackedFusion(fusion);
+  const toOriginals = confirmRelease === "originals";
 
   const handlePartner = (id: string) => {
     setPicked((current) => {
@@ -131,6 +146,13 @@ export default function HakoniwaFusionComposer({
                 <span className="hakoniwa-badge">
                   {t("hakoniwa.fusion.sourceWeight", { weight: source.weight })}
                 </span>
+                {source.members.length > 0 && (
+                  <span className="hakoniwa-fusion__source-members">
+                    {t("hakoniwa.fusion.sourceMembers", {
+                      names: join(source.members),
+                    })}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -144,14 +166,30 @@ export default function HakoniwaFusionComposer({
               {t("hakoniwa.fusion.memoMissing")}
             </p>
           )}
-          <button
-            type="button"
-            className="hakoniwa-button"
-            onClick={() => setConfirmRelease(true)}
-            disabled={locked || selfSwapped}
-          >
-            {t("hakoniwa.fusion.release")}
-          </button>
+          <div className="hakoniwa-fusion__actions">
+            <button
+              type="button"
+              className="hakoniwa-button"
+              onClick={() => setConfirmRelease("step")}
+              disabled={locked || selfSwapped}
+            >
+              {t(
+                stacked
+                  ? "hakoniwa.fusion.releaseStep"
+                  : "hakoniwa.fusion.release",
+              )}
+            </button>
+            {stacked && (
+              <button
+                type="button"
+                className="hakoniwa-button"
+                onClick={() => setConfirmRelease("originals")}
+                disabled={locked || selfSwapped}
+              >
+                {t("hakoniwa.fusion.releaseAll")}
+              </button>
+            )}
+          </div>
         </div>
       )}
       <div className="hakoniwa-field-head">
@@ -309,20 +347,36 @@ export default function HakoniwaFusionComposer({
 
       {fusion && (
         <ConfirmDialog
-          open={confirmRelease}
-          title={t("hakoniwa.fusion.releaseTitle")}
+          open={confirmRelease !== null}
+          title={t(
+            toOriginals
+              ? "hakoniwa.fusion.releaseAllTitle"
+              : stacked
+                ? "hakoniwa.fusion.releaseStepTitle"
+                : "hakoniwa.fusion.releaseTitle",
+          )}
           confirmLabel={t("hakoniwa.fusion.releaseConfirm")}
           cancelLabel={t("hakoniwa.residentForm.cancel")}
-          onCancel={() => setConfirmRelease(false)}
+          onCancel={() => setConfirmRelease(null)}
           onConfirm={() => {
-            setConfirmRelease(false);
-            void releaseFusion(resident.id);
+            setConfirmRelease(null);
+            void releaseFusion(resident.id, toOriginals);
           }}
         >
           <p>
-            {t("hakoniwa.fusion.releaseBody", {
-              names: join(fusion.sources.map((item) => item.name)),
-            })}
+            {toOriginals
+              ? t("hakoniwa.fusion.releaseAllBody", {
+                  names: join(fusionOriginalNames(fusion)),
+                  fused: join(stackedNames(fusion)),
+                })
+              : stacked
+                ? t("hakoniwa.fusion.releaseStepBody", {
+                    names: join(fusion.sources.map((item) => item.name)),
+                    fused: join(stackedNames(fusion)),
+                  })
+                : t("hakoniwa.fusion.releaseBody", {
+                    names: join(fusion.sources.map((item) => item.name)),
+                  })}
           </p>
         </ConfirmDialog>
       )}

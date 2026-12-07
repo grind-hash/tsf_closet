@@ -2501,7 +2501,9 @@ def test_fusion_merges_residents_and_releases_them(
         "weight",
         "fused_day",
         "avatar_url",
+        "members",
     }
+    assert fusion_view["sources"][0]["members"] == []
     assert _resident(body["world"], "ren")["fusion"] is None
     # 融合の出来事と、その直後の場面(文章を作れなければ定型)
     assert [event.get("kind") for event in body["new_events"]] == ["fusion", None]
@@ -2599,33 +2601,94 @@ def test_repeated_fusion_keeps_every_original(
     wid = world["id"]
     llm_outputs.append(FUSION_PLAN)
     first = _fuse(client, wid, "ritsu", ["aoi", "tamako"]).json()
+    first_id = first["resident_id"]
     llm_outputs.append(FUSION_PLAN)
 
-    second = _fuse(client, wid, first["resident_id"], ["ren"]).json()
+    second = _fuse(client, wid, first_id, ["ren"]).json()
+    second_id = second["resident_id"]
 
-    # 3人で融合した住民にもう1人足しても、元の住民は全員ぶん控えている
+    # 融合した住民は、融合する直前の1人として控える(中の元の住民は名前だけ返す)
     assert "lost" not in second
-    fused = _resident(second["world"], second["resident_id"])
-    assert [item["id"] for item in fused["fusion"]["sources"]] == [
-        "ritsu",
-        "aoi",
-        "tamako",
-        "ren",
+    fused = _resident(second["world"], second_id)
+    assert [
+        (item["id"], item["weight"], item["members"])
+        for item in fused["fusion"]["sources"]
+    ] == [
+        (first_id, 50, ["九条 薫", "高瀬 葵", "大島 珠子"]),
+        ("ren", 50, []),
     ]
-    assert "lost" not in fused["fusion"]
-    assert sum(item["weight"] for item in fused["fusion"]["sources"]) == 100
-    assert [r["id"] for r in second["world"]["residents"]] == [second["resident_id"]]
+    assert "fusion" not in fused["fusion"]["sources"][0]
+    assert [r["id"] for r in second["world"]["residents"]] == [second_id]
     # 住民が1人になっても、1日は進められる
     day = client.post(f"/api/hakoniwa/worlds/{wid}/day", json={"language": "ja"})
     assert day.status_code == 200, day.text
     swap = client.put(f"/api/hakoniwa/worlds/{wid}/rules/swap", json={"active": True})
     assert swap.json()["detail"]["code"] == "swap_needs_two_residents"
+    # 控えも人数に数えるので、4人ぶんのまま
+    full = client.get(f"/api/hakoniwa/worlds/{wid}").json()
+    assert len(full["residents"]) == 1
+
+    # 1段だけ解くと、1つ前の融合した住民と、そのとき加わった住民が戻る
+    released = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{second_id}/fusion/release", json={}
+    ).json()
+    assert released["resident_ids"] == [first_id, "ren"]
+    assert [r["id"] for r in released["world"]["residents"]] == [first_id, "ren"]
+    back = _resident(released["world"], first_id)
+    assert [item["id"] for item in back["fusion"]["sources"]] == [
+        "ritsu",
+        "aoi",
+        "tamako",
+    ]
+    assert released["new_events"][0]["narration"] == (
+        "九条 薫はほどけ、九条 薫、苑田 蓮がそれぞれの姿に戻った。"
+        "九条 薫は、ひとつ前の融合した姿に戻っている。"
+    )
+
+    # もう一度解くと、元の住民に戻る
+    again = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{first_id}/fusion/release", json={}
+    ).json()
+    assert again["resident_ids"] == ["ritsu", "aoi", "tamako"]
+    assert [r["id"] for r in again["world"]["residents"]] == [
+        "ritsu",
+        "aoi",
+        "tamako",
+        "ren",
+    ]
+
+
+def test_repeated_fusion_releases_to_the_originals_at_once(
+    client: TestClient, llm_outputs: list
+) -> None:
+    world = _create(client, ["ritsu", "aoi", "tamako", "ren"])
+    wid = world["id"]
+    llm_outputs.append(FUSION_PLAN)
+    first = _fuse(client, wid, "ritsu", ["aoi", "tamako"]).json()
+    llm_outputs.append(FUSION_PLAN)
+    second = _fuse(client, wid, first["resident_id"], ["ren"]).json()
 
     released = client.post(
         f"/api/hakoniwa/worlds/{wid}/residents/{second['resident_id']}/fusion/release",
-        json={},
-    ).json()
-    assert released["resident_ids"] == ["ritsu", "aoi", "tamako", "ren"]
+        json={"to_originals": True},
+    )
+
+    assert released.status_code == 200, released.text
+    result = released.json()
+    assert result["resident_ids"] == ["ritsu", "aoi", "tamako", "ren"]
+    assert [r["id"] for r in result["world"]["residents"]] == [
+        "ritsu",
+        "aoi",
+        "tamako",
+        "ren",
+    ]
+    assert all(r["fusion"] is None for r in result["world"]["residents"])
+    assert [event["kind"] for event in result["new_events"]] == ["fusion_release"]
+    # 途中の融合した住民も、名前を引けるように残る
+    assert {item["id"] for item in result["world"]["former_residents"]} == {
+        first["resident_id"],
+        second["resident_id"],
+    }
 
 
 def test_memo_fusion_is_read_then_applied_by_button(

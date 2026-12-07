@@ -1008,16 +1008,50 @@ def is_fused(resident: dict[str, Any]) -> bool:
     return bool(fusion_sources(resident))
 
 
-def head_count(state: dict[str, Any]) -> int:
-    """住民の頭数。融合した住民は、控えている元の住民の人数で数える。
+def stashed_sources(resident: dict[str, Any]) -> list[dict[str, Any]]:
+    """融合した住民が控えている住民の控えを、重ねた融合の内側まですべて返す。
 
-    融合を解くと元の住民が全員戻るので、人数の上限はこの数で見る。
+    重ねた融合では、融合した住民を丸ごと控える(その中にさらに控えがある)。
+    並びは、直接の控え、その内側の控え、の順。
     """
-    return sum(max(1, len(fusion_sources(resident))) for resident in state["residents"])
+    found: list[dict[str, Any]] = []
+    for source in fusion_sources(resident):
+        found.append(source)
+        found.extend(stashed_sources(source["resident"]))
+    return found
+
+
+def fusion_originals(resident: dict[str, Any]) -> list[dict[str, Any]]:
+    """融合した住民の中にいる、融合していない元の住民の控え(重ねた融合は奥まで開く)。
+
+    weight は外側の割合を掛け合わせた値(端数あり)。控えの中身は写さず、読むだけに使う。
+    """
+    found: list[dict[str, Any]] = []
+    for source in fusion_sources(resident):
+        share = float(source.get("weight") or 0)
+        inner = fusion_originals(source["resident"])
+        if not inner:
+            found.append({**source, "weight": share})
+            continue
+        found.extend(
+            {**item, "weight": share * float(item.get("weight") or 0) / 100}
+            for item in inner
+        )
+    return found
+
+
+def head_count(state: dict[str, Any]) -> int:
+    """住民の頭数。融合した住民は、中にいる元の住民の人数で数える。
+
+    融合を解いていくと元の住民が全員戻るので、人数の上限はこの数で見る。
+    """
+    return sum(
+        max(1, len(fusion_originals(resident))) for resident in state["residents"]
+    )
 
 
 def known_resident_ids(state: dict[str, Any]) -> set[str]:
-    """いまの住民と、融合した住民が控えている元の住民の id。
+    """いまの住民と、融合した住民が控えている住民(重ねた融合の内側も)の id。
 
     控えている住民は融合を解くと戻るので、同じ id の住民は加えられない。
     """
@@ -1025,7 +1059,7 @@ def known_resident_ids(state: dict[str, Any]) -> set[str]:
     for resident in state["residents"]:
         ids.add(str(resident["id"]))
         ids.update(
-            str(source["resident"].get("id")) for source in fusion_sources(resident)
+            str(source["resident"].get("id")) for source in stashed_sources(resident)
         )
     return ids
 
