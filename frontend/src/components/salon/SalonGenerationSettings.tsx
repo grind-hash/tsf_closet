@@ -77,14 +77,15 @@ export default function SalonGenerationSettings({
                   label: t("settings.novelaiImageModelSfw"),
                 })}
           </p>
-          {settingsState.novelaiTier === 3 && (
-            <>
-              <NovelaiTextModelField />
-              <p className="salon-generation__note">
-                {t("salon.generation.textModelHint")}
-              </p>
-            </>
-          )}
+          {settingsState.novelaiTier === 3 &&
+            !settingsState.nanogptTextInUse && (
+              <>
+                <NovelaiTextModelField />
+                <p className="salon-generation__note">
+                  {t("salon.generation.textModelHint")}
+                </p>
+              </>
+            )}
         </div>
       )}
     </div>

@@ -7,7 +7,7 @@ import NanoGptUsageBar from "./NanoGptUsageBar";
 
 const settings = vi.hoisted(() => ({
   value: {
-    state: { nanogptInUse: true },
+    state: { nanogptInUse: true, nanogptImageInUse: true },
     nanogpt: {
       usage: null as unknown,
       referenceUsd: 0,
@@ -58,7 +58,7 @@ function usage(overrides: Partial<NanogptUsage> = {}): NanogptUsage {
 beforeEach(async () => {
   await i18n.changeLanguage("ja");
   settings.value = {
-    state: { nanogptInUse: true },
+    state: { nanogptInUse: true, nanogptImageInUse: true },
     nanogpt: {
       usage: usage(),
       referenceUsd: 0.12,
@@ -85,6 +85,25 @@ describe("NanoGptUsageBar", () => {
     expect(screen.getByTestId("nanogpt-usage-charged").textContent).toBe(
       "請求 $0.00",
     );
+  });
+
+  it("絵を NanoGPT で描かない構成では、画像の残りも枠切れの知らせも出さない", () => {
+    // 絵だけ NovelAI で描く構成。NanoGPT の画像の枠は生成に関わらない
+    settings.value.state.nanogptImageInUse = false;
+    settings.value.nanogpt.usage = usage({
+      daily_images: {
+        used: 100,
+        limit: 100,
+        remaining: 0,
+        reset_at: new Date(2026, 11, 8, 9, 0).getTime(),
+      },
+    });
+    render(<NanoGptUsageBar />);
+    expect(screen.getByTestId("nanogpt-usage-tokens").textContent).toBe(
+      "入力 10.5K / 60M（今週）",
+    );
+    expect(screen.queryByTestId("nanogpt-usage-images")).toBeNull();
+    expect(screen.queryByText(/今日の画像の枠を使い切りました/)).toBeNull();
   });
 
   it("NanoGPT を使わない構成では出さない", () => {

@@ -39,6 +39,8 @@ export interface NanogptUsageView {
   loading: boolean;
   tokens: NanogptQuotaView | null;
   images: NanogptQuotaView | null;
+  /** 画像を NanoGPT で描く構成か。そうでなければ、画像の枠は生成に関わらない */
+  imagesInUse: boolean;
   /** 従量課金に換算した参考額 */
   reference: string;
   /** 実際に請求された額 */
@@ -52,6 +54,7 @@ export function useNanogptUsageView(): NanogptUsageView {
   const { state, nanogpt } = useSettings();
   const { usage, referenceUsd, chargedUsd, resetCost } = nanogpt;
   const visible = state.nanogptInUse;
+  const imagesInUse = state.nanogptImageInUse;
 
   return useMemo(() => {
     const weekly = usage?.weekly_input_tokens ?? null;
@@ -93,7 +96,8 @@ export function useNanogptUsageView(): NanogptUsageView {
     }
     // 残高からも支払えるキーでは、枠を使い切ったあとも生成が続き、料金がかかる
     const overflow = usage?.subscription_only === false;
-    if (images?.exhausted) {
+    // 絵を NanoGPT で描かない構成(絵だけ NovelAI など)では、画像の枠が尽きても生成は止まらない
+    if (imagesInUse && images?.exhausted) {
       notices.push({
         kind: overflow ? "warning" : "error",
         text: t(
@@ -121,10 +125,11 @@ export function useNanogptUsageView(): NanogptUsageView {
       loading: visible && usage === null,
       tokens,
       images,
+      imagesInUse,
       reference: formatNanogptUsd(referenceUsd),
       charged: formatNanogptUsd(chargedUsd),
       notices,
       resetCost,
     };
-  }, [chargedUsd, referenceUsd, resetCost, t, usage, visible]);
+  }, [chargedUsd, imagesInUse, referenceUsd, resetCost, t, usage, visible]);
 }

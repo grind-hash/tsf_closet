@@ -84,14 +84,14 @@ function sameTotals(a: NanogptCostTotals, b: NanogptCostTotals): boolean {
 export function useNanogptStatus(
   inUse: boolean,
   imageProvider: ImageProvider,
-  /** 画像を NanoGPT で生成する構成か(バックエンドの設定の応答から) */
-  imageInUse = false,
+  /** 文章か画像を NanoGPT で生成する構成か(バックエンドの設定の応答から)。同意を確かめる対象 */
+  generationInUse = false,
 ): NanogptStatus {
   const [consentGiven, setConsentGiven] = useState(() =>
     hasApiKeyConsent("nanogpt"),
   );
   // 同意の前は、キーを使う通信(利用状況の読み込み)をしない
-  const consentRequired = imageInUse && !consentGiven;
+  const consentRequired = generationInUse && !consentGiven;
   const consentRequiredRef = useRef(consentRequired);
   consentRequiredRef.current = consentRequired;
   const active = inUse && !consentRequired;

@@ -12,7 +12,8 @@ interface NanoGptUsageBarProps {
 
 /**
  * NanoGPT の利用状況(今週の入力トークン・今日の画像の残り・料金)。
- * NanoGPT へ生成を送る構成のときだけ出す。
+ * NanoGPT へ生成を送る構成のときだけ出す。今日の画像の残りは、画像を NanoGPT で描く
+ * 構成のときだけ出す。
  */
 export default function NanoGptUsageBar({
   variant = "bar",
@@ -56,7 +57,7 @@ export default function NanoGptUsageBar({
             })}
           </span>
         )}
-        {images && (
+        {view.imagesInUse && images && (
           <span
             className={`nanogpt-usage__item${images.exhausted ? " is-exhausted" : ""}`}
             title={t("gameplay.nanogptImagesTitle", {

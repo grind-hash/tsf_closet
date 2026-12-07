@@ -229,7 +229,7 @@ export const settings = {
     "When Play Memory is enabled, automatic memory is generated after each chat, so completion may take 5 seconds or more longer than before.",
   nanogptSection: "NanoGPT",
   nanogptSectionNote:
-    "Settings for generating with a NanoGPT subscription (a weekly input token allowance for text and a daily image allowance). They are used when TSF Closet runs as the NanoGPT edition, or when NanoGPT is chosen under “Auxiliary text generation”.",
+    "Settings for generating with a NanoGPT subscription (a weekly input token allowance for text and a daily image allowance). They are used when TSF Closet generates text or images with NanoGPT, or when NanoGPT is chosen under “Auxiliary text generation”.",
   nanogptProviderName: "NanoGPT (NanoGPT API)",
   nanogpt: {
     status: "Connection and usage",

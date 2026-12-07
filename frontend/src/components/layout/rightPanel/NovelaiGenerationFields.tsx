@@ -142,11 +142,16 @@ export function NovelaiPromptFields() {
   );
 }
 
-/** NovelAI のテキストモデル(Opus のみ。それ以外のプランでは何も描かない) */
+/**
+ * NovelAI のテキストモデル(Opus のみ。それ以外のプランでは何も描かない)。
+ * 文章を NanoGPT で生成する構成(絵だけ NovelAI で描く)では NovelAI へ文章を送らないので出さない。
+ */
 export function NovelaiTextModelField() {
   const { t } = useTranslation();
   const { state: settingsState, setNovelaiTextModel } = useSettings();
-  if (settingsState.novelaiTier !== 3) return null;
+  if (settingsState.novelaiTier !== 3 || settingsState.nanogptTextInUse) {
+    return null;
+  }
 
   return (
     <div className="right-panel__form-group">

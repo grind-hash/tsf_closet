@@ -63,8 +63,10 @@ export default function RightPanel({
           <NovelaiSettingsSection onOpenInpaintModal={onOpenInpaintModal} />
         )}
 
-        {/* NanoGPT のモデルの選択 - 画像の生成元が NanoGPT のときだけ表示 */}
-        {isNanoGPT && <NanoGptSettingsSection />}
+        {/* NanoGPT のモデルの選択 - 文章か画像を NanoGPT で生成する構成で表示 */}
+        {(isNanoGPT || settingsState.nanogptTextInUse) && (
+          <NanoGptSettingsSection />
+        )}
 
         {/* プロンプトプレビューセクション */}
         {gameState.stats?.enablePromptPreview &&

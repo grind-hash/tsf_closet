@@ -4,13 +4,14 @@ import { useSettings } from "../../contexts/SettingsContext";
 import ApiKeyConsentModal from "../ApiKeyConsentModal";
 
 /**
- * NanoGPT 版(画像を NanoGPT で生成する構成)の、API キー利用の同意。
+ * NanoGPT で文章か画像を生成する構成の、API キー利用の同意。
+ * 絵だけ NovelAI で描く構成では、文章の生成に使うことだけを伝える。
  * 同意が済むまで出し、断ったときは再読み込みを案内して先へ進ませない。
  * どの画面を開いても確かめるので、アプリに 1 つだけ置く。
  */
 export default function NanoGptConsentGate() {
   const { t } = useTranslation();
-  const { nanogpt } = useSettings();
+  const { state, nanogpt } = useSettings();
   const [declined, setDeclined] = useState(false);
 
   if (!nanogpt.consentRequired) return null;
@@ -37,6 +38,7 @@ export default function NanoGptConsentGate() {
   return (
     <ApiKeyConsentModal
       provider="nanogpt"
+      textOnly={!state.nanogptImageInUse}
       onConsent={nanogpt.acceptConsent}
       onDecline={() => setDeclined(true)}
     />

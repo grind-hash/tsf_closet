@@ -227,7 +227,7 @@ export const settings = {
     "プレイメモを有効にすると、チャットごとに自動メモを生成するため、従来より完了まで5秒以上長くかかる場合があります。",
   nanogptSection: "NanoGPT",
   nanogptSectionNote:
-    "NanoGPT のサブスクリプション（文章は週ごとの入力トークン、画像は 1 日ごとの枚数の枠）で生成するための設定です。NanoGPT 版で起動しているとき、または「補助の文章生成」の送り先に NanoGPT を選んでいるときに使われます。",
+    "NanoGPT のサブスクリプション（文章は週ごとの入力トークン、画像は 1 日ごとの枚数の枠）で生成するための設定です。NanoGPT で文章か画像を生成する構成のとき、または「補助の文章生成」の送り先に NanoGPT を選んでいるときに使われます。",
   nanogptProviderName: "NanoGPT (NanoGPT API)",
   nanogpt: {
     status: "接続と利用状況",

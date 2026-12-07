@@ -3,6 +3,7 @@
  * 設定画面「NanoGPT」と通常プレイの右パネルで共用する。見た目(クラス名)は置く場所が決める。
  */
 import { useTranslation } from "react-i18next";
+import { useSettings } from "../../contexts/SettingsContext";
 import type { NanogptSettingsData } from "../../hooks/useNanogptSettings";
 
 interface NanoGptModelSelectProps {
@@ -99,6 +100,9 @@ export function NanoGptImageModelSelect({
 /** 文章モデルの注記(入力トークンの倍率・絵を読むモデル・成人向けの扱い) */
 export function useNanogptTextModelNote(data: NanogptSettingsData): string {
   const { t } = useTranslation();
+  const { state } = useSettings();
+  // いまの絵を読むのは、画像を NanoGPT で描く構成だけ(NovelAI で描く構成では読まない)
+  const readsPicture = state.imageProvider === "nanogpt";
   const models = data.models?.text_models ?? [];
   const visionModel = models.find(
     (model) => model.id === data.models?.vision_model,
@@ -112,7 +116,7 @@ export function useNanogptTextModelNote(data: NanogptSettingsData): string {
           multiplier: selected.input_multiplier,
         })
       : "",
-    visionModel && selected && !selected.vision
+    readsPicture && visionModel && selected && !selected.vision
       ? t(
           visionModel.input_multiplier > 1
             ? "settings.nanogpt.visionNoteMultiplier"

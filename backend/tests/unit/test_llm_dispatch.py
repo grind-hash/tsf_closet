@@ -489,6 +489,36 @@ async def test_nanogpt_image_prompt_without_a_picture_uses_the_text_model(
     assert isinstance(user["content"], str)
 
 
+async def test_novelai_picture_prompt_is_written_by_nanogpt_without_the_picture(
+    service, nanogpt, monkeypatch
+) -> None:
+    svc, fakes = service
+    # 絵だけ NovelAI で描く構成(文章は NanoGPT)。絵のタグづくりも NanoGPT で行い、
+    # NovelAI の文章 API へは送らない。いまの絵は読ませない
+    monkeypatch.setattr(settings, "image_provider", "novelai")
+    monkeypatch.setattr(settings, "image_description_provider", "novelai")
+    nanogpt_config.set_nanogpt_config(text_model="z-ai/glm-4.7")
+    nanogpt.chat_content = "  1girl, red dress  "
+
+    generated = await svc.generate_novelai_image_prompt(
+        instruction="赤いドレス",
+        previous_prompt="1girl, white shirt",
+        novelai_model_override="glm-4-6",
+        image_bytes=_png_bytes(),
+    )
+
+    assert generated == "1girl, red dress"
+    [body] = nanogpt.bodies(NANOGPT_CHAT_PATH)
+    assert body["model"] == "z-ai/glm-4.7"
+    system, user = body["messages"]
+    # NovelAI 向けのタグづくりの指示のまま(NanoGPT の画像向けの規則は足さない)
+    assert "It never sees the previous picture" not in system["content"]
+    assert "trust the image" not in system["content"]
+    assert isinstance(user["content"], str)
+    assert "1girl, white shirt" in user["content"]
+    _assert_only_nanogpt_was_called(fakes)
+
+
 async def test_nanogpt_image_prompt_retries_once_without_the_picture(
     service, nanogpt, monkeypatch
 ) -> None:

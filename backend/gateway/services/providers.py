@@ -162,11 +162,15 @@ def novelai_text_in_use() -> bool:
     """いまの構成で NovelAI へ文章生成を送ることがあるか。
 
     文章生成のプロバイダーが NovelAI のときに加え、画像が NovelAI のときも
-    画像用のタグへの変換を NovelAI の文章 API で行う。
+    画像用のタグへの変換を NovelAI の文章 API で行う。ただし文章生成のプロバイダーが
+    NanoGPT の構成では、その変換も NanoGPT で行う(route_text_provider)ので送らない。
     """
+    text_provider = resolve_text_provider()
+    if text_provider is Provider.NOVELAI:
+        return True
     return (
-        resolve_text_provider() is Provider.NOVELAI
-        or resolve_image_provider() is Provider.NOVELAI
+        resolve_image_provider() is Provider.NOVELAI
+        and text_provider is not Provider.NANOGPT
     )
 
 
@@ -187,9 +191,15 @@ def nanogpt_in_use() -> bool:
 def nanogpt_image_in_use() -> bool:
     """画像を NanoGPT で生成する構成か(NanoGPT 版)。
 
-    画面は、この構成のときに NanoGPT の API キー利用の同意を確かめる。
+    画面は、この構成か nanogpt_text_in_use の構成のときに、NanoGPT の API キー利用の
+    同意を確かめる。
     """
     return resolve_image_provider() is Provider.NANOGPT
+
+
+def nanogpt_text_in_use() -> bool:
+    """文章を NanoGPT で生成する構成か(NanoGPT 版と、絵だけ NovelAI で描く構成)。"""
+    return resolve_text_provider() is Provider.NANOGPT
 
 
 def nanogpt_prompt_chain_enabled() -> bool:
@@ -227,9 +237,16 @@ def route_text_provider(provider: Provider, *, aux: bool = False) -> Provider:
     設定画面「補助の文章生成」で選んだ送り先を返す。選んでいない、または
     選んだ送り先の設定が無くなっているときは provider のまま(勝手に別の
     プロバイダーへは回さない)。
+
+    文章生成のプロバイダーが NanoGPT の構成(絵だけ NovelAI で描く)では、画像が
+    NovelAI のために NovelAI の文章 API へ向かう補助の生成(絵のタグづくり・実績の
+    分類・性別適合の判定)も NanoGPT で行う。文章の送り先として選ばれているのが
+    NanoGPT なので、「補助の文章生成」の設定によらない。
     """
     if provider is not Provider.NOVELAI or not (aux or in_aux_text_scope()):
         return provider
+    if resolve_text_provider() is Provider.NANOGPT:
+        return Provider.NANOGPT
     chosen = aux_text_provider_setting()
     if chosen and chosen in aux_text_provider_options():
         return Provider(chosen)

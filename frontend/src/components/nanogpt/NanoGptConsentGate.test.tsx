@@ -12,6 +12,7 @@ import NanoGptConsentGate from "./NanoGptConsentGate";
 
 const settings = vi.hoisted(() => ({
   value: {
+    state: { nanogptImageInUse: true },
     nanogpt: { consentRequired: true, acceptConsent: vi.fn() },
   },
 }));
@@ -25,6 +26,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("ja");
   window.localStorage.clear();
   settings.value = {
+    state: { nanogptImageInUse: true },
     nanogpt: { consentRequired: true, acceptConsent: vi.fn() },
   };
 });
@@ -50,6 +52,25 @@ describe("NanoGptConsentGate", () => {
     expect(dialog.textContent).toContain("Subscription only");
     expect(dialog.textContent).not.toContain("NovelAI");
     expect(dialog.textContent).not.toContain("Anlas");
+  });
+
+  it("NanoGPT 版では、画像の生成と文章の生成の両方の用途を出す", () => {
+    render(<NanoGptConsentGate />);
+    const dialog = screen.getByTestId("api-key-consent-nanogpt");
+    expect(dialog.textContent).toContain("画像生成");
+    expect(dialog.textContent).toContain("立ち絵を生成します");
+    expect(dialog.textContent).toContain("いまの絵をNanoGPTへ送って");
+  });
+
+  it("絵だけ NovelAI で描く構成では、文章の生成に使うことだけを出す", () => {
+    settings.value.state.nanogptImageInUse = false;
+    render(<NanoGptConsentGate />);
+    const dialog = screen.getByTestId("api-key-consent-nanogpt");
+    expect(dialog.textContent).toContain("利用状況の取得");
+    expect(dialog.textContent).toContain("絵はNovelAIで生成します");
+    // 絵を NanoGPT で描く・絵を NanoGPT へ送る、という用途は出さない
+    expect(dialog.textContent).not.toContain("立ち絵を生成します");
+    expect(dialog.textContent).not.toContain("NanoGPTへ送");
   });
 
   it("「同意して続行」で同意を覚え、同意したことを伝える", () => {

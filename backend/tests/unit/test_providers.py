@@ -18,6 +18,7 @@ from gateway.services.providers import (
     nanogpt_image_in_use,
     nanogpt_in_use,
     nanogpt_text_configured,
+    nanogpt_text_in_use,
     normalize_provider,
     resolve_decision_transport,
     resolve_image_description_provider,
@@ -171,7 +172,6 @@ def test_nanogpt_in_use_follows_every_generation_role(monkeypatch) -> None:
 
 
 def test_nanogpt_image_in_use_follows_only_the_image_provider(monkeypatch) -> None:
-    # 文章だけを NanoGPT へ送る構成は、NanoGPT 版(同意を確かめる対象)に数えない
     monkeypatch.setattr(settings, "image_provider", "novelai")
     for name in ("feeling_provider", "image_description_provider"):
         monkeypatch.setattr(settings, name, "nanogpt")
@@ -180,6 +180,20 @@ def test_nanogpt_image_in_use_follows_only_the_image_provider(monkeypatch) -> No
 
     monkeypatch.setattr(settings, "image_provider", "nanogpt")
     assert nanogpt_image_in_use() is True
+
+
+def test_nanogpt_text_in_use_follows_only_the_text_provider(monkeypatch) -> None:
+    # 絵だけ NovelAI で描く構成も、文章は NanoGPT で生成している
+    monkeypatch.setattr(settings, "image_provider", "novelai")
+    monkeypatch.setattr(settings, "image_description_provider", "novelai")
+    monkeypatch.setattr(settings, "feeling_provider", "nanogpt")
+    assert nanogpt_text_in_use() is True
+    assert nanogpt_image_in_use() is False
+
+    # 文章が NovelAI なら、画像が NanoGPT でも数えない
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    monkeypatch.setattr(settings, "feeling_provider", "novelai")
+    assert nanogpt_text_in_use() is False
 
 
 def test_nanogpt_does_not_turn_on_the_openrouter_cost_tracking(monkeypatch) -> None:

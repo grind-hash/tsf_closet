@@ -51,6 +51,7 @@ const api = vi.hoisted(() => ({
 const settings = vi.hoisted(() => ({
   value: {
     state: {
+      imageProvider: "nanogpt",
       userSettingsLoaded: true,
       nanogptTextModel: "z-ai/glm-5.4" as string | null,
       nanogptImageModel: "chroma" as string | null,
@@ -79,6 +80,7 @@ beforeEach(async () => {
   api.updateUserSettings.mockReset();
   settings.value = {
     state: {
+      imageProvider: "nanogpt",
       userSettingsLoaded: true,
       nanogptTextModel: "z-ai/glm-5.4",
       nanogptImageModel: "chroma",
@@ -86,6 +88,7 @@ beforeEach(async () => {
     // SettingsContext と同じく、保存後の設定から選んでいるモデルを映す
     syncNanogptStatus: vi.fn((saved: SavedSettings) => {
       settings.value.state = {
+        imageProvider: "nanogpt",
         userSettingsLoaded: true,
         nanogptTextModel: saved.nanogpt_text_model,
         nanogptImageModel: saved.nanogpt_image_model,
@@ -199,9 +202,24 @@ describe("NanoGptSettingsSection", () => {
     consoleError.mockRestore();
   });
 
+  it("絵だけ NovelAI で描く構成では、文章モデルの欄だけを出す", async () => {
+    settings.value.state.imageProvider = "novelai";
+    render(<NanoGptSettingsSection />);
+    await waitFor(() => expect(textSelect().disabled).toBe(false));
+
+    expect(textSelect().value).toBe("z-ai/glm-5.4");
+    expect(screen.queryByTestId("right-panel-nanogpt-image-model")).toBeNull();
+    const section = screen.getByTestId("right-panel-nanogpt");
+    // 絵は NovelAI で描くので、描き変えや絵を読む話は出さない
+    expect(section.textContent).not.toContain("描き変えられるのは");
+    expect(section.textContent).not.toContain("絵を読");
+    expect(section.textContent).toContain("次の生成から使います");
+  });
+
   it("バックエンドの設定を読み込むまで、モデルの一覧を読まない", async () => {
     // 同意が要るかどうかは、設定を読み込むまで分からない
     settings.value.state = {
+      imageProvider: "nanogpt",
       userSettingsLoaded: false,
       nanogptTextModel: null,
       nanogptImageModel: null,
@@ -214,6 +232,7 @@ describe("NanoGptSettingsSection", () => {
 
     // 読み込みが済み、同意も要らなければ読む
     settings.value.state = {
+      imageProvider: "nanogpt",
       userSettingsLoaded: true,
       nanogptTextModel: "z-ai/glm-5.4",
       nanogptImageModel: "chroma",

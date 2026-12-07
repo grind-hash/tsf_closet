@@ -147,9 +147,9 @@
 - `ConfirmDialog`: 確認ダイアログの共通部品（`title` / 本文 `children` / `confirmLabel` / `cancelLabel` / `onConfirm({doNotShowAgain})` / `onCancel`。`doNotShowAgainLabel` でチェック欄、`busy` で処理中の無効化、`dismissible` でオーバーレイ・Escape キャンセル、`confirmDisabled` で確定だけ無効化）。ボタンは左キャンセル・右確定。CSS は `confirm-dialog*`。画面ごとにモーダルをインライン実装しない
 - `AnlasConfirmDialog`: Anlas 追加消費の確認（`gameplay.anlas*` の見出し・文言と抑止チェック）。通常ゲームの精密参照 / V5 上限、Adventure の開始・ターン・V5 上限、Prompt Expander の精密参照 / V5 上限で共用。抑止の保存先（sessionStorage キー）は呼び出し側
 - `ImageBatchConfirmDialog`: NanoGPT で 1 回の操作が 2 枚以上の画像を生成する前の確認（`gameplay.imageBatch*`。抑止は sessionStorage `nanogpt_image_batch_confirm_suppressed`、残りを超えるときは抑止していても出す）。`main.tsx` の `ImageBatchConfirmHost` が 1 か所で描画し、呼び出し側は `useSettings().nanogpt.confirmImageBatch()` の結果を待つ（箱庭の `guardImageGeneration`、Adventure の `submitTurn` / `startOpening`、キャラチャットの `generateExpressions`）。すでに枚数を出している確認ダイアログ（箱庭の住民タブ・掟タブ・設定タブ）は `components/nanogpt/NanoGptBatchQuota` で今日の残りの行を足し、`{ batchConfirmed: true }` を渡して確認を重ねない
-- `components/nanogpt/NanoGptUsageBar`: NanoGPT の今週の入力トークン・今日の画像の残り・料金の表示。`MainLayout` の本文の上端に 1 か所だけ置く（Adventure のプレイ画面も同じ帯で、HUD には重ねて出さない）。NanoGPT を使わない構成では何も描画しない
+- `components/nanogpt/NanoGptUsageBar`: NanoGPT の今週の入力トークン・今日の画像の残り・料金の表示。`MainLayout` の本文の上端に 1 か所だけ置く（Adventure のプレイ画面も同じ帯で、HUD には重ねて出さない）。NanoGPT を使わない構成では何も描画しない。画像の残りと枠切れの知らせは、絵を NanoGPT で描く構成（`nanogptImageInUse`）のときだけ出す
 - `components/nanogpt/NanoGptResetCostConfirm`: 料金の表示を 0 に戻す前の確認。戻すボタンを置く場所（上端の帯・設定画面「NanoGPT」）で共用する
-- `components/nanogpt/NanoGptConsentGate`: NanoGPT の API キーの利用への同意。画像のプロバイダーが NanoGPT（`/api/settings/user` の `nanogpt_image_in_use`）で、まだ同意していないときに `ApiKeyConsentModal`（`provider="nanogpt"`、文面は `apiKeyConsent.nanogpt.*`）を出す。`main.tsx` に 1 か所だけ置く。同意は localStorage `nanogpt_api_key_consent`（NovelAI の `novelai_api_key_consent` とは別）。同意するまで `useNanogptStatus` は利用状況を読まない（`consentRequired` / `acceptConsent`）
+- `components/nanogpt/NanoGptConsentGate`: NanoGPT の API キーの利用への同意。文章か画像を NanoGPT で生成する構成（`/api/settings/user` の `nanogpt_image_in_use` か `nanogpt_text_in_use`）で、まだ同意していないときに `ApiKeyConsentModal`（`provider="nanogpt"`、文面は `apiKeyConsent.nanogpt.*`）を出す。絵だけ NovelAI で描く構成では `textOnly` を渡し、文章の生成だけを伝える。`main.tsx` に 1 か所だけ置く。同意は localStorage `nanogpt_api_key_consent`（NovelAI の `novelai_api_key_consent` とは別）。同意するまで `useNanogptStatus` は利用状況を読まない（`consentRequired` / `acceptConsent`）
 - `components/attributes/AttributePresetSaveDialog`: 属性プリセット名の入力ダイアログ（右パネル / 人物パネル共用）
 
 ## UI構成
@@ -173,7 +173,7 @@ components/
 
   layout/
     MainLayout.tsx            サイドバー・右パネルの枠(開閉トグル `.main-layout__toggle-right`)
-    RightPanel.tsx            通常プレイの右パネル。表示条件と並び順だけを持ち、中身は rightPanel/ 配下(AivisEngineSection / AttributesSection / ClothingLayersSection / NovelaiSettingsSection(+ PromptBuilderPanel / PreciseReferencesPanel) / NanoGptSettingsSection(画像の生成元が NanoGPT のときの文章モデル・画像モデルの選択。選択欄は設定画面と共用の components/nanogpt/NanoGptModelSelect) / PromptPreviewSection / LanguageSection / SettingsSummarySection)。状態は hooks の useAivisEngine / usePromptBuilder(localStorage `prompt_builder`、`composePromptBuilderText`) / usePromptPreview / usePreciseReferenceDropZone
+    RightPanel.tsx            通常プレイの右パネル。表示条件と並び順だけを持ち、中身は rightPanel/ 配下(AivisEngineSection / AttributesSection / ClothingLayersSection / NovelaiSettingsSection(+ PromptBuilderPanel / PreciseReferencesPanel) / NanoGptSettingsSection(画像の生成元が NanoGPT のときの文章モデル・画像モデルの選択。文章だけ NanoGPT の構成(`nanogptTextInUse`)では文章モデルだけを出し、NovelAI のテキストモデルの欄は出さない。選択欄は設定画面と共用の components/nanogpt/NanoGptModelSelect) / PromptPreviewSection / LanguageSection / SettingsSummarySection)。状態は hooks の useAivisEngine / usePromptBuilder(localStorage `prompt_builder`、`composePromptBuilderText`) / usePromptPreview / usePreciseReferenceDropZone
 
   adventure/
     AdventureScreen.tsx       /adventure（Hub）と /adventure/:runId（Play）の切り替えと CSS の読み込みだけ

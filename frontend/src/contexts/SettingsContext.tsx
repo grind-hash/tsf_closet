@@ -300,6 +300,10 @@ export interface SettingsState {
   // 画像を NanoGPT で生成する構成か(NanoGPT 版。バックエンドの nanogpt_image_in_use)。
   // API キー利用の同意を確かめるかを決める。localStorage には書かない
   nanogptImageInUse: boolean;
+  // 文章を NanoGPT で生成する構成か(バックエンドの nanogpt_text_in_use)。絵だけ NovelAI で
+  // 描く構成でも真。API キー利用の同意と、右パネルの文章モデルの欄を出すかを決める。
+  // localStorage には書かない
+  nanogptTextInUse: boolean;
   // サーバーに NANOGPT_API_KEY があるか。localStorage には書かない
   nanogptConfigured: boolean;
   // NanoGPT で選んでいる文章モデル・画像モデルの ID(バックエンドの users に保存した値)。
@@ -393,6 +397,7 @@ type SettingsAction =
       payload: {
         inUse: boolean;
         imageInUse: boolean;
+        textInUse: boolean;
         configured: boolean;
         imageEditSupported: boolean;
         textModel: string | null;
@@ -484,6 +489,7 @@ export const defaultState: SettingsState = {
   novelaiTextInUse: false,
   nanogptInUse: false,
   nanogptImageInUse: false,
+  nanogptTextInUse: false,
   nanogptConfigured: false,
   nanogptTextModel: null,
   nanogptImageModel: null,
@@ -684,6 +690,7 @@ function settingsReducer(
         ...state,
         nanogptInUse: action.payload.inUse,
         nanogptImageInUse: action.payload.imageInUse,
+        nanogptTextInUse: action.payload.textInUse,
         nanogptConfigured: action.payload.configured,
         imageEditSupported: action.payload.imageEditSupported,
         nanogptTextModel: action.payload.textModel,
@@ -827,6 +834,7 @@ function nanogptStatusFrom(
   SettingsState,
   | "nanogptInUse"
   | "nanogptImageInUse"
+  | "nanogptTextInUse"
   | "nanogptConfigured"
   | "imageEditSupported"
   | "nanogptTextModel"
@@ -835,6 +843,7 @@ function nanogptStatusFrom(
   return {
     nanogptInUse: data.nanogpt_in_use ?? false,
     nanogptImageInUse: data.nanogpt_image_in_use ?? false,
+    nanogptTextInUse: data.nanogpt_text_in_use ?? false,
     nanogptConfigured: data.nanogpt_configured ?? false,
     // 返さない旧サーバーでは、これまでどおり描き変えられるものとして扱う
     imageEditSupported: data.image_edit_supported ?? true,
@@ -916,7 +925,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const nanogpt = useNanogptStatus(
     state.nanogptInUse,
     state.imageProvider,
-    state.nanogptImageInUse,
+    // 文章だけを NanoGPT で生成する構成(絵は NovelAI)でも、API キー利用の同意を確かめる
+    state.nanogptImageInUse || state.nanogptTextInUse,
   );
 
   // 初回ロード時にバックエンドから画像プロバイダーを取得
@@ -1070,6 +1080,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         nanogptImageInUse: _ignored21,
         nanogptTextModel: _ignored22,
         nanogptImageModel: _ignored23,
+        nanogptTextInUse: _ignored24,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1623,6 +1634,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       payload: {
         inUse: status.nanogptInUse,
         imageInUse: status.nanogptImageInUse,
+        textInUse: status.nanogptTextInUse,
         configured: status.nanogptConfigured,
         imageEditSupported: status.imageEditSupported,
         textModel: status.nanogptTextModel,

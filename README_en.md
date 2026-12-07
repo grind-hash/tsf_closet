@@ -276,6 +276,7 @@ Text generation (mood text) can also be switched via `FEELING_PROVIDER`.
 > - Qwen Image is the only image model that can redraw from the current image. With the other image models, in normal play a vision-capable model (GLM 5.4) looks at the current image and writes the prompt for the next one.
 > - Inpainting, precise reference, scenery images, and Prompt Expander are not available with NanoGPT.
 > - In the NovelAI package, setting `NANOGPT_API_KEY` lets you choose NanoGPT as the destination under "Auxiliary text generation" in Settings.
+> - In the NovelAI package, setting `NANOGPT_API_KEY` and changing only `FEELING_PROVIDER` to `nanogpt` (leave `IMAGE_PROVIDER` and `IMAGE_DESCRIPTION_PROVIDER` as `novelai`) generates all text with NanoGPT and the pictures with NovelAI. The image tags are written by NanoGPT too, so NovelAI receives only image generation and Prompt Expander. Pictures are drawn one per click.
 
 ---
 

@@ -119,6 +119,8 @@ export interface UserSettingsResponse {
   nanogpt_in_use?: boolean;
   /** 画像を NanoGPT で生成する構成か(NanoGPT 版)。読み取り専用 */
   nanogpt_image_in_use?: boolean;
+  /** 文章を NanoGPT で生成する構成か(絵だけ NovelAI で描く構成でも真)。読み取り専用 */
+  nanogpt_text_in_use?: boolean;
   /** サーバーに NANOGPT_API_KEY があるか。読み取り専用 */
   nanogpt_configured?: boolean;
   /** いまの画像の構成で、いまの絵を元に描き変えられるか(衣装の画像を添えられるか)。読み取り専用 */

@@ -276,6 +276,7 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 > - いまの絵を元に描き変えられる画像モデルは Qwen Image だけです。ほかの画像モデルでは、通常プレイのときに絵を読めるモデル (GLM 5.4) がいまの絵を見て次の絵のプロンプトを作ります。
 > - インペイント、精密参照、風景の絵、Prompt Expander は NanoGPT では使えません。
 > - NovelAI 版でも、`NANOGPT_API_KEY` を設定すると、設定画面の「補助の文章生成」の送り先に NanoGPT を選べます。
+> - NovelAI 版で `NANOGPT_API_KEY` を設定し、`FEELING_PROVIDER` だけを `nanogpt` にすると (`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` は `novelai` のまま)、文章はすべて NanoGPT、絵は NovelAI で生成します。絵のタグづくりも NanoGPT で行うので、NovelAI へ送るのは絵の生成と Prompt Expander だけになります。絵は 1 クリックで 1 枚です。
 
 ---
 

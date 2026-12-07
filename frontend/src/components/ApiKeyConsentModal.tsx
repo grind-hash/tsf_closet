@@ -23,12 +23,15 @@ type ProviderTextKey =
 interface ApiKeyConsentModalProps {
   /** どの API キーについての同意か(既定は NovelAI) */
   provider?: ApiKeyConsentProvider;
+  /** NanoGPT で文章だけを生成する構成(絵は NovelAI で描く)。画像生成の用途を出さない */
+  textOnly?: boolean;
   onConsent: () => void;
   onDecline: () => void;
 }
 
 export default function ApiKeyConsentModal({
   provider = "novelai",
+  textOnly = false,
   onConsent,
   onDecline,
 }: ApiKeyConsentModalProps) {
@@ -93,19 +96,25 @@ export default function ApiKeyConsentModal({
               </div>
             </div>
 
-            <div className="consent-modal__usage-item">
-              <span className="consent-modal__usage-icon">🎨</span>
-              <div className="consent-modal__usage-text">
-                <strong>{t("apiKeyConsent.usageImageTitle")}</strong>
-                <span>{own("usageImageDesc")}</span>
+            {!(nanogpt && textOnly) && (
+              <div className="consent-modal__usage-item">
+                <span className="consent-modal__usage-icon">🎨</span>
+                <div className="consent-modal__usage-text">
+                  <strong>{t("apiKeyConsent.usageImageTitle")}</strong>
+                  <span>{own("usageImageDesc")}</span>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="consent-modal__usage-item">
               <span className="consent-modal__usage-icon">💬</span>
               <div className="consent-modal__usage-text">
                 <strong>{t("apiKeyConsent.usageTextTitle")}</strong>
-                <span>{own("usageTextDesc")}</span>
+                <span>
+                  {nanogpt && textOnly
+                    ? t("apiKeyConsent.nanogpt.usageTextOnlyDesc")
+                    : own("usageTextDesc")}
+                </span>
               </div>
             </div>
           </div>
