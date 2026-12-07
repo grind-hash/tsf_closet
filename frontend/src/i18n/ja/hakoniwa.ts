@@ -120,6 +120,8 @@ export const hakoniwa = {
     scene: "場面の絵を生成しています…",
     confrontation: "対面の場面を書いています…",
     reaction: "周りの反応を書いています…",
+    fusion: "融合した姿を生成しています…",
+    memoFusion: "メモに住民の融合が書かれているか確かめています…",
   },
   pending: {
     label: "まだ見ていない場面",
@@ -128,6 +130,8 @@ export const hakoniwa = {
     watchingConfrontation: "対面の場面を書いています…",
     transform: "{{name}}が変身しました。周りの反応はまだ見ていません。",
     reality: "{{name}}の姿が書き換わりました。周りの反応はまだ見ていません。",
+    fusion:
+      "住民が融合して{{name}}になりました。周りの反応はまだ見ていません。",
     watchReaction: "反応を見る",
     watchingReaction: "反応を書いています…",
     reactionNote:
@@ -162,6 +166,8 @@ export const hakoniwa = {
     instruction: "指示: {{text}}",
     confrontationMark: "対面",
     inviteMark: "誘い",
+    fusionMark: "融合",
+    fusionReleaseMark: "融合の解除",
     arcContinue: "物語「{{title}}」の続き",
     arcClimax: "物語「{{title}}」の山場",
     arcUnknown: "続いてきた物語",
@@ -274,6 +280,9 @@ export const hakoniwa = {
     heading: "住民",
     addCustom: "住民を書いて迎える",
     addCharacter: "キャラクターを迎える",
+    full: "住民は{{max}}人までです。",
+    fullFused:
+      "住民は{{max}}人までです。融合した住民は、控えている元の住民の人数で数えます（いま{{count}}人）。",
     mood: "気分",
     playerAffinity: "{{name}}への好感度",
     moodLabels: {
@@ -322,14 +331,15 @@ export const hakoniwa = {
     intimacyCountNoDay: "{{count}}回",
     callsThem: "（「{{address}}」と呼ぶ）",
     tabsLabel: "{{name}}の詳細",
-    tabDirective: "変身・出来事・改変",
+    tabDirective: "変身・出来事・改変・融合",
     tabProfile: "プロフィール",
     tabLooks: "姿・編集",
     editHeading: "住民の設定",
-    modeLabel: "変身・出来事・改変のどれをするか",
+    modeLabel: "変身・出来事・改変・融合のどれをするか",
     modeTransform: "変身",
     modeEvent: "出来事",
     modeReality: "改変",
+    modeFusion: "融合",
     realityHeading: "この住民の常識を書き換える",
     realityPlaceholder:
       "例: ずっと前からメイドとして働いている／昔から神社の巫女をしている",
@@ -460,6 +470,7 @@ export const hakoniwa = {
     heading: "掟",
     note: "同時に有効にできる掟は3枚までです。有効な掟は、次の日からの出来事すべてに効きます。",
     activeCount: "有効 {{count}} / 3",
+    swapNeedsTwo: "入れ替わりは、住民が2人以上いるときに有効にできます。",
     custom: "自作",
     create: "掟を書く",
     edit: "編集",
@@ -879,6 +890,70 @@ export const hakoniwa = {
     cancel: "やめる",
     suppress: "ブラウザを閉じるまで表示しない",
   },
+  fusion: {
+    heading: "ほかの住民と融合する",
+    placeholder:
+      "例: 髪は銀色のロングに、話し方は落ち着いた調子にする（空なら元の住民の特徴を混ぜます）",
+    partnersLabel: "融合する相手（{{max}}人まで）",
+    partnersEmpty: "融合する相手を選んでください。",
+    noCandidates: "この世界にほかの住民がいないため、融合できません。",
+    nameNote:
+      "融合した住民の名前は「{{name}}」になります（割合がいちばん大きい住民の名前。あとから「姿・編集」の編集で直せます）。",
+    selfSwapped:
+      "{{name}}は入れ替わりの最中のため、融合させることも元に戻すこともできません。入れ替わりの掟を外すとできるようになります。",
+    partnerSwapped: "{{names}}は入れ替わりの最中のため、相手に選べません。",
+    useWeights: "割合を指定する",
+    useWeightsHint: "オフなら、均等に混ぜます",
+    weightsLabel: "混ぜる割合",
+    weightOf: "{{name}}の割合",
+    weightsNote:
+      "割合は目安です。名前を引き継ぐ住民・どの住民の特徴を主にするか・気分と好感度の混ぜ方に使います。見た目や性格が数字どおりに混ざるとは限りません。",
+    sourcesHeading: "融合する前の住民",
+    sourceMembers: "融合した住民（{{names}}）",
+    sourceDay: "{{day}}日目の姿",
+    sourceWeight: "{{weight}}%",
+    story: "経歴: {{story}}",
+    memoMissing:
+      "世界のメモから融合の記述がなくなっています。自動では戻りません。戻すときは、この下のボタンで戻してください。",
+    release: "元の住民に戻す",
+    releaseTitle: "元の住民に戻しますか？",
+    releaseConfirm: "戻す",
+    releaseBody:
+      "融合を解いて、{{names}}を融合したときの状態に戻します。融合していた間の会話・好感度・変身・記録は残りません（いまいる場所だけ引き継ぎます）。年代記の出来事は残ります。",
+    releaseStep: "1つ前の姿に戻す",
+    releaseStepTitle: "1つ前の姿に戻しますか？",
+    releaseStepBody:
+      "いちばん新しい融合だけを解いて、{{names}}を融合したときの状態に戻します。{{fused}}は融合した姿のまま戻り、その住民の「融合」からさらに元へ戻せます。融合していた間の会話・好感度・変身・記録は残りません（いまいる場所だけ引き継ぎます）。年代記の出来事は残ります。",
+    releaseAll: "全員を元の住民に戻す",
+    releaseAllTitle: "全員を元の住民に戻しますか？",
+    releaseAllBody:
+      "重ねた融合をすべて解いて、{{names}}をそれぞれが融合したときの状態に戻します。途中の融合した姿（{{fused}}）には戻りません。融合していた間の会話・好感度・変身・記録は残りません（いまいる場所だけ引き継ぎます）。年代記の出来事は残ります。",
+    run: "融合させる",
+    running: "融合した姿を生成しています…",
+    note: "選んだ住民が溶け合って1人の住民になり、立ち絵を1枚生成します。周りの住民の反応も年代記に残ります。融合する前の住民は控えておくので、融合した住民のこの欄から元に戻せます。融合を重ねたときは、1つ前の姿へ戻すことも、全員をまとめて元の住民へ戻すこともできます。",
+    noteLater:
+      "選んだ住民が溶け合って1人の住民になり、立ち絵を1枚生成します。NovelAI を使っているので、周りの反応の場面は融合と同時には作りません。融合のあと「反応を見る」で作れます。融合する前の住民は控えておくので、融合した住民のこの欄から元に戻せます。融合を重ねたときは、1つ前の姿へ戻すことも、全員をまとめて元の住民へ戻すこともできます。",
+    imageFailed:
+      "融合はしましたが、立ち絵を生成できませんでした。「姿・編集」の「いつもの姿を生成」で描き直せます。",
+    badge: "融合",
+    badgeTitle: "{{names}}が融合した住民",
+    removeBody:
+      "この住民は融合した住民です。控えている元の住民{{count}}人（{{names}}）も一緒に外れ、元に戻せなくなります。",
+  },
+  memoFusion: {
+    planning: "メモに住民の融合が書かれているか確かめています…",
+    unread: "このメモに住民の融合が書かれているかは、まだ確かめていません。",
+    read: "融合の記述を読み取る",
+    none: "このメモに住民の融合は書かれていません。",
+    reread: "融合の記述を読み取り直す",
+    heading: "メモに書かれた融合",
+    join: " ＋ ",
+    applied: "融合済み",
+    note: "読み取っただけでは融合しません。「融合させる」を押すと、その組が1人の住民になり、立ち絵を1枚生成します。メモから記述を消しても自動では戻りません（融合した住民の「融合」の欄から元に戻せます）。",
+    reasonMissing: "この世界にいない住民が含まれているため、融合できません。",
+    reasonTooMany: "一度に融合できるのは3人までです。",
+    reasonSwap: "入れ替わりの最中の住民がいるため、融合できません。",
+  },
   errors: {
     invalid_theme:
       "実験テーマの指定が正しくありません（自分で書くテーマは100文字までです）。",
@@ -915,7 +990,8 @@ export const hakoniwa = {
     reaction_not_found:
       "この反応はもう見られません（1日進めると、見ていない反応は見られなくなります）。",
     too_few_residents: "住民は2人以上必要です。",
-    too_many_residents: "住民は10人までです。",
+    too_many_residents:
+      "住民は10人までです（融合した住民は、控えている元の住民の人数で数えます）。",
     too_many_rules: "有効にできる掟は3枚までです。",
     too_many_custom_rules: "自作の掟は20個までです。",
     duplicate_resident: "そのキャラクターはもう住民です。",
@@ -947,6 +1023,22 @@ export const hakoniwa = {
     invalid_touch_part: "触れた部位が正しくありません。",
     empty_message: "メッセージを入力してください。",
     invalid_message: "メッセージは500文字以内で入力してください。",
+    fusion_partners_required: "融合する相手を選んでください。",
+    fusion_too_many_partners: "融合する相手は2人までです。",
+    fusion_in_swap:
+      "入れ替わりの最中の住民は、融合させることも元に戻すこともできません。",
+    fusion_not_fused: "この住民は融合した住民ではありません。",
+    fusion_plan_failed:
+      "融合した姿を作れませんでした。もう一度お試しください。",
+    invalid_fusion_weights: "融合の割合の指定が正しくありません。",
+    invalid_fusion_instruction: "融合の指示は500文字以内で入力してください。",
+    memo_fusion_failed:
+      "世界のメモから融合の記述を読み取れませんでした。もう一度お試しください。",
+    memo_fusion_not_found:
+      "その融合の組が見つかりません。融合の記述を読み取り直してください。",
+    memo_fusion_not_pending: "その組は、いまは融合させられません。",
+    swap_needs_two_residents:
+      "入れ替わりは、住民が2人以上いるときに有効にできます。",
   },
   dismissError: "閉じる",
 };

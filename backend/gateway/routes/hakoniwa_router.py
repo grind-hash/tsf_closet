@@ -28,6 +28,10 @@ from ..schemas.hakoniwa import (
     HakoniwaEventLookPlanResponse,
     HakoniwaFavoriteRequest,
     HakoniwaFurnitureRequest,
+    HakoniwaFusionReleaseRequest,
+    HakoniwaFusionReleaseResponse,
+    HakoniwaFusionRequest,
+    HakoniwaFusionResponse,
     HakoniwaGreetingResponse,
     HakoniwaImageResponse,
     HakoniwaInterventionRequest,
@@ -36,6 +40,8 @@ from ..schemas.hakoniwa import (
     HakoniwaLanguageRequest,
     HakoniwaLookRequest,
     HakoniwaLookResponse,
+    HakoniwaMemoFusionApplyRequest,
+    HakoniwaMemoFusionPlanRequest,
     HakoniwaMemoLookEditRequest,
     HakoniwaMemoLookPlanRequest,
     HakoniwaMemoLookPlanResponse,
@@ -74,6 +80,7 @@ _NOT_FOUND_CODES = {
     "furniture_not_found",
     "invite_not_found",
     "reaction_not_found",
+    "memo_fusion_not_found",
 }
 _UPSTREAM_CODES = {
     "image_generation_failed",
@@ -81,6 +88,8 @@ _UPSTREAM_CODES = {
     "tags_failed",
     "event_generation_failed",
     "event_look_failed",
+    "fusion_plan_failed",
+    "memo_fusion_failed",
 }
 _ERROR_RESPONSES = {
     400: {"model": ErrorResponse},
@@ -813,6 +822,101 @@ async def alter_resident_reality(
         )
     )
     return HakoniwaDayResponse(**result)
+
+
+@router.post(
+    "/worlds/{world_id}/residents/{resident_id}/fusion",
+    response_model=HakoniwaFusionResponse,
+    summary="住民を融合させる",
+    description=(
+        "パスの住民を中心に、partner_ids の住民と 1 人の住民に融合させる。人物像と立ち絵を"
+        "作り、融合とその直後の場面を年代記に積む。元の住民は控えに回り、あとで元に戻せる"
+        "(融合した住民をさらに融合させても、元の住民は全員ぶん控える)"
+    ),
+    responses=_ERROR_RESPONSES,
+)
+async def fuse_residents(
+    world_id: str, resident_id: str, request: HakoniwaFusionRequest
+) -> HakoniwaFusionResponse:
+    result = await _call(
+        hakoniwa_service.fuse(
+            world_id,
+            resident_id,
+            request.partner_ids,
+            instruction=request.instruction,
+            weights=request.weights,
+            language=request.language,
+        )
+    )
+    return HakoniwaFusionResponse(**result)
+
+
+@router.post(
+    "/worlds/{world_id}/residents/{resident_id}/fusion/release",
+    response_model=HakoniwaFusionReleaseResponse,
+    summary="融合を解いて、融合する前の住民に戻す",
+    description=(
+        "控えていた住民を戻す。重ねた融合は1段だけ解き(1つ前の融合した住民と、そのとき"
+        "加わった住民が戻る)、to_originals=true なら融合していない元の住民まで全員戻す。"
+        "住民は控えた時点の状態に戻り、融合している間の会話・好感度・変身は残らない。"
+        "文章も画像も生成しない"
+    ),
+    responses=_ERROR_RESPONSES,
+)
+async def release_fusion(
+    world_id: str, resident_id: str, request: HakoniwaFusionReleaseRequest
+) -> HakoniwaFusionReleaseResponse:
+    result = await _call(
+        hakoniwa_service.release_fusion(
+            world_id,
+            resident_id,
+            request.language,
+            to_originals=request.to_originals,
+        )
+    )
+    return HakoniwaFusionReleaseResponse(**result)
+
+
+@router.post(
+    "/worlds/{world_id}/memo-fusion/plan",
+    response_model=HakoniwaImageResponse,
+    summary="世界のメモの融合を読み取る",
+    description=(
+        "いまの世界のメモに、住民どうしを 1 人に融合させる記述があるかを LLM が読み取り、"
+        "融合の組(world.memo_fusion)を保存する。読み取るだけで融合はさせない。同じメモで"
+        "もう読み取っていれば、また融合を思わせる語が無ければ LLM を呼ばない(force なら"
+        "読み取り直す)"
+    ),
+    responses=_ERROR_RESPONSES,
+)
+async def plan_memo_fusion(
+    world_id: str, request: HakoniwaMemoFusionPlanRequest
+) -> HakoniwaImageResponse:
+    result = await _call(
+        hakoniwa_service.plan_memo_fusion(
+            world_id, request.language, force=request.force
+        )
+    )
+    return HakoniwaImageResponse(**result)
+
+
+@router.post(
+    "/worlds/{world_id}/memo-fusion/apply",
+    response_model=HakoniwaFusionResponse,
+    summary="世界のメモの融合を反映する",
+    description=(
+        "世界のメモから読み取った融合の組(status が pending のもの)を 1 つ反映する。"
+        "世界の常識の書き換えなので、驚きの場面は付けない"
+    ),
+    responses=_ERROR_RESPONSES,
+)
+async def apply_memo_fusion(
+    world_id: str, request: HakoniwaMemoFusionApplyRequest
+) -> HakoniwaFusionResponse:
+    result = await _call(
+        hakoniwa_service.apply_memo_fusion(world_id, request.index, request.language)
+    )
+    return HakoniwaFusionResponse(**result)
 
 
 @router.delete(

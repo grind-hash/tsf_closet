@@ -32,7 +32,11 @@ from ..consts.hakoniwa_story import (
 )
 from . import hakoniwa_play as play
 from . import hakoniwa_story as story
-from .hakoniwa_logic import is_male_in_feminine_form, resident_name
+from .hakoniwa_logic import (
+    former_resident_name,
+    is_male_in_feminine_form,
+    resident_name,
+)
 
 
 def _lang(language: str) -> str:
@@ -44,7 +48,10 @@ def _name_of(state: dict[str, Any], resident_id: str | None, language: str) -> s
         (item for item in state.get("residents", []) if item["id"] == resident_id),
         None,
     )
-    return resident_name(resident, language) if resident else "?"
+    if resident:
+        return resident_name(resident, language)
+    # 融合で控えに回った住民など、いまは居ない住民は残してある名前で引く
+    return former_resident_name(state, resident_id, language) or "?"
 
 
 def _rule_name(entry: dict[str, Any], language: str) -> str:

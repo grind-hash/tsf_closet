@@ -9,7 +9,9 @@ import {
 import { useTranslation } from "react-i18next";
 import { hakoniwaMediaUrl } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
+import { useInsertAtCaret } from "../../hooks/useInsertAtCaret";
 import { useTransparentImages } from "../../hooks/useTransparentImages";
+import { FavoritePromptInsertButton } from "../favoritePrompts/FavoritePromptButtons";
 import { chatAsideKind, latestExchange } from "./chatExchange";
 import HakoniwaErrorBanner from "./HakoniwaErrorBanner";
 import HakoniwaInviteCard from "./HakoniwaInviteCard";
@@ -71,6 +73,8 @@ export default function HakoniwaChat() {
       bodyRef.current.scrollTop = 0;
     }
   }, [busy, chatHistory]);
+
+  const insertFavoritePrompt = useInsertAtCaret(inputRef, draft, setDraft, " ");
 
   if (!world || !resident) return null;
 
@@ -260,6 +264,11 @@ export default function HakoniwaChat() {
               placeholder={t("hakoniwa.chat.placeholder")}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={handleInputKey}
+            />
+            <FavoritePromptInsertButton
+              onInsert={insertFavoritePrompt}
+              className="hakoniwa-favorite"
+              iconSize={16}
             />
             <div className="hakoniwa-adv__controls">
               <button

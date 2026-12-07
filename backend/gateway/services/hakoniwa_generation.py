@@ -33,6 +33,7 @@ from ..consts.hakoniwa import (
     HAKONIWA_EVENT_LOOK_DESC_MAX,
     HAKONIWA_EVENT_NARRATION_MAX,
     HAKONIWA_EVENT_TITLE_MAX,
+    HAKONIWA_GENDER_LABEL_MAX,
     HAKONIWA_GREETING_MAX,
     HAKONIWA_LOCATION_MAP,
     HAKONIWA_PERSONALITY_MAX,
@@ -43,6 +44,16 @@ from ..consts.hakoniwa import (
     HAKONIWA_TAGS_MAX_LENGTH,
     HAKONIWA_TEMPLATES,
     event_location,
+)
+from ..consts.hakoniwa_fusion import (
+    FUSION_REACTION_TEMPLATES,
+    HAKONIWA_FUSION_AGE_MAX,
+    HAKONIWA_FUSION_JOB_MAX,
+    HAKONIWA_FUSION_PRONOUN_MAX,
+    HAKONIWA_FUSION_STORY_MAX,
+    HAKONIWA_FUSION_VOICE_MAX,
+    HAKONIWA_MEMO_FUSION_GROUPS_MAX,
+    HAKONIWA_MEMO_FUSION_NOTE_MAX,
 )
 from ..consts.hakoniwa_play import (
     CHAT_FALLBACKS,
@@ -64,12 +75,17 @@ from .aux_text_routing import aux_text_generation
 from .cost_tracker import record_cost
 from .hakoniwa_errors import HakoniwaError
 from .hakoniwa_logic import (
+    body_gender,
     clean_address_style,
     ensure_gender_token,
+    find_resident,
+    fusion_originals,
     is_male_in_feminine_form,
     resident_name,
     resident_text,
+    set_gender_token,
     settle_event_location,
+    stashed_sources,
     tags_gender,
 )
 from .hakoniwa_prompts import (
@@ -88,9 +104,12 @@ from .hakoniwa_prompts import (
     event_look_prompts,
     event_system_prompt,
     event_user_prompt,
+    fusion_member_entries,
+    fusion_plan_prompts,
     greeting_prompts,
     invite_event_prompts,
     invite_plan_prompts,
+    memo_fusion_prompts,
     memo_look_prompts,
     player_impression_prompts,
     random_residents_prompts,
@@ -372,6 +391,18 @@ def transform_reaction_template(
             language,
         )
     return _instantiate(templates[f"{key}_solo"][0], {"target": target}, language)
+
+
+def fusion_reaction_template(
+    target: dict[str, Any], bystanders: list[dict[str, Any]], language: str
+) -> dict[str, Any]:
+    """融合の直後の定型の場面(target は融合した住民)。"""
+    templates = FUSION_REACTION_TEMPLATES[_lang(language)]
+    if bystanders:
+        return _instantiate(
+            templates["fusion"], {"target": target, "other": bystanders[0]}, language
+        )
+    return _instantiate(templates["fusion_solo"], {"target": target}, language)
 
 
 # --- 生成 ---
@@ -961,6 +992,375 @@ async def plan_memo_look(
     return {"female": _memo_group(output.female), "male": _memo_group(output.male)}
 
 
+# --- 融合 ---
+
+
+class FusionPlanOutput(BaseModel):
+    """融合した住民の人物像と姿。名前は出させない(割合が最大の住民から引き継ぐ)。
+
+    性別・一人称などの短い項目は、形が崩れていても修復を起こさず Python で決め直す。
+    """
+
+    gender: Any = None
+    gender_label: Any = None
+    age: Any = None
+    job: Any = None
+    personality: str = Field(min_length=1)
+    pronoun: Any = None
+    voice: Any = None
+    story: str = Field(min_length=1)
+    appearance: Any = None
+    appearance_tags: str = Field(min_length=1)
+
+    @field_validator("appearance_tags", mode="before")
+    @classmethod
+    def _tags(cls, value: Any) -> Any:
+        if isinstance(value, list):
+            return ", ".join(str(item) for item in value)
+        return value
+
+    @field_validator("appearance_tags")
+    @classmethod
+    def _english_tags(cls, value: str) -> str:
+        if not clean_tags(value):
+            raise ValueError(
+                "appearance_tags must be English comma-separated tags on one line"
+            )
+        return value
+
+
+# 体の性別と食い違う、性別を表すタグ(元の住民の姿のタグから持ち込まれる)
+_OTHER_SEX_TAGS = {
+    "female": frozenset({"male focus", "bishounen", "otoko no ko"}),
+    "male": frozenset({"female focus", "bishoujo"}),
+}
+# 人物ではなく、場所・背景・光を表すタグ(立ち絵の土台になるタグには入れない)
+_SCENERY_TAG = re.compile(
+    r"(?:^|\s)(?:background|backdrop|lighting|interior|exterior|scenery|indoors|"
+    r"outdoors|sunlight|foliage)$",
+    re.IGNORECASE,
+)
+
+
+# 髪の長さを表す語(長さがぶつかったタグから外す)
+_HAIR_LENGTH_WORDS = frozenset(
+    {"very", "absurdly", "long", "short", "bob", "cut", "pixie", "hair"}
+)
+
+
+def _hair_length(tag: str) -> str:
+    """タグが表す髪の長さ("long" / "short")。長さを決めないタグは空文字。"""
+    words = set(tag.replace("_", " ").lower().split())
+    long_hair = "long" in words and "hair" in words
+    short_hair = ("short" in words and "hair" in words) or bool(
+        words & {"bob", "pixie"}
+    )
+    if long_hair == short_hair:
+        return ""
+    return "long" if long_hair else "short"
+
+
+def _one_hair_length(tags: list[str]) -> list[str]:
+    """長い髪と短い髪のタグが混ざっていたら、先に書かれた側の長さにそろえる。
+
+    元の住民の髪型を両方とも書いてくることがあり、そのままだと絵ごとに髪の長さが変わる。
+    ぶつかった側のタグは長さの語だけを外す(色が付いたタグは色を残す)。
+    """
+    chosen = next((length for tag in tags if (length := _hair_length(tag))), "")
+    result: list[str] = []
+    for tag in tags:
+        length = _hair_length(tag)
+        if not length or length == chosen:
+            result.append(tag)
+            continue
+        rest = [
+            word
+            for word in tag.replace("_", " ").split()
+            if word.lower() not in _HAIR_LENGTH_WORDS
+        ]
+        recolored = " ".join([*rest, "hair"])
+        if rest and recolored.lower() not in {item.lower() for item in tags}:
+            result.append(recolored)
+    return result
+
+
+def _fusion_tags(raw: str, gender: str) -> str | None:
+    """融合した住民の姿のタグ。人数・性別のタグを外し、体の性別のトークンと solo を先頭に置く。
+
+    体の性別と食い違う性別のタグと、背景・光のタグも外し、髪の長さを1つにそろえる。
+    """
+    tags = clean_tags(raw)
+    if not tags:
+        return None
+    other_sex = _OTHER_SEX_TAGS.get(gender, frozenset())
+    kept = []
+    for tag in tags.split(", "):
+        plain = tag.replace("_", " ").strip().lower()
+        if (
+            not plain
+            or _PERSON_TAG.match(plain)
+            or plain in other_sex
+            or _SCENERY_TAG.search(plain)
+        ):
+            continue
+        kept.append(tag)
+    kept = _one_hair_length(kept)
+    if not kept:
+        return None
+    return set_gender_token(", ".join(["solo", *kept]), gender)
+
+
+# 文の中の引用符。話し方の見本などに書かれると、この文を載せた先の生成で、
+# 出力の JSON の区切りに書き写されて壊れることがある
+_QUOTE_MARKS = str.maketrans("", "", '「」『』"“”')
+
+
+def _fusion_text(value: Any, limit: int, language: str) -> str:
+    text = " ".join(str(value).split()) if isinstance(value, str) else ""
+    text = text.replace("」「", "、").replace("』『", "、").translate(_QUOTE_MARKS)
+    return _cut_at_sentence(normalize_output(text, language), limit)
+
+
+def fusion_profile(
+    output: FusionPlanOutput,
+    *,
+    fallback_gender: str,
+    fallback_pronoun: str,
+    pronouns: set[str],
+    instruction: str,
+    language: str,
+) -> dict[str, str] | None:
+    """融合の計画の出力を、住民の定義に使える形へ整える。姿のタグが使えなければ None。
+
+    性別は female / male 以外なら fallback_gender。一人称は、元の住民の一人称(pronouns)か
+    指示に出てくる語でなければ fallback_pronoun(体に合わせて変えてしまうのを防ぐ)。
+    性別の呼び名は、指示に書かれた語だけを通す。
+    """
+    gender = output.gender if output.gender in ("female", "male") else fallback_gender
+    tags = _fusion_tags(output.appearance_tags, gender)
+    if not tags:
+        return None
+    pronoun = _fusion_text(output.pronoun, HAKONIWA_FUSION_PRONOUN_MAX + 1, language)
+    if (
+        not pronoun
+        or len(pronoun) > HAKONIWA_FUSION_PRONOUN_MAX
+        or (pronoun not in pronouns and pronoun not in instruction)
+    ):
+        pronoun = fallback_pronoun
+    label = _fusion_text(output.gender_label, HAKONIWA_GENDER_LABEL_MAX + 1, language)
+    if len(label) > HAKONIWA_GENDER_LABEL_MAX or label not in instruction:
+        label = ""
+    return {
+        "gender": gender,
+        "gender_label": label,
+        "age": _fusion_text(output.age, HAKONIWA_FUSION_AGE_MAX, language),
+        "job": _fusion_text(output.job, HAKONIWA_FUSION_JOB_MAX, language),
+        "personality": _fusion_text(
+            output.personality, HAKONIWA_PERSONALITY_MAX, language
+        ),
+        "pronoun": pronoun,
+        "voice": _fusion_text(output.voice, HAKONIWA_FUSION_VOICE_MAX, language),
+        "story": _fusion_text(output.story, HAKONIWA_FUSION_STORY_MAX, language),
+        "appearance_text": _fusion_text(
+            output.appearance, HAKONIWA_APPEARANCE_TEXT_MAX, language
+        ),
+        "base_tags": tags,
+    }
+
+
+@aux_text_generation
+async def plan_fusion(
+    state: dict[str, Any],
+    member_ids: list[str],
+    outcome: dict[str, Any],
+    instruction: str,
+    language: str,
+    *,
+    novelai_model: str | None,
+) -> dict[str, str]:
+    """融合した住民の人物像と姿を作る(hakoniwa_fusion.fuse_residents の profile)。
+
+    outcome は hakoniwa_fusion.fusion_outcome の結果(割合が最大の住民・住民ごとの割合・
+    元の住民の控え)。材料は融合する住民のいまの姿と人物像で、すでに融合している住民も
+    いまの1人として混ぜる。生成に失敗したら HakoniwaError(定型の人物像では埋めない)。
+    """
+    members = [find_resident(state, member_id) for member_id in member_ids]
+    main = find_resident(state, outcome["main_id"])
+    # 一人称は、控えている住民(重ねた融合の内側も)のものも選べる
+    pronouns = {
+        str(resident_text(resident, language)["pronoun"])
+        for resident in [
+            *members,
+            *(
+                item["resident"]
+                for member in members
+                for item in stashed_sources(member)
+            ),
+        ]
+    } - {""}
+    system_prompt, user_prompt = fusion_plan_prompts(
+        fusion_member_entries(state, members, outcome["weights"], language),
+        instruction,
+        language,
+    )
+
+    async def generate(system: str, user: str) -> str:
+        return await _generate_text(
+            system, user, novelai_model=novelai_model, max_tokens=1200
+        )
+
+    message = "融合した姿を作れませんでした。もう一度お試しください"
+    try:
+        with lmstudio_adult_note_scope():
+            output = await generate_validated(
+                FusionPlanOutput,
+                generate=generate,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
+    except Exception as error:
+        logger.warning(
+            "Hakoniwa fusion plan failed: %s: %s", type(error).__name__, error
+        )
+        raise HakoniwaError("fusion_plan_failed", message) from error
+    profile = fusion_profile(
+        output,
+        fallback_gender=body_gender(state, main),
+        fallback_pronoun=str(resident_text(main, language)["pronoun"]),
+        pronouns=pronouns,
+        instruction=instruction,
+        language=language,
+    )
+    if profile is None:
+        raise HakoniwaError("fusion_plan_failed", message)
+    return profile
+
+
+class MemoFusionOutput(BaseModel):
+    """世界のメモから読み取った融合の組。組の中身は Python で確かめ、崩れた組は捨てる。"""
+
+    fusions: list[Any] = Field(default_factory=list)
+
+    @field_validator("fusions", mode="before")
+    @classmethod
+    def _list(cls, value: Any) -> Any:
+        return value if isinstance(value, list) else []
+
+
+def memo_fusion_candidates(state: dict[str, Any], language: str) -> dict[str, str]:
+    """世界のメモの融合で名指しできる住民 {名前: 住民 id}。
+
+    融合した住民が控えている元の住民も、元の住民の id で引ける(元に戻したあとも同じ組を
+    指せる)。融合した住民の名前(いまの住民も、重ねた融合の内側に控えた住民も)は、元の住民の
+    名前と重ならないときだけ足す。
+    """
+    names: dict[str, str] = {}
+    for sources_of in (fusion_originals, stashed_sources):
+        for resident in state["residents"]:
+            for source in sources_of(resident):
+                original = source["resident"]
+                names.setdefault(resident_name(original, language), str(original["id"]))
+    for resident in state["residents"]:
+        names.setdefault(resident_name(resident, language), str(resident["id"]))
+    names.pop("", None)
+    return names
+
+
+def _memo_fusion_weights(raw: list[Any]) -> list[int]:
+    """メモに書かれた割合。1つでも正の数でなければ、割合なし(均等)にする。"""
+    weights: list[int] = []
+    for value in raw:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            return []
+        weights.append(max(1, round(value)))
+    return weights
+
+
+def memo_fusion_groups(
+    raw: list[Any], candidates: dict[str, str], language: str
+) -> list[dict[str, Any]]:
+    """読み取った融合の組を、住民 id の組 [{member_ids, weights, note}] に直す。
+
+    一覧に無い名前は外し、2人に満たない組は捨てる。1人の住民は1つの組にだけ入れる。
+    """
+    by_key = {_norm_name(name): member_id for name, member_id in candidates.items()}
+    used: set[str] = set()
+    groups: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("members"), list):
+            continue
+        names = item["members"]
+        raw_weights = item.get("weights")
+        given = (
+            raw_weights
+            if isinstance(raw_weights, list) and len(raw_weights) == len(names)
+            else []
+        )
+        member_ids: list[str] = []
+        weights: list[Any] = []
+        for index, name in enumerate(names):
+            member_id = by_key.get(_norm_name(str(name)))
+            if not member_id or member_id in used or member_id in member_ids:
+                continue
+            member_ids.append(member_id)
+            if given:
+                weights.append(given[index])
+        if len(member_ids) < 2:
+            continue
+        used.update(member_ids)
+        note = item.get("note")
+        groups.append(
+            {
+                "member_ids": member_ids,
+                "weights": _memo_fusion_weights(weights),
+                "note": normalize_output(
+                    " ".join(note.split()) if isinstance(note, str) else "", language
+                )[:HAKONIWA_MEMO_FUSION_NOTE_MAX],
+            }
+        )
+        if len(groups) >= HAKONIWA_MEMO_FUSION_GROUPS_MAX:
+            break
+    return groups
+
+
+@aux_text_generation
+async def plan_memo_fusion(
+    state: dict[str, Any], language: str, *, novelai_model: str | None
+) -> list[dict[str, Any]]:
+    """世界のメモに住民どうしを融合させる記述があるかを読み取り、
+    融合の組 [{member_ids, weights, note}] を返す(無ければ空)。
+
+    生成に失敗したら HakoniwaError。
+    """
+    memo = play.world_memo(state)
+    candidates = memo_fusion_candidates(state, language)
+    if not memo or len(candidates) < 2:
+        return []
+    system_prompt, user_prompt = memo_fusion_prompts(memo, list(candidates))
+
+    async def generate(system: str, user: str) -> str:
+        return await _generate_text(
+            system, user, novelai_model=novelai_model, max_tokens=400
+        )
+
+    try:
+        output = await generate_validated(
+            MemoFusionOutput,
+            generate=generate,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        )
+    except Exception as error:
+        logger.warning(
+            "Hakoniwa memo fusion plan failed: %s: %s", type(error).__name__, error
+        )
+        raise HakoniwaError(
+            "memo_fusion_failed",
+            "世界のメモの融合を読み取れませんでした。もう一度お試しください",
+        ) from error
+    return memo_fusion_groups(output.fusions, candidates, language)
+
+
 @aux_text_generation
 async def generate_rule_look_tags(
     name: str, text: str, description: str, *, novelai_model: str | None
@@ -1013,11 +1413,13 @@ async def generate_transform_reaction(
     novelai_model: str | None,
     nsfw: bool,
     reality: bool = False,
+    fusion: bool = False,
     judge_player: bool = False,
 ) -> dict[str, Any]:
     """変身の直後の反応の出来事。失敗したら定型の反応にする。
 
     reality=True は住民の改変の直後で、昔からそうだったように過ごす一場面にする。
+    fusion=True は融合の直後で、target は融合した住民(change_text は融合の指示)。
     judge_player=True なら、本人のプレイヤーへの好感度の動きも同じ生成で決めさせ、
     出来事の "player_delta" に入れて返す(年代記に積む前に呼び出し側が取り出す)。
     """
@@ -1031,6 +1433,7 @@ async def generate_transform_reaction(
         language,
         nsfw=nsfw,
         reality=reality,
+        fusion=fusion,
         judge_player=judge_player,
     )
 
@@ -1056,6 +1459,8 @@ async def generate_transform_reaction(
         logger.warning(
             "Hakoniwa transform reaction failed: %s: %s", type(error).__name__, error
         )
+    if fusion:
+        return fusion_reaction_template(target, bystanders, language)
     return transform_reaction_template(target, bystanders, language, reality=reality)
 
 

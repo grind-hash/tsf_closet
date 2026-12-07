@@ -14,6 +14,8 @@ export type HakoniwaActivityKind =
   | "eventScene"
   | "transform"
   | "reality"
+  | "fusion"
+  | "memoFusion"
   | "avatar"
   | "avatarBatch"
   | "look"
@@ -72,6 +74,10 @@ export function currentActivity({
       return { kind: "transform" };
     case "reality":
       return { kind: "reality" };
+    case "fusion":
+      return { kind: "fusion" };
+    case "memoFusion":
+      return { kind: "memoFusion" };
     case "avatar":
       return avatarBatch
         ? {

@@ -10,6 +10,8 @@ const ACTIVITY_LABEL_KEYS = {
   eventScene: "hakoniwa.activity.eventScene",
   transform: "hakoniwa.activity.transform",
   reality: "hakoniwa.activity.reality",
+  fusion: "hakoniwa.activity.fusion",
+  memoFusion: "hakoniwa.activity.memoFusion",
   avatar: "hakoniwa.activity.avatar",
   avatarBatch: "hakoniwa.activity.avatarBatch",
   look: "hakoniwa.activity.look",

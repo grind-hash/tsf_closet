@@ -45,7 +45,7 @@ export interface HakoniwaEvent {
   /** llm / template / player */
   source: string;
   web_search?: HakoniwaWebSearch | null;
-  /** transform(変身の出来事)・directed(指示した出来事)など */
+  /** transform(変身の出来事)・directed(指示した出来事)・fusion(融合)・fusion_release(融合を解いた)など */
   kind?: string | null;
   change_text?: string | null;
   /** 指示した出来事(directed)の指示文 */
@@ -124,12 +124,12 @@ export interface HakoniwaDissonance {
   confrontation_pending?: boolean;
 }
 
-/** 変身・改変のあと、まだ見ていない周りの反応(「反応を見る」で 1 件ずつ作る) */
+/** 変身・改変・融合のあと、まだ見ていない周りの反応(「反応を見る」で 1 件ずつ作る) */
 export interface HakoniwaPendingReaction {
   id: string;
   resident_id: string;
-  kind: "transform" | "reality";
-  /** 変身の指定・改変の文 */
+  kind: "transform" | "reality" | "fusion";
+  /** 変身の指定・改変の文・融合の指示(融合は空のことがある) */
   change_text: string;
 }
 
@@ -354,6 +354,71 @@ export interface HakoniwaIntimacy {
   first_day: number | null;
 }
 
+/** 1回の融合で、中心の住民と一緒に融合できる相手の数(融合は何度でも重ねられる) */
+export const HAKONIWA_FUSION_PARTNERS_MAX = 2;
+export const HAKONIWA_FUSION_INSTRUCTION_MAX = 500;
+
+/** 融合した住民が控えている、融合する直前の住民 */
+export interface HakoniwaFusionSource {
+  id: string;
+  name: string;
+  /** 融合した住民に占める割合(合計 100) */
+  weight: number;
+  /** 融合した日(その時点の姿を控えている) */
+  fused_day: number;
+  avatar_url: string | null;
+  /**
+   * この住民自身が融合した住民のとき、中にいる元の住民(融合していない住民)の名前。
+   * 融合していない住民なら空
+   */
+  members: string[];
+}
+
+export interface HakoniwaFusion {
+  day: number;
+  /** event: 住民パネルからの指示 / memo: 世界のメモ */
+  origin: "event" | "memo";
+  instruction: string;
+  /** 1つの人生として語る、混ざった身の上 */
+  story: string;
+  voice: string;
+  /**
+   * 控えている、融合する直前の住民。融合した住民も丸ごと控えるので、
+   * 融合を重ねても元の住民は全員ぶん残る
+   */
+  sources: HakoniwaFusionSource[];
+  /** 世界のメモで起こした融合の記述が、いまのメモから無くなっている */
+  memo_missing: boolean;
+}
+
+/** いまは住民の一覧に居ない住民(融合で控えに回った・融合を解いて消えた)の名前と顔 */
+export interface HakoniwaFormerResident {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+}
+
+export interface HakoniwaMemoFusionGroup {
+  index: number;
+  /** メモが融合させる住民の名前 */
+  names: string[];
+  /** メモに書かれた、融合した住民の様子 */
+  note: string;
+  /** いまの住民に当てはめた、融合する住民の id */
+  resident_ids: string[];
+  /** メモに割合があったときの {住民 id: 割合} */
+  weights: Record<string, number>;
+  status: "applied" | "pending" | "invalid";
+  reason: "member_missing" | "too_many_members" | "in_swap" | null;
+}
+
+/** 世界のメモから読み取った融合の組 */
+export interface HakoniwaMemoFusion {
+  /** いまの世界のメモに融合の記述があるかを、もう読み取ったか */
+  planned: boolean;
+  groups: HakoniwaMemoFusionGroup[];
+}
+
 export interface HakoniwaResident {
   id: string;
   source: HakoniwaResidentSource;
@@ -407,6 +472,8 @@ export interface HakoniwaResident {
   remnant: HakoniwaRemnant | null;
   /** 覚えている大きな出来事(古い順) */
   memories: HakoniwaMemory[];
+  /** 融合した住民の、元の住民の控え(融合していなければ null。古い応答では無い) */
+  fusion?: HakoniwaFusion | null;
 }
 
 /** 掟の姿・複合の姿の生成状況 */
@@ -610,6 +677,10 @@ export interface HakoniwaWorld {
   memo_look?: HakoniwaMemoLook | null;
   /** いまの世界のメモが姿に関わるかを、もう確かめたか */
   memo_look_planned?: boolean;
+  /** 世界のメモから読み取った融合の組 */
+  memo_fusion?: HakoniwaMemoFusion;
+  /** いまは一覧に居ない住民の名前と顔(年代記などの表示用) */
+  former_residents?: HakoniwaFormerResident[];
   /** 世界のメモ(全生成に最優先の指示として載せる) */
   world_memo: string;
   /** 住民がプレイヤーを呼ぶときの名前(空なら名前で呼ばない) */
@@ -686,6 +757,23 @@ export interface HakoniwaReactionResult {
   resident_id: string;
   history: HakoniwaChatEntry[] | null;
   cost_usd: number | null;
+}
+
+export interface HakoniwaFusionResult {
+  world: HakoniwaWorld;
+  new_events: HakoniwaEvent[];
+  /** 融合した住民の id */
+  resident_id: string;
+  /** 立ち絵を作れなかった(融合は反映済み。あとで描き直せる) */
+  image_failed: boolean;
+  cost_usd: number | null;
+}
+
+export interface HakoniwaFusionReleaseResult {
+  world: HakoniwaWorld;
+  new_events: HakoniwaEvent[];
+  /** 戻った元の住民の id */
+  resident_ids: string[];
 }
 
 export interface HakoniwaResidentChange {
@@ -1136,6 +1224,74 @@ export function alterHakoniwaReality(
   return requestJson<HakoniwaDayResult>(
     `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/realities`,
     jsonInit("POST", { instruction, change_look: changeLook, language }),
+  );
+}
+
+/**
+ * 住民を融合させる。residentId が中心の住民で、partnerIds の住民と 1 人になる。
+ * weights は {住民 id: 割合}(省略すると均等)。
+ */
+export function fuseHakoniwaResidents(
+  worldId: string,
+  residentId: string,
+  input: {
+    partnerIds: string[];
+    instruction: string;
+    weights: Record<string, number> | null;
+  },
+  language: string,
+): Promise<HakoniwaFusionResult> {
+  return requestJson<HakoniwaFusionResult>(
+    `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/fusion`,
+    jsonInit("POST", {
+      partner_ids: input.partnerIds,
+      instruction: input.instruction,
+      weights: input.weights,
+      language,
+    }),
+  );
+}
+
+/**
+ * 融合を解いて、控えていた住民を戻す(文章も画像も生成しない)。
+ * 重ねた融合は1段だけ解く。toOriginals なら、融合していない元の住民まで全員戻す
+ */
+export function releaseHakoniwaFusion(
+  worldId: string,
+  residentId: string,
+  language: string,
+  toOriginals = false,
+): Promise<HakoniwaFusionReleaseResult> {
+  return requestJson<HakoniwaFusionReleaseResult>(
+    `${WORLDS}/${worldId}/residents/${encodeURIComponent(residentId)}/fusion/release`,
+    jsonInit("POST", { language, to_originals: toOriginals }),
+  );
+}
+
+/**
+ * いまの世界のメモに、住民どうしを融合させる記述があるかを読み取らせる(融合はさせない)。
+ * 同じメモで読み取り済みなら LLM を呼ばない。force なら読み取り直す。
+ */
+export function planHakoniwaMemoFusion(
+  worldId: string,
+  language: string,
+  force = false,
+): Promise<HakoniwaImageResult> {
+  return requestJson<HakoniwaImageResult>(
+    `${WORLDS}/${worldId}/memo-fusion/plan`,
+    jsonInit("POST", { language, force }),
+  );
+}
+
+/** 世界のメモから読み取った融合の組を 1 つ反映する */
+export function applyHakoniwaMemoFusion(
+  worldId: string,
+  index: number,
+  language: string,
+): Promise<HakoniwaFusionResult> {
+  return requestJson<HakoniwaFusionResult>(
+    `${WORLDS}/${worldId}/memo-fusion/apply`,
+    jsonInit("POST", { index, language }),
   );
 }
 

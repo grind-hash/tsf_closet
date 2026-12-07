@@ -7,9 +7,13 @@ import {
 } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import { useSettings } from "../../contexts/SettingsContext";
+import { useInsertAtCaret } from "../../hooks/useInsertAtCaret";
 import { readStorage, writeStorage } from "../../utils/storage";
+import { FavoritePromptInsertButton } from "../favoritePrompts/FavoritePromptButtons";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import { fusionOriginalNames } from "./fusionCast";
 import HakoniwaEventComposer from "./HakoniwaEventComposer";
+import HakoniwaFusionComposer from "./HakoniwaFusionComposer";
 import HakoniwaPortrait from "./HakoniwaPortrait";
 import HakoniwaRealityComposer from "./HakoniwaRealityComposer";
 import HakoniwaTouchPreview from "./HakoniwaTouchPreview";
@@ -25,14 +29,21 @@ const TRANSFORM_MAX = 500;
 
 /**
  * 変身(姿を変える)か、出来事(いまの姿のまま場面を起こす)か、
- * 改変(その住民の常識を書き換える。本人も周りも昔からそうだと受け止める)か
+ * 改変(その住民の常識を書き換える。本人も周りも昔からそうだと受け止める)か、
+ * 融合(ほかの住民と溶け合って 1 人の住民になる)か
  */
-type DirectiveMode = "transform" | "event" | "reality";
-const DIRECTIVE_MODES: DirectiveMode[] = ["transform", "event", "reality"];
+type DirectiveMode = "transform" | "event" | "reality" | "fusion";
+const DIRECTIVE_MODES: DirectiveMode[] = [
+  "transform",
+  "event",
+  "reality",
+  "fusion",
+];
 const DIRECTIVE_MODE_LABEL_KEYS = {
   transform: "hakoniwa.panel.modeTransform",
   event: "hakoniwa.panel.modeEvent",
   reality: "hakoniwa.panel.modeReality",
+  fusion: "hakoniwa.panel.modeFusion",
 } as const;
 
 /**
@@ -90,6 +101,7 @@ export default function HakoniwaResidentPanel({
   const transformId = useId();
   // 住民を切り替えても書きかけの指定を残す
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const transformRef = useRef<HTMLTextAreaElement | null>(null);
   const [mode, setMode] = useState<DirectiveMode>("transform");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [panelTab, setPanelTab] = useState<ResidentPanelTab>(savedPanelTab);
@@ -120,8 +132,15 @@ export default function HakoniwaResidentPanel({
     if (offset < 0) container.scrollTop += offset;
   }, [residentId]);
 
+  const draft = drafts[residentId] ?? "";
+  const insertFavoritePrompt = useInsertAtCaret(
+    transformRef,
+    draft,
+    (next) => setDrafts((current) => ({ ...current, [residentId]: next })),
+    " ",
+  );
+
   if (!world) return null;
-  const draft = drafts[resident.id] ?? "";
   const names = Object.fromEntries(
     world.residents.map((item) => [item.id, item.name]),
   );
@@ -269,6 +288,18 @@ export default function HakoniwaResidentPanel({
                 })}
               </li>
             )}
+            {resident.fusion && (
+              <li
+                className="hakoniwa-badge hakoniwa-badge--accent"
+                title={t("hakoniwa.fusion.badgeTitle", {
+                  names: fusionOriginalNames(resident.fusion).join(
+                    t("hakoniwa.panel.listJoin"),
+                  ),
+                })}
+              >
+                {t("hakoniwa.fusion.badge")}
+              </li>
+            )}
           </ul>
           <button
             type="button"
@@ -346,12 +377,20 @@ export default function HakoniwaResidentPanel({
             </button>
           ))}
         </div>
-        {/* 切り替えても書きかけを残すため、両方を置いたまま隠す */}
+        {/* 切り替えても書きかけを残すため、すべて置いたまま隠す */}
         <div className="hakoniwa-resident__mode" hidden={mode !== "transform"}>
-          <label htmlFor={transformId}>
-            <strong>{t("hakoniwa.panel.transformHeading")}</strong>
-          </label>
+          <div className="hakoniwa-field-head">
+            <label htmlFor={transformId}>
+              <strong>{t("hakoniwa.panel.transformHeading")}</strong>
+            </label>
+            <FavoritePromptInsertButton
+              onInsert={insertFavoritePrompt}
+              className="hakoniwa-favorite"
+              iconSize={16}
+            />
+          </div>
           <textarea
+            ref={transformRef}
             id={transformId}
             rows={3}
             maxLength={TRANSFORM_MAX}
@@ -386,6 +425,9 @@ export default function HakoniwaResidentPanel({
         </div>
         <div className="hakoniwa-resident__mode" hidden={mode !== "reality"}>
           <HakoniwaRealityComposer resident={resident} />
+        </div>
+        <div className="hakoniwa-resident__mode" hidden={mode !== "fusion"}>
+          <HakoniwaFusionComposer resident={resident} />
         </div>
         {resident.transformation && (
           <div className="hakoniwa-resident__current">
@@ -648,6 +690,16 @@ export default function HakoniwaResidentPanel({
         }}
       >
         <p>{t("hakoniwa.panel.removeBody", { name: resident.name })}</p>
+        {resident.fusion && (
+          <p>
+            {t("hakoniwa.fusion.removeBody", {
+              count: fusionOriginalNames(resident.fusion).length,
+              names: fusionOriginalNames(resident.fusion).join(
+                t("hakoniwa.panel.listJoin"),
+              ),
+            })}
+          </p>
+        )}
       </ConfirmDialog>
       {touchOpen && (
         <HakoniwaTouchPreview

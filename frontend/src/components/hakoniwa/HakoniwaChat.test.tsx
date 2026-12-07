@@ -14,6 +14,9 @@ vi.mock("../../contexts/HakoniwaContext", () => ({
 vi.mock("../../hooks/useTransparentImages", () => ({
   useTransparentImages: () => ({}),
 }));
+vi.mock("../favoritePrompts/FavoritePromptButtons", () => ({
+  FavoritePromptInsertButton: () => null,
+}));
 vi.mock("./HakoniwaErrorBanner", () => ({ default: () => null }));
 
 beforeEach(async () => {

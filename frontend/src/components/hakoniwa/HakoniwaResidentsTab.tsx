@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { type HakoniwaResident, hakoniwaMediaUrl } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import { headCount } from "./fusionCast";
 import HakoniwaCharacterAdder from "./HakoniwaCharacterAdder";
 import HakoniwaPortrait from "./HakoniwaPortrait";
 import HakoniwaResidentModal from "./HakoniwaResidentModal";
@@ -30,7 +31,9 @@ export default function HakoniwaResidentsTab() {
   const selected =
     world.residents.find((resident) => resident.id === selectedResidentId) ??
     null;
-  const full = world.residents.length >= MAX_RESIDENTS;
+  // 融合で控えている元の住民も人数に数える(融合を解くと全員が戻るため)
+  const heads = headCount(world.residents);
+  const full = heads >= MAX_RESIDENTS;
   const missing = world.residents.filter((resident) => !resident.avatar_url);
 
   return (
@@ -133,6 +136,16 @@ export default function HakoniwaResidentsTab() {
           disabled={full || busy !== null}
         />
       </div>
+      {full && (
+        <p className="hakoniwa-note">
+          {heads > world.residents.length
+            ? t("hakoniwa.residents.fullFused", {
+                max: MAX_RESIDENTS,
+                count: heads,
+              })
+            : t("hakoniwa.residents.full", { max: MAX_RESIDENTS })}
+        </p>
+      )}
 
       <ConfirmDialog
         open={confirmAvatars}

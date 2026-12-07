@@ -2470,3 +2470,353 @@ def test_invite_is_declined_and_hidden_players_are_not_invited(
         f"/api/hakoniwa/worlds/{other}/residents/aoi/invites/nope/decline", json={}
     )
     assert missing.status_code == 404
+
+
+# --- 融合 ---
+
+FUSION_PLAN = json.dumps(
+    {
+        "gender": "female",
+        "gender_label": "",
+        "age": "30代",
+        "job": "配達もこなす喫茶店主",
+        "personality": "世話好きで噂好き。知りたいことは調べずにいられない。",
+        "pronoun": "あたし",
+        "voice": "くだけた口調で、語尾は柔らかい",
+        "story": "大学に通いながら配達の仕事を続け、長年喫茶店を営んでいる。",
+        "appearance": "茶色の髪を後ろで束ねた、猫耳の女性",
+        "appearance_tags": "2girls, brown hair, ponytail, cat ears, apron",
+    },
+    ensure_ascii=False,
+)
+
+
+def _fuse(client: TestClient, wid: str, center: str, partners: list[str], **extra):
+    return client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{center}/fusion",
+        json={"partner_ids": partners, "language": "ja", **extra},
+    )
+
+
+def test_fusion_merges_residents_and_releases_them(
+    client: TestClient, llm_outputs: list
+) -> None:
+    world = _create(client, ["ritsu", "aoi", "tamako", "ren"])
+    wid = world["id"]
+    client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/aoi/chat",
+        json={"message": "おはよう", "language": "ja"},
+    )
+    llm_outputs.append(FUSION_PLAN)
+
+    response = _fuse(
+        client,
+        wid,
+        "ritsu",
+        ["aoi", "tamako"],
+        instruction="猫耳を生やす",
+        weights={"ritsu": 50, "aoi": 30, "tamako": 20},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    fused_id = body["resident_id"]
+    assert [r["id"] for r in body["world"]["residents"]] == [fused_id, "ren"]
+    assert body["image_failed"] is False
+    fused = _resident(body["world"], fused_id)
+    # 名前は割合が最大の住民から引き継ぎ、人数のタグは体の性別のトークンに置き換える
+    assert fused["name"] == "九条 薫"
+    assert fused["pronoun"] == "あたし"
+    assert fused["base_tags"] == "1girl, solo, brown hair, ponytail, cat ears, apron"
+    assert fused["avatar_url"].startswith(f"/hakoniwa/worlds/{wid}/images/base_fusion_")
+    fusion_view = fused["fusion"]
+    assert fusion_view["origin"] == "event"
+    assert fusion_view["instruction"] == "猫耳を生やす"
+    assert [
+        (item["id"], item["name"], item["weight"]) for item in fusion_view["sources"]
+    ] == [("ritsu", "九条 薫", 50), ("aoi", "高瀬 葵", 30), ("tamako", "大島 珠子", 20)]
+    assert fusion_view["sources"][1]["avatar_url"] == "/hakoniwa-assets/avatar_aoi.png"
+    # 控えている会話・記憶・タグは返さない
+    assert set(fusion_view["sources"][0]) == {
+        "id",
+        "name",
+        "weight",
+        "fused_day",
+        "avatar_url",
+        "members",
+    }
+    assert fusion_view["sources"][0]["members"] == []
+    assert _resident(body["world"], "ren")["fusion"] is None
+    # 融合の出来事と、その直後の場面(文章を作れなければ定型)
+    assert [event.get("kind") for event in body["new_events"]] == ["fusion", None]
+    assert "九条 薫、高瀬 葵、大島 珠子が溶け合い" in body["new_events"][0]["narration"]
+    assert body["new_events"][1]["title"] == "ひとつになって"
+    former = {item["id"]: item for item in body["world"]["former_residents"]}
+    assert set(former) == {"ritsu", "aoi", "tamako"}
+    assert former["tamako"]["name"] == "大島 珠子"
+    assert former["tamako"]["avatar_url"] == "/hakoniwa-assets/avatar_tamako.png"
+
+    released = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{fused_id}/fusion/release", json={}
+    )
+
+    assert released.status_code == 200, released.text
+    result = released.json()
+    assert result["resident_ids"] == ["ritsu", "aoi", "tamako"]
+    assert [r["id"] for r in result["world"]["residents"]] == [
+        "ritsu",
+        "aoi",
+        "tamako",
+        "ren",
+    ]
+    assert [event["kind"] for event in result["new_events"]] == ["fusion_release"]
+    # 融合した住民は居なくなるので、名前と顔だけを残す
+    assert [item["id"] for item in result["world"]["former_residents"]] == [fused_id]
+    assert _resident(result["world"], "aoi")["fusion"] is None
+    history = client.get(f"/api/hakoniwa/worlds/{wid}/residents/aoi/chat").json()
+    assert history["history"][0]["text"] == "おはよう"
+
+
+def test_fusion_request_errors_leave_the_world_unchanged(
+    client: TestClient, llm_outputs: list
+) -> None:
+    world = _create(client, PRESETS)
+    wid = world["id"]
+
+    alone = _fuse(client, wid, "aoi", [])
+    crowded = _fuse(client, wid, "aoi", ["shiori", "tamako", "ren"])
+    partial = _fuse(client, wid, "aoi", ["ren"], weights={"aoi": 60})
+    unknown = _fuse(client, wid, "aoi", ["nobody"])
+    # 人物像を作れなければ、定型で埋めずに失敗する
+    unplanned = _fuse(client, wid, "aoi", ["ren"])
+    ordinary = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/aoi/fusion/release", json={}
+    )
+
+    assert alone.json()["detail"]["code"] == "fusion_partners_required"
+    assert crowded.json()["detail"]["code"] == "fusion_too_many_partners"
+    assert partial.json()["detail"]["code"] == "invalid_fusion_weights"
+    assert unknown.status_code == 404
+    assert unplanned.status_code == 502
+    assert unplanned.json()["detail"]["code"] == "fusion_plan_failed"
+    assert ordinary.json()["detail"]["code"] == "fusion_not_fused"
+    after = client.get(f"/api/hakoniwa/worlds/{wid}").json()
+    assert [r["id"] for r in after["residents"]] == PRESETS
+    assert after["events"] == world["events"]
+
+
+def test_fusion_stays_when_the_portrait_fails(
+    client: TestClient, llm_outputs: list, monkeypatch
+) -> None:
+    world = _create(client, ["aoi", "ren", "ritsu"])
+    wid = world["id"]
+
+    async def broken(tags, *, image_model, nsfw_mode, reference_bytes=None):
+        raise RuntimeError("image API is down")
+
+    monkeypatch.setattr(service_module, "generate_avatar_bytes", broken)
+    llm_outputs.append(FUSION_PLAN)
+
+    body = _fuse(client, wid, "aoi", ["ren"]).json()
+
+    # 人物像の作り直しで文章をもう1回送らないよう、融合は反映して絵だけ後から描く
+    assert body["image_failed"] is True
+    fused_id = body["resident_id"]
+    assert _resident(body["world"], fused_id)["avatar_url"] is None
+
+    async def fixed(tags, *, image_model, nsfw_mode, reference_bytes=None):
+        return _png()
+
+    monkeypatch.setattr(service_module, "generate_avatar_bytes", fixed)
+    redrawn = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{fused_id}/avatar",
+        json={"variant": "base"},
+    )
+    assert redrawn.status_code == 200, redrawn.text
+    assert _resident(redrawn.json()["world"], fused_id)["avatar_url"]
+
+
+def test_repeated_fusion_keeps_every_original(
+    client: TestClient, llm_outputs: list
+) -> None:
+    world = _create(client, ["ritsu", "aoi", "tamako", "ren"])
+    wid = world["id"]
+    llm_outputs.append(FUSION_PLAN)
+    first = _fuse(client, wid, "ritsu", ["aoi", "tamako"]).json()
+    first_id = first["resident_id"]
+    llm_outputs.append(FUSION_PLAN)
+
+    second = _fuse(client, wid, first_id, ["ren"]).json()
+    second_id = second["resident_id"]
+
+    # 融合した住民は、融合する直前の1人として控える(中の元の住民は名前だけ返す)
+    assert "lost" not in second
+    fused = _resident(second["world"], second_id)
+    assert [
+        (item["id"], item["weight"], item["members"])
+        for item in fused["fusion"]["sources"]
+    ] == [
+        (first_id, 50, ["九条 薫", "高瀬 葵", "大島 珠子"]),
+        ("ren", 50, []),
+    ]
+    assert "fusion" not in fused["fusion"]["sources"][0]
+    assert [r["id"] for r in second["world"]["residents"]] == [second_id]
+    # 住民が1人になっても、1日は進められる
+    day = client.post(f"/api/hakoniwa/worlds/{wid}/day", json={"language": "ja"})
+    assert day.status_code == 200, day.text
+    swap = client.put(f"/api/hakoniwa/worlds/{wid}/rules/swap", json={"active": True})
+    assert swap.json()["detail"]["code"] == "swap_needs_two_residents"
+    # 控えも人数に数えるので、4人ぶんのまま
+    full = client.get(f"/api/hakoniwa/worlds/{wid}").json()
+    assert len(full["residents"]) == 1
+
+    # 1段だけ解くと、1つ前の融合した住民と、そのとき加わった住民が戻る
+    released = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{second_id}/fusion/release", json={}
+    ).json()
+    assert released["resident_ids"] == [first_id, "ren"]
+    assert [r["id"] for r in released["world"]["residents"]] == [first_id, "ren"]
+    back = _resident(released["world"], first_id)
+    assert [item["id"] for item in back["fusion"]["sources"]] == [
+        "ritsu",
+        "aoi",
+        "tamako",
+    ]
+    assert released["new_events"][0]["narration"] == (
+        "九条 薫はほどけ、九条 薫、苑田 蓮がそれぞれの姿に戻った。"
+        "九条 薫は、ひとつ前の融合した姿に戻っている。"
+    )
+
+    # もう一度解くと、元の住民に戻る
+    again = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{first_id}/fusion/release", json={}
+    ).json()
+    assert again["resident_ids"] == ["ritsu", "aoi", "tamako"]
+    assert [r["id"] for r in again["world"]["residents"]] == [
+        "ritsu",
+        "aoi",
+        "tamako",
+        "ren",
+    ]
+
+
+def test_repeated_fusion_releases_to_the_originals_at_once(
+    client: TestClient, llm_outputs: list
+) -> None:
+    world = _create(client, ["ritsu", "aoi", "tamako", "ren"])
+    wid = world["id"]
+    llm_outputs.append(FUSION_PLAN)
+    first = _fuse(client, wid, "ritsu", ["aoi", "tamako"]).json()
+    llm_outputs.append(FUSION_PLAN)
+    second = _fuse(client, wid, first["resident_id"], ["ren"]).json()
+
+    released = client.post(
+        f"/api/hakoniwa/worlds/{wid}/residents/{second['resident_id']}/fusion/release",
+        json={"to_originals": True},
+    )
+
+    assert released.status_code == 200, released.text
+    result = released.json()
+    assert result["resident_ids"] == ["ritsu", "aoi", "tamako", "ren"]
+    assert [r["id"] for r in result["world"]["residents"]] == [
+        "ritsu",
+        "aoi",
+        "tamako",
+        "ren",
+    ]
+    assert all(r["fusion"] is None for r in result["world"]["residents"])
+    assert [event["kind"] for event in result["new_events"]] == ["fusion_release"]
+    # 途中の融合した住民も、名前を引けるように残る
+    assert {item["id"] for item in result["world"]["former_residents"]} == {
+        first["resident_id"],
+        second["resident_id"],
+    }
+
+
+def test_memo_fusion_is_read_then_applied_by_button(
+    client: TestClient, llm_outputs: list
+) -> None:
+    world = _create(client, ["ritsu", "aoi", "ren"])
+    wid = world["id"]
+    assert world["memo_fusion"] == {"planned": True, "groups": []}
+
+    # 融合を思わせる語が無いメモは、文章を送らずに融合なしとする
+    plain = client.patch(
+        f"/api/hakoniwa/worlds/{wid}/settings", json={"world_memo": "全員が敬語"}
+    ).json()
+    assert plain["memo_fusion"] == {"planned": True, "groups": []}
+    marked = client.patch(
+        f"/api/hakoniwa/worlds/{wid}/settings",
+        json={"world_memo": "薫と葵は融合して1人になっている。猫耳が生えている"},
+    ).json()
+    assert marked["memo_fusion"] == {"planned": False, "groups": []}
+
+    llm_outputs.append(
+        '{"fusions": [{"members": ["九条 薫", "高瀬 葵"], "weights": [], '
+        '"note": "猫耳が生えている"}]}'
+    )
+    planned = client.post(f"/api/hakoniwa/worlds/{wid}/memo-fusion/plan", json={})
+    assert planned.status_code == 200, planned.text
+    memo_fusion = planned.json()["world"]["memo_fusion"]
+    assert memo_fusion["planned"] is True
+    assert memo_fusion["groups"] == [
+        {
+            "index": 0,
+            "names": ["九条 薫", "高瀬 葵"],
+            "note": "猫耳が生えている",
+            "resident_ids": ["ritsu", "aoi"],
+            "weights": {},
+            "status": "pending",
+            "reason": None,
+        }
+    ]
+    # 読み取っただけでは融合しない。同じメモでは LLM を呼ばない(呼べば失敗する)
+    assert len(planned.json()["world"]["residents"]) == 3
+    again = client.post(f"/api/hakoniwa/worlds/{wid}/memo-fusion/plan", json={})
+    assert again.status_code == 200, again.text
+
+    llm_outputs.append(FUSION_PLAN)
+    applied = client.post(
+        f"/api/hakoniwa/worlds/{wid}/memo-fusion/apply", json={"index": 0}
+    )
+    assert applied.status_code == 200, applied.text
+    body = applied.json()
+    fused = _resident(body["world"], body["resident_id"])
+    assert fused["fusion"]["origin"] == "memo"
+    assert fused["fusion"]["instruction"] == "猫耳が生えている"
+    assert fused["fusion"]["memo_missing"] is False
+    # 世界の常識の書き換えなので、驚きの場面も違和感も付けない
+    assert [event.get("kind") for event in body["new_events"]] == ["fusion"]
+    assert "1人の住民として暮らしている" in body["new_events"][0]["narration"]
+    assert body["world"]["dissonance"]["value"] == 0
+    assert body["world"]["memo_fusion"]["groups"][0]["status"] == "applied"
+    twice = client.post(
+        f"/api/hakoniwa/worlds/{wid}/memo-fusion/apply", json={"index": 0}
+    )
+    assert twice.json()["detail"]["code"] == "memo_fusion_not_pending"
+    missing = client.post(
+        f"/api/hakoniwa/worlds/{wid}/memo-fusion/apply", json={"index": 3}
+    )
+    assert missing.status_code == 404
+
+    # メモから記述を消しても自動では戻さず、注記だけを出す
+    rewritten = client.patch(
+        f"/api/hakoniwa/worlds/{wid}/settings", json={"world_memo": "全員が敬語"}
+    ).json()
+    fused = _resident(rewritten, body["resident_id"])
+    assert fused["fusion"]["memo_missing"] is True
+    assert len(rewritten["residents"]) == 2
+
+
+def test_memo_fusion_read_failure_is_reported(client: TestClient) -> None:
+    world = _create(client, ["ritsu", "aoi"])
+    wid = world["id"]
+    client.patch(
+        f"/api/hakoniwa/worlds/{wid}/settings",
+        json={"world_memo": "薫と葵は融合している"},
+    )
+
+    failed = client.post(f"/api/hakoniwa/worlds/{wid}/memo-fusion/plan", json={})
+
+    assert failed.status_code == 502
+    assert failed.json()["detail"]["code"] == "memo_fusion_failed"

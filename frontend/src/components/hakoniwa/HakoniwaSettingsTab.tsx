@@ -20,6 +20,7 @@ import WebSearchTermsDialog, {
   type WebSearchTermsMode,
 } from "../settings/WebSearchTermsDialog";
 import ConfirmDialog from "../ui/ConfirmDialog";
+import HakoniwaMemoFusionStatus from "./HakoniwaMemoFusionStatus";
 import HakoniwaMemoLookDialog, {
   MEMO_LOOK_GENDERS,
 } from "./HakoniwaMemoLookDialog";
@@ -255,6 +256,7 @@ export default function HakoniwaSettingsTab() {
             onRequest={(request) => setConfirmMemoLook(request)}
           />
         )}
+        {savedMemo && <HakoniwaMemoFusionStatus />}
       </section>
 
       <section className="hakoniwa-settings__section">

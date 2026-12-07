@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
   planHakoniwaMemoLook: vi.fn(),
   confrontHakoniwaWorld: vi.fn(),
   watchHakoniwaReaction: vi.fn(),
+  fuseHakoniwaResidents: vi.fn(),
+  releaseHakoniwaFusion: vi.fn(),
+  planHakoniwaMemoFusion: vi.fn(),
+  applyHakoniwaMemoFusion: vi.fn(),
   settings: { value: {} as Record<string, unknown> },
 }));
 
@@ -33,6 +37,10 @@ vi.mock("../../apis/hakoniwa", async (importOriginal) => ({
   planHakoniwaMemoLook: mocks.planHakoniwaMemoLook,
   confrontHakoniwaWorld: mocks.confrontHakoniwaWorld,
   watchHakoniwaReaction: mocks.watchHakoniwaReaction,
+  fuseHakoniwaResidents: mocks.fuseHakoniwaResidents,
+  releaseHakoniwaFusion: mocks.releaseHakoniwaFusion,
+  planHakoniwaMemoFusion: mocks.planHakoniwaMemoFusion,
+  applyHakoniwaMemoFusion: mocks.applyHakoniwaMemoFusion,
 }));
 vi.mock("../../apis/anlas", () => ({
   fetchAnlasBalance: vi.fn().mockResolvedValue(null),
@@ -222,6 +230,94 @@ describe("HakoniwaContext: 1 回の操作で文章 1 回", () => {
 
     expect(mocks.planHakoniwaEventLooks).toHaveBeenCalledTimes(1);
     expect(mocks.planHakoniwaMemoLook).toHaveBeenCalledTimes(1);
+  });
+
+  it("融合は 1 回送るだけで、融合した住民を選び、反応は「反応を見る」に残す", async () => {
+    useSetup();
+    const { result } = await openWorld(
+      makeWorld({
+        residents: [
+          { id: "aoi", name: "アオイ" },
+          { id: "ren", name: "レン" },
+        ],
+      } as Partial<HakoniwaWorld>),
+    );
+    const fused = makeEvent("f1");
+    const pending = {
+      id: "r1",
+      resident_id: "fusion_1",
+      kind: "fusion" as const,
+      change_text: "",
+    };
+    mocks.fuseHakoniwaResidents.mockResolvedValue({
+      world: makeWorld({
+        residents: [{ id: "fusion_1", name: "アオイ" }],
+        former_residents: [
+          { id: "aoi", name: "アオイ", avatar_url: null },
+          { id: "ren", name: "レン", avatar_url: null },
+        ],
+        events: [fused],
+        pending_reactions: [pending],
+      } as Partial<HakoniwaWorld>),
+      new_events: [fused],
+      resident_id: "fusion_1",
+      image_failed: false,
+      cost_usd: null,
+    });
+
+    act(() => {
+      result.current.fuse("aoi", {
+        partnerIds: ["ren"],
+        instruction: "",
+        weights: null,
+      });
+    });
+    await waitFor(() =>
+      expect(result.current.selectedResidentId).toBe("fusion_1"),
+    );
+
+    expect(mocks.fuseHakoniwaResidents).toHaveBeenCalledTimes(1);
+    expect(mocks.watchHakoniwaReaction).not.toHaveBeenCalled();
+    expect(result.current.playbackQueue.map((item) => item.id)).toEqual(["f1"]);
+    // 融合でいなくなった住民の名前も、年代記や ADV のために引ける
+    expect(result.current.residentName("ren")).toBe("レン");
+    expect(result.current.residentName("nobody")).toBeNull();
+  });
+
+  it("メモの保存: 制限のある構成では融合を読み取らず、制限が無ければ姿の確認より先に 1 回読み取る", async () => {
+    const saved = makeWorld({
+      world_memo: "アオイとレンは融合している",
+      memo_fusion: { planned: false, groups: [] },
+    } as Partial<HakoniwaWorld>);
+    const read = makeWorld({
+      world_memo: "アオイとレンは融合している",
+      memo_look_planned: true,
+      memo_fusion: { planned: true, groups: [] },
+    } as Partial<HakoniwaWorld>);
+
+    useSetup();
+    const limited = await openWorld();
+    mocks.updateHakoniwaSettings.mockResolvedValue(saved);
+    await act(async () => {
+      await limited.result.current.setWorldMemo("アオイとレンは融合している");
+    });
+    expect(mocks.planHakoniwaMemoFusion).not.toHaveBeenCalled();
+    limited.unmount();
+
+    useSetup({ auxLimited: false });
+    mocks.settings.value.imageProvider = "openrouter";
+    const free = await openWorld();
+    mocks.planHakoniwaMemoFusion.mockResolvedValue({
+      world: read,
+      cost_usd: null,
+    });
+    await act(async () => {
+      await free.result.current.setWorldMemo("アオイとレンは融合している");
+    });
+    expect(mocks.planHakoniwaMemoFusion).toHaveBeenCalledTimes(1);
+    // 読み取った世界ではメモの姿も確かめ済みなので、姿の確認は送らない
+    expect(mocks.planHakoniwaMemoLook).not.toHaveBeenCalled();
+    expect(free.result.current.world?.memo_fusion?.planned).toBe(true);
   });
 
   it("続きの指示は、場面の絵を同じ操作につなげない", async () => {

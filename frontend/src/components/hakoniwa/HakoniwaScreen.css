@@ -224,6 +224,57 @@
   cursor: pointer;
 }
 
+/* 入力欄の見出しと、その欄の操作(お気に入りプロンプトの挿入)を1行に並べる */
+.hakoniwa-field-head {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* お気に入りプロンプトの挿入ボタン。箱庭の配色に合わせる */
+.hakoniwa-favorite {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--hk-muted);
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.hakoniwa-favorite:hover:not(:disabled),
+.hakoniwa-favorite:focus-visible {
+  border-color: var(--hk-border-strong);
+  background: var(--hk-surface-2);
+  color: var(--hk-text);
+}
+
+.hakoniwa-favorite:focus-visible {
+  outline: 2px solid var(--hk-accent);
+  outline-offset: 1px;
+}
+
+.hakoniwa-favorite:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 見出しの行で、ほかの要素(必須のバッジなど)の後ろへ寄せる */
+.hakoniwa-favorite--end {
+  margin-left: auto;
+}
+
 .hakoniwa-field {
   display: flex;
   flex-direction: column;
@@ -1778,6 +1829,18 @@
   resize: vertical;
 }
 
+/* 続きの指示の欄と、その右上のお気に入りプロンプトのボタン */
+.hakoniwa-adv__compose-field {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.hakoniwa-adv__compose-field textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .hakoniwa-adv__scene-toggle {
   margin-top: 8px;
 }
@@ -2447,6 +2510,115 @@
   font-weight: 600;
 }
 
+/* 世界のメモから読み取った融合の組(名前・補足・行末に操作か状態) */
+.hakoniwa-memo-fusion {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hakoniwa-memo-fusion__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.hakoniwa-memo-fusion__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hakoniwa-memo-fusion__names {
+  font-weight: 600;
+}
+
+.hakoniwa-memo-fusion__note {
+  color: var(--hk-muted);
+  font-size: 0.9em;
+}
+
+.hakoniwa-memo-fusion__text > .hakoniwa-note {
+  margin: 0;
+}
+
+.hakoniwa-memo-fusion__item > .hakoniwa-button,
+.hakoniwa-memo-fusion__item > .hakoniwa-badge {
+  flex: none;
+}
+
+/* 住民パネルの「融合」: 融合した住民が控えている元の住民 */
+.hakoniwa-fusion {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hk-border);
+}
+
+/* 元に戻すボタン(重ねた融合では、1つ前の姿へ・全員を元の住民へ の2つ) */
+.hakoniwa-fusion__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hakoniwa-fusion > .hakoniwa-note {
+  margin: 0;
+}
+
+.hakoniwa-fusion__sources {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 顔・名前・何日目の姿か・行末に割合 */
+.hakoniwa-fusion__source {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.hakoniwa-fusion__source-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hakoniwa-fusion__source-day {
+  color: var(--hk-muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+/* 控えた住民が融合した住民のとき、名前の下に中の元の住民を並べる(省略せず折り返す) */
+.hakoniwa-fusion__source-members {
+  grid-column: 2 / -1;
+  margin-top: -4px;
+  color: var(--hk-muted);
+  font-size: 0.82rem;
+}
+
+.hakoniwa-fusion__weights {
+  display: grid;
+  gap: 2px;
+}
+
+.hakoniwa-fusion__weights .hakoniwa-relation-edit__row {
+  grid-template-columns: minmax(4rem, 8rem) minmax(0, 1fr) 3.5rem;
+}
+
+.hakoniwa-fusion__weights > .hakoniwa-note {
+  margin: 4px 0 0;
+}
+
 /* メモの姿を手で直すダイアログの、本来の性別ごとの枠 */
 .hakoniwa-memo-look-group {
   display: grid;
@@ -2463,6 +2635,12 @@
 }
 
 /* --- フォームのダイアログ --- */
+
+/* フォームの中からお気に入りプロンプトの一覧(z-index 3000)を開けるよう、共通の確認
+   ダイアログ(9999)より下げる。箱庭の全画面の重ね表示(1000)よりは上に置く */
+.confirm-dialog-overlay:has(> .hakoniwa-form-dialog) {
+  z-index: 2500;
+}
 
 .hakoniwa-form-dialog {
   display: flex;

@@ -12,32 +12,28 @@ import { arcTitle } from "./hakoniwaLabels";
 /** 年代記: 出来事を新しい順に並べる。お気に入りと、部屋での再生ができる */
 export default function HakoniwaChronicle() {
   const { t } = useTranslation();
-  const { world, setFavorite, replayEvent, playbackQueue, openAdv } =
-    useHakoniwa();
+  const {
+    world,
+    setFavorite,
+    replayEvent,
+    playbackQueue,
+    openAdv,
+    residentName,
+  } = useHakoniwa();
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const filterId = useId();
 
-  const names = useMemo(
-    () =>
-      Object.fromEntries(
-        (world?.residents ?? []).map((resident) => [
-          resident.id,
-          resident.name,
-        ]),
-      ),
-    [world?.residents],
-  );
   const events = useMemo(() => {
     const list = [...(world?.events ?? [])].reverse();
     return favoritesOnly ? list.filter((event) => event.favorite) : list;
   }, [favoritesOnly, world?.events]);
 
   if (!world) return null;
-  // 誘いの出来事では、話し手 "player" はプレイヤー
+  // 誘いの出来事では、話し手 "player" はプレイヤー。融合で控えに回った住民の名前も引く
   const nameOf = (id: string) =>
     id === HAKONIWA_PLAYER_PARTNER
       ? world.player_name || t("hakoniwa.chat.you")
-      : (names[id] ?? "?");
+      : (residentName(id) ?? "?");
   // エリアの外で起きた出来事は、その場所(浴室・商店街など)を出す
   const placeName = (event: HakoniwaEvent) =>
     (event.location &&
@@ -100,6 +96,16 @@ export default function HakoniwaChronicle() {
                 {event.kind === "invite" && (
                   <span className="hakoniwa-badge hakoniwa-badge--accent">
                     {t("hakoniwa.chronicle.inviteMark")}
+                  </span>
+                )}
+                {event.kind === "fusion" && (
+                  <span className="hakoniwa-badge hakoniwa-badge--accent">
+                    {t("hakoniwa.chronicle.fusionMark")}
+                  </span>
+                )}
+                {event.kind === "fusion_release" && (
+                  <span className="hakoniwa-badge">
+                    {t("hakoniwa.chronicle.fusionReleaseMark")}
                   </span>
                 )}
 

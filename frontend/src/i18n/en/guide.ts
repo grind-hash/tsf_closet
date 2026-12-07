@@ -295,7 +295,7 @@ export const guide = {
   },
   hakoniwa: {
     title: "Dollhouse",
-    desc: 'Watch over the residents of Stardust House, a small boarding house, at your own pace. There is no goal or set objective. Time only moves when you press "Advance the day": three events happen that day and pile up in the chronicle. Whenever you like, step in freely: transform or rewrite the residents, rewrite the world’s common sense with rules and the world memo, or order scenes.',
+    desc: 'Watch over the residents of Stardust House, a small boarding house, at your own pace. There is no goal or set objective. Time only moves when you press "Advance the day": three events happen that day and pile up in the chronicle. Whenever you like, step in freely: transform, rewrite or fuse the residents, rewrite the world’s common sense with rules and the world memo, or order scenes.',
     note: "Events, words and chats use text generation; transformations, looks and scene pictures use image generation (choose the image model per world on the Settings tab).",
     details: [
       {
@@ -337,7 +337,7 @@ export const guide = {
           '"Chat" lets you type messages and talk for as long as you like. What you say raises or lowers how the resident feels about you, shown under their name on the Residents tab. Asking "Put on ..." or "Change back" transforms them or undoes it on the spot.',
           'Turn on "Use web search" in the world settings (you agree to the terms when turning it on; the default for new worlds is set under Dollhouse on the Settings screen). With a Tavily API key, chat searches when current information is needed, and about one daily event uses topics the residents care about. Each search uses 1 Tavily credit.',
           'Dialogue is AI-generated, may contain errors or bias, and does not represent the app or its author. Open "Referenced information" to check sources. Conversations continue even if search is unavailable.',
-          'When you pick a resident on the Residents tab, the tabs under their name switch between "Transform / Event / Rewrite", "Profile" (personality, relationships and memories) and "Looks & edit".',
+          'When you pick a resident on the Residents tab, the tabs under their name switch between "Transform / Event / Rewrite / Fuse", "Profile" (personality, relationships and memories) and "Looks & edit".',
           "Press a portrait to enlarge it and touch the head, chest or below the waist. The reaction depends on how they feel about you: a resident who likes you welcomes it, one who dislikes you pushes you away (the mood shifts a little and nothing goes into the chronicle).",
           'Residents remember transformations, swaps and events that moved a relationship a lot ("Remembers" under "Profile"), and may bring them up later.',
           'When editing a resident, choose how they call the other residents (given name, family name, with or without an honorific); event and chat lines use it. Random residents get a style that fits their personality, and much older housemates get an honorific. "Relationships" under "Profile" shows what each resident calls the others.',
@@ -377,6 +377,7 @@ export const guide = {
           "Besides Auto, the place can be the bathroom, bedroom, kitchen, shopping street, cafe, park, beach or hotel, which becomes the background of the scene and of the scene picture (daily events also happen there when they fit).",
           "No romantic or sexual scene is written between two residents who both have male bodies right now.",
           'Turn on "Change portraits too" to also generate a portrait, one resident at a time, for everyone whose look changed in the event (swapped clothes, a new outfit and so on); the scene opens once everything is ready (uses image generation). The new looks are treated like transformations: they stay in the history and can be undone with "Change back". Nothing is generated when no look changes.',
+          'The instruction boxes for Transform, Event, Rewrite and Fuse, "Continue scene" in a scene, the chat box and the look tag boxes for residents and rules have an "Insert a favorite prompt" button, which inserts a saved prompt at the cursor.',
         ],
       },
       {
@@ -391,11 +392,16 @@ export const guide = {
         ],
       },
       {
-        heading: "Rewriting a resident",
+        heading: "Rewriting and fusing residents",
         items: [
           'Switch the toggle on the Residents tab to "Rewrite" to rewrite the world’s common sense about that resident (for example, "has been working as a maid for years"). Unlike a transformation, the resident and everyone else take it as always having been true, and a moment of the new everyday life goes into the chronicle (uses text generation).',
           'With "Change the look too" on, one look that fits the rewrite is generated (when off, no image is made and it applies right away). Each resident can have up to 5 rewrites; remove one with × in the list, which also undoes the look it gave.',
           "A rewrite also rewrites the world, so world strangeness builds up.",
+          'Switch the toggle on the Residents tab to "Fuse", choose up to 2 other residents and press "Fuse": they melt into a single resident (uses text and image generation; one portrait is generated). An instruction, if written, is blended into the look and personality. The fused resident speaks as one person with the knowledge and habits of every original, and nearby reactions go into the chronicle.',
+          'Turn on "Set the shares" to decide how much of each resident goes into the blend (equal when off). The shares are a guide, so the look and personality may not follow the numbers exactly. The name comes from the resident with the largest share (on a tie, the resident you had selected) and can be changed later in the resident editor.',
+          'What goes into a fusion is each resident as they are at that moment: a transformed resident blends in with the transformed look, a resident in a rule look or dress with that look, and rewrites (for example, "has been working as a maid for years") blend into the job and life story. When a fused resident is fused again, its current look, personality and life story blend in as one person.',
+          'Residents are kept as they were when they fused, and "Split back into the originals" brings them back (conversations and affinity from the fused time are not kept). After fusing a fused resident again, choose "Undo the last fusion" or "Split everyone back into the originals". Every original is kept and counts toward the 10-resident limit. A resident in a swap can be neither fused nor split back.',
+          'If the world memo says residents are fused (for example, "Kaoru Kujo and Aoi Takase have fused into one person"), it is read on save and a "Fuse" button appears under the memo for each group; nothing fuses until you press it. A memo fusion is treated as having always been true: no reaction scene, no world strangeness. Removing the text does not undo it; split them back from the fused resident.',
         ],
       },
       {
@@ -431,6 +437,7 @@ export const guide = {
           'Saving the world memo does not judge right away whether it changes how residents look. Press "Check whether it changes looks" under the memo to judge it. A random resident whose look tags could not be made gets the default tags for their gender (you can fix them by editing the resident).',
           "Even when images are not drawn with NovelAI, pictures are drawn one at a time with Draw in this setup (making the image tags is a NovelAI text generation).",
           'If you choose a provider other than NovelAI under "Auxiliary text generation", the reactions to a transformation, the judgements in chat, web search and portrait changes run in one action as before. The text of events stays on NovelAI, so writing the day in one generation and "Watch the confrontation" stay the same.',
+          'A fusion also takes two actions. The first writes the fused resident once and draws the portrait; pressing "Watch the reactions" writes the reactions once. A fusion in the world memo is not read when you save: press "Read the fusion from the memo" under the memo to read it.',
         ],
       },
     ],

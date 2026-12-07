@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   type HakoniwaEventScope,
@@ -6,6 +6,8 @@ import {
   hakoniwaMediaUrl,
 } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
+import { useInsertAtCaret } from "../../hooks/useInsertAtCaret";
+import { FavoritePromptInsertButton } from "../favoritePrompts/FavoritePromptButtons";
 import {
   chosenPartners,
   EVENT_PARTNERS_MAX,
@@ -50,9 +52,16 @@ export default function HakoniwaEventComposer({
   const [location, setLocation] = useState<string | null>(null);
   // 出来事の結果として姿が変わった住民の立ち絵も生成するか(画像生成を使うので既定は OFF)
   const [changeLook, setChangeLook] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const draft = drafts[resident.id] ?? "";
+  const insertFavoritePrompt = useInsertAtCaret(
+    inputRef,
+    draft,
+    (next) => setDrafts((current) => ({ ...current, [resident.id]: next })),
+    " ",
+  );
 
   if (!world) return null;
-  const draft = drafts[resident.id] ?? "";
   const partners = chosenPartners(
     world.residents,
     resident.id,
@@ -105,10 +114,18 @@ export default function HakoniwaEventComposer({
 
   return (
     <>
-      <label htmlFor={inputId}>
-        <strong>{t("hakoniwa.panel.eventHeading")}</strong>
-      </label>
+      <div className="hakoniwa-field-head">
+        <label htmlFor={inputId}>
+          <strong>{t("hakoniwa.panel.eventHeading")}</strong>
+        </label>
+        <FavoritePromptInsertButton
+          onInsert={insertFavoritePrompt}
+          className="hakoniwa-favorite"
+          iconSize={16}
+        />
+      </div>
       <textarea
+        ref={inputRef}
         id={inputId}
         rows={3}
         maxLength={EVENT_TEXT_MAX}
