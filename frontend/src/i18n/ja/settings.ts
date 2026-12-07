@@ -262,6 +262,7 @@ export const settings = {
       "モデルによっては、成人向けの内容を控えめに書いたり、断ったりすることがあります。",
     defaultMark: "（既定）",
     inputMultiplier: "（入力トークン {{multiplier}} 倍）",
+    inputMultiplierShort: "（入力 {{multiplier}} 倍）",
     inputMultiplierNote:
       "{{model}} は入力トークンを {{multiplier}} 倍で数えるので、週の枠が {{multiplier}} 倍の速さで減ります。",
     visionNote:

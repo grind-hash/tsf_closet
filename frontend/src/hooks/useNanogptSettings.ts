@@ -1,10 +1,11 @@
 /**
- * 設定画面「NanoGPT」の値(選んだモデルと、選べるモデルの一覧)。
- * 選んだモデルはバックエンドの users に保存する。
+ * NanoGPT のモデルの選択(選んでいるモデルと、選べるモデルの一覧)。
+ * 設定画面「NanoGPT」と、通常プレイの右パネルで使う。
+ * 選んでいるモデルはバックエンドの users に保存し、SettingsContext の値を正とする。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchNanogptModels, type NanogptModels } from "../apis/nanogpt";
-import { fetchUserSettings, updateUserSettings } from "../apis/settings";
+import { updateUserSettings } from "../apis/settings";
 import { useSettings } from "../contexts/SettingsContext";
 
 export interface NanogptSettingsData {
@@ -22,13 +23,19 @@ export interface NanogptSettingsData {
   selectImageModel: (id: string) => void;
 }
 
+type ModelKind = "text" | "image";
+
 export function useNanogptSettings(): NanogptSettingsData {
-  const { syncNanogptStatus } = useSettings();
+  const { state, syncNanogptStatus, nanogpt } = useSettings();
   const [models, setModels] = useState<NanogptModels | null>(null);
-  const [textModel, setTextModel] = useState<string | null>(null);
-  const [imageModel, setImageModel] = useState<string | null>(null);
+  // 保存の応答が返るまでのあいだ、選んだ値を先に見せる
+  const [pending, setPending] = useState<Partial<Record<ModelKind, string>>>(
+    {},
+  );
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  // 同意が要るかは、バックエンドの設定を読み込むまで分からない
+  const canLoadModels = state.userSettingsLoaded && !nanogpt.consentRequired;
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -47,68 +54,56 @@ export function useNanogptSettings(): NanogptSettingsData {
     }
   }, []);
 
+  // 一覧の単価と倍率はバックエンドが NanoGPT から読むので、API キー利用の同意が済むまで読まない
   useEffect(() => {
+    if (!canLoadModels) return;
     void loadModels();
-    void (async () => {
-      try {
-        const settings = await fetchUserSettings();
-        if (!mountedRef.current) return;
-        setTextModel(settings.nanogpt_text_model ?? null);
-        setImageModel(settings.nanogpt_image_model ?? null);
-      } catch (error) {
-        console.warn("Failed to fetch the NanoGPT settings:", error);
-      }
-    })();
-  }, [loadModels]);
+  }, [canLoadModels, loadModels]);
 
-  const save = useCallback(
-    async (
-      update: { nanogpt_text_model: string } | { nanogpt_image_model: string },
-      revert: () => void,
-    ) => {
+  const select = useCallback(
+    async (kind: ModelKind, id: string) => {
+      setPending((current) => ({ ...current, [kind]: id }));
       setSaving(true);
       setSaveFailed(false);
       try {
-        const saved = await updateUserSettings(update);
-        // 画像モデルで「いまの絵を元に描き変えられるか」が変わる
+        const saved = await updateUserSettings(
+          kind === "text"
+            ? { nanogpt_text_model: id }
+            : { nanogpt_image_model: id },
+        );
+        // 選んだモデルと、画像モデルで変わる「いまの絵を元に描き変えられるか」を映す
         syncNanogptStatus(saved);
         // 絵を読むモデルは、選んだ文章モデルで変わる
         void loadModels();
       } catch (error) {
         console.error("Failed to save the NanoGPT model:", error);
-        if (mountedRef.current) {
-          revert();
-          setSaveFailed(true);
-        }
+        if (mountedRef.current) setSaveFailed(true);
       } finally {
-        if (mountedRef.current) setSaving(false);
+        if (mountedRef.current) {
+          // 保存できたら SettingsContext の値、できなければ元の値の表示に戻る
+          setPending((current) =>
+            current[kind] === id ? { ...current, [kind]: undefined } : current,
+          );
+          setSaving(false);
+        }
       }
     },
     [loadModels, syncNanogptStatus],
   );
 
   const selectTextModel = useCallback(
-    (id: string) => {
-      const previous = textModel;
-      setTextModel(id);
-      void save({ nanogpt_text_model: id }, () => setTextModel(previous));
-    },
-    [save, textModel],
+    (id: string) => void select("text", id),
+    [select],
   );
-
   const selectImageModel = useCallback(
-    (id: string) => {
-      const previous = imageModel;
-      setImageModel(id);
-      void save({ nanogpt_image_model: id }, () => setImageModel(previous));
-    },
-    [imageModel, save],
+    (id: string) => void select("image", id),
+    [select],
   );
 
   return {
     models,
-    textModel,
-    imageModel,
+    textModel: pending.text ?? state.nanogptTextModel,
+    imageModel: pending.image ?? state.nanogptImageModel,
     saving,
     saveFailed,
     selectTextModel,

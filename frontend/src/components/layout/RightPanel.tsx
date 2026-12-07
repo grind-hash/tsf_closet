@@ -8,6 +8,7 @@ import AivisEngineSection from "./rightPanel/AivisEngineSection";
 import AttributesSection from "./rightPanel/AttributesSection";
 import ClothingLayersSection from "./rightPanel/ClothingLayersSection";
 import LanguageSection from "./rightPanel/LanguageSection";
+import NanoGptSettingsSection from "./rightPanel/NanoGptSettingsSection";
 import NovelaiSettingsSection from "./rightPanel/NovelaiSettingsSection";
 import PromptPreviewSection from "./rightPanel/PromptPreviewSection";
 import SettingsSummarySection from "./rightPanel/SettingsSummarySection";
@@ -33,6 +34,7 @@ export default function RightPanel({
   const { state: gameState } = useGame();
   const { state: chatState } = useChat();
   const isNovelAI = settingsState.imageProvider === "novelai";
+  const isNanoGPT = settingsState.imageProvider === "nanogpt";
 
   return (
     <div className="right-panel">
@@ -60,6 +62,9 @@ export default function RightPanel({
         {isNovelAI && (
           <NovelaiSettingsSection onOpenInpaintModal={onOpenInpaintModal} />
         )}
+
+        {/* NanoGPT のモデルの選択 - 画像の生成元が NanoGPT のときだけ表示 */}
+        {isNanoGPT && <NanoGptSettingsSection />}
 
         {/* プロンプトプレビューセクション */}
         {gameState.stats?.enablePromptPreview &&

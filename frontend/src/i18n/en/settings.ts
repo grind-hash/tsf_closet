@@ -263,6 +263,7 @@ export const settings = {
     textModelNote: "Some models may tone down or decline adult content.",
     defaultMark: "(default)",
     inputMultiplier: "(input tokens ×{{multiplier}})",
+    inputMultiplierShort: "(input ×{{multiplier}})",
     inputMultiplierNote:
       "{{model}} counts input tokens ×{{multiplier}}, so the weekly allowance runs down {{multiplier}} times as fast.",
     visionNote:

@@ -302,6 +302,10 @@ export interface SettingsState {
   nanogptImageInUse: boolean;
   // サーバーに NANOGPT_API_KEY があるか。localStorage には書かない
   nanogptConfigured: boolean;
+  // NanoGPT で選んでいる文章モデル・画像モデルの ID(バックエンドの users に保存した値)。
+  // 設定画面と通常プレイの右パネルで同じ値を見る。読み込み前は null。localStorage には書かない
+  nanogptTextModel: string | null;
+  nanogptImageModel: string | null;
   // いまの画像の構成で、いまの絵を元に描き変えられるか(衣装の画像を添えられるか)。
   // バックエンドの判定(providers.image_edit_supported)をそのまま持つ。localStorage には書かない
   imageEditSupported: boolean;
@@ -391,6 +395,8 @@ type SettingsAction =
         imageInUse: boolean;
         configured: boolean;
         imageEditSupported: boolean;
+        textModel: string | null;
+        imageModel: string | null;
       };
     }
   | {
@@ -479,6 +485,8 @@ export const defaultState: SettingsState = {
   nanogptInUse: false,
   nanogptImageInUse: false,
   nanogptConfigured: false,
+  nanogptTextModel: null,
+  nanogptImageModel: null,
   imageEditSupported: true,
   memoryText: null,
 };
@@ -678,6 +686,8 @@ function settingsReducer(
         nanogptImageInUse: action.payload.imageInUse,
         nanogptConfigured: action.payload.configured,
         imageEditSupported: action.payload.imageEditSupported,
+        nanogptTextModel: action.payload.textModel,
+        nanogptImageModel: action.payload.imageModel,
       };
     case "SET_NOVELAI_AUTO_GENERATION":
       return { ...state, novelaiAutoGeneration: action.payload };
@@ -793,7 +803,7 @@ interface SettingsContextType {
   setNovelaiAutoGeneration: (enabled: boolean) => void;
   /** 止めるモードの判定を取り直す(以前の動き・補助の送り先を変えたあと) */
   refreshNovelaiTextPolicy: () => Promise<void>;
-  /** 保存後の設定から、NanoGPT を使っているか・描き変えられるかを映す */
+  /** 保存後の設定から、NanoGPT を使っているか・描き変えられるか・選んでいるモデルを映す */
   syncNanogptStatus: (data: UserSettingsResponse) => void;
   /** NanoGPT の利用状況・料金と、まとめて生成する前の確認 */
   nanogpt: NanogptStatus;
@@ -819,6 +829,8 @@ function nanogptStatusFrom(
   | "nanogptImageInUse"
   | "nanogptConfigured"
   | "imageEditSupported"
+  | "nanogptTextModel"
+  | "nanogptImageModel"
 > {
   return {
     nanogptInUse: data.nanogpt_in_use ?? false,
@@ -826,6 +838,8 @@ function nanogptStatusFrom(
     nanogptConfigured: data.nanogpt_configured ?? false,
     // 返さない旧サーバーでは、これまでどおり描き変えられるものとして扱う
     imageEditSupported: data.image_edit_supported ?? true,
+    nanogptTextModel: data.nanogpt_text_model ?? null,
+    nanogptImageModel: data.nanogpt_image_model ?? null,
   };
 }
 
@@ -1054,6 +1068,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         nanogptConfigured: _ignored19,
         imageEditSupported: _ignored20,
         nanogptImageInUse: _ignored21,
+        nanogptTextModel: _ignored22,
+        nanogptImageModel: _ignored23,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1609,6 +1625,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         imageInUse: status.nanogptImageInUse,
         configured: status.nanogptConfigured,
         imageEditSupported: status.imageEditSupported,
+        textModel: status.nanogptTextModel,
+        imageModel: status.nanogptImageModel,
       },
     });
   }, []);

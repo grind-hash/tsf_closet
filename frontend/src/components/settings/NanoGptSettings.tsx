@@ -11,6 +11,12 @@ import { useTranslation } from "react-i18next";
 import { useSettings } from "../../contexts/SettingsContext";
 import type { NanogptSettingsData } from "../../hooks/useNanogptSettings";
 import { useNanogptUsageView } from "../../hooks/useNanogptUsageView";
+import {
+  NanoGptImageModelSelect,
+  NanoGptTextModelSelect,
+  nanogptEditModelLabel,
+  useNanogptTextModelNote,
+} from "../nanogpt/NanoGptModelSelect";
 import NanoGptResetCostConfirm from "../nanogpt/NanoGptResetCostConfirm";
 import CommandLine from "./CommandLine";
 import "./SpeechSynthesisSettings.css";
@@ -196,11 +202,7 @@ export function NanoGptStatusItem() {
 export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
   const { t } = useTranslation();
   const { state } = useSettings();
-  const models = data.models?.text_models ?? [];
-  const visionModel = models.find(
-    (model) => model.id === data.models?.vision_model,
-  );
-  const selected = models.find((model) => model.id === data.textModel);
+  const note = useNanogptTextModelNote(data);
 
   return (
     <div className="settings-screen__item nanogpt-settings__model">
@@ -213,60 +215,13 @@ export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
         </span>
       </div>
       <div className="settings-screen__select-wrapper">
-        <select
+        <NanoGptTextModelSelect
+          data={data}
           className="settings-screen__select"
-          value={data.textModel ?? ""}
-          onChange={(event) => data.selectTextModel(event.target.value)}
-          disabled={data.textModel === null || models.length === 0}
-          aria-label={t("settings.nanogpt.textModel")}
-          data-testid="nanogpt-text-model"
-        >
-          {models.length === 0 && (
-            <option value={data.textModel ?? ""}>{data.textModel ?? ""}</option>
-          )}
-          {models.map((model) => (
-            <option key={model.id} value={model.id}>
-              {[
-                model.label,
-                model.id === data.models?.default_text_model
-                  ? t("settings.nanogpt.defaultMark")
-                  : "",
-                model.input_multiplier > 1
-                  ? t("settings.nanogpt.inputMultiplier", {
-                      multiplier: model.input_multiplier,
-                    })
-                  : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            </option>
-          ))}
-        </select>
+          testId="nanogpt-text-model"
+        />
       </div>
-      <p className="settings-screen__choice-desc">
-        {[
-          selected && selected.input_multiplier > 1
-            ? t("settings.nanogpt.inputMultiplierNote", {
-                model: selected.label,
-                multiplier: selected.input_multiplier,
-              })
-            : "",
-          visionModel && selected && !selected.vision
-            ? t(
-                visionModel.input_multiplier > 1
-                  ? "settings.nanogpt.visionNoteMultiplier"
-                  : "settings.nanogpt.visionNote",
-                {
-                  model: visionModel.label,
-                  multiplier: visionModel.input_multiplier,
-                },
-              )
-            : "",
-          t("settings.nanogpt.textModelNote"),
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      </p>
+      <p className="settings-screen__choice-desc">{note}</p>
       {!state.nanogptInUse && (
         <p className="settings-screen__item-note">
           {t("settings.nanogpt.notInUse")}
@@ -284,8 +239,6 @@ export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
 export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
   const { t } = useTranslation();
   const { state } = useSettings();
-  const models = data.models?.image_models ?? [];
-  const editModel = models.find((model) => model.edit);
 
   return (
     <div className="settings-screen__item nanogpt-settings__model">
@@ -298,37 +251,15 @@ export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
         </span>
       </div>
       <div className="settings-screen__select-wrapper">
-        <select
+        <NanoGptImageModelSelect
+          data={data}
           className="settings-screen__select"
-          value={data.imageModel ?? ""}
-          onChange={(event) => data.selectImageModel(event.target.value)}
-          disabled={data.imageModel === null || models.length === 0}
-          aria-label={t("settings.nanogpt.imageModel")}
-          data-testid="nanogpt-image-model"
-        >
-          {models.length === 0 && (
-            <option value={data.imageModel ?? ""}>
-              {data.imageModel ?? ""}
-            </option>
-          )}
-          {models.map((model) => (
-            <option key={model.id} value={model.id}>
-              {[
-                model.label,
-                model.id === data.models?.default_image_model
-                  ? t("settings.nanogpt.defaultMark")
-                  : "",
-                model.edit ? t("settings.nanogpt.editMark") : "",
-              ]
-                .filter(Boolean)
-                .join(" ")}
-            </option>
-          ))}
-        </select>
+          testId="nanogpt-image-model"
+        />
       </div>
       <p className="settings-screen__choice-desc">
         {t("settings.nanogpt.imageModelNote", {
-          model: editModel?.label ?? "Qwen Image",
+          model: nanogptEditModelLabel(data),
         })}
       </p>
       {state.imageProvider !== "nanogpt" && (

@@ -115,7 +115,7 @@
 | `useTransformRequest` | 変身(dress_up / reality_alter / action / image_only)の送信前処理。NovelAI のマスク・i2i・精密参照オプションを組み立て、V5 利用上限使い切りと精密参照の Anlas 追加消費は AnlasConfirmDialog で確認してから `onTransform`。`resolveTransformKinds` で transformation_type / instruction_type を決める |
 | `useRestoredChatMessages` | セッション復元時に history + conversationHistory を時系列で統合して setMessages(初回のみ)。?historyId= の遷移でスクロールと画像移動。`resetRestoration` で再構築を許可 |
 | `useFeelingMessages` | 心境テキストのストリーミング表示と確定、周囲状況画像の紐づけ |
-| `useNanogptStatus` | NanoGPT の利用状況の取得（10 秒ごと・タブ表示中・NanoGPT を使う構成のときだけ）、料金の積み上げ（localStorage `nanogpt_cost_totals`）、まとめて生成する前の確認 `confirmImageBatch(count, { upTo })`。`SettingsProvider` が呼び、`useSettings().nanogpt` で渡す。表示用の整形は `useNanogptUsageView`、設定画面のモデル選択は `useNanogptSettings` |
+| `useNanogptStatus` | NanoGPT の利用状況の取得（10 秒ごと・タブ表示中・NanoGPT を使う構成のときだけ）、料金の積み上げ（localStorage `nanogpt_cost_totals`）、まとめて生成する前の確認 `confirmImageBatch(count, { upTo })`。`SettingsProvider` が呼び、`useSettings().nanogpt` で渡す。表示用の整形は `useNanogptUsageView`、モデルの選択（設定画面「NanoGPT」と通常プレイの右パネル）は `useNanogptSettings`。選んでいるモデルの ID は `SettingsContext` の `nanogptTextModel` / `nanogptImageModel` が正で、保存後に `syncNanogptStatus` で映す |
 | `useMessageEditDelete` | メッセージ削除(履歴付き / 会話のみ)と「修正して再生成」(最新履歴削除 → 指示と種別を入力欄へ戻し再同期)。確認ダイアログの状態も持つ |
 | `useSessionExport` | チャットのエクスポートメニュー(clipboard / md / csv / json / novel / 画像同梱 zip の進捗) |
 | `useAdventureDrawPreferences` | 立ち絵を毎ターン描くかの好み（主人公 / 攻略対象、localStorage `adventure_draw_*_every_turn`）。Hub と Play で共有し、`AdventureContext.submitTurn` が同じキーを読む |
@@ -173,7 +173,7 @@ components/
 
   layout/
     MainLayout.tsx            サイドバー・右パネルの枠(開閉トグル `.main-layout__toggle-right`)
-    RightPanel.tsx            通常プレイの右パネル。表示条件と並び順だけを持ち、中身は rightPanel/ 配下(AivisEngineSection / AttributesSection / ClothingLayersSection / NovelaiSettingsSection(+ PromptBuilderPanel / PreciseReferencesPanel) / PromptPreviewSection / LanguageSection / SettingsSummarySection)。状態は hooks の useAivisEngine / usePromptBuilder(localStorage `prompt_builder`、`composePromptBuilderText`) / usePromptPreview / usePreciseReferenceDropZone
+    RightPanel.tsx            通常プレイの右パネル。表示条件と並び順だけを持ち、中身は rightPanel/ 配下(AivisEngineSection / AttributesSection / ClothingLayersSection / NovelaiSettingsSection(+ PromptBuilderPanel / PreciseReferencesPanel) / NanoGptSettingsSection(画像の生成元が NanoGPT のときの文章モデル・画像モデルの選択。選択欄は設定画面と共用の components/nanogpt/NanoGptModelSelect) / PromptPreviewSection / LanguageSection / SettingsSummarySection)。状態は hooks の useAivisEngine / usePromptBuilder(localStorage `prompt_builder`、`composePromptBuilderText`) / usePromptPreview / usePreciseReferenceDropZone
 
   adventure/
     AdventureScreen.tsx       /adventure（Hub）と /adventure/:runId（Play）の切り替えと CSS の読み込みだけ

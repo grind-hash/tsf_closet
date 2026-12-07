@@ -25,6 +25,11 @@ export const rightPanel = {
   nsfwLabel: "NSFW",
   attributesLabel: "Attributes",
   novelaiImageSettings: "NovelAI Image Settings",
+  nanogptModels: "NanoGPT Models",
+  nanogptModelsHint:
+    "The selected models are used from the next generation. This is the same setting as “NanoGPT” on the settings screen, which has the details.",
+  nanogptImageModelHint:
+    "Only {{model}} can redraw from the current image. The other models read the current image to write the prompt for the next one. How adult content is handled depends on the model.",
   directPrompt: "Direct Prompt:",
   directPromptPlaceholder: "e.g. maid headdress, frills, white apron",
   directPromptHint: "Additional generation tags (high priority)",
