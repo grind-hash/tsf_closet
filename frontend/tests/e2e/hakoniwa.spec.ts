@@ -2054,3 +2054,32 @@ test("箱庭を使わない設定では、実績画面に 箱庭の記録を出�
   ).toHaveCount(0);
   await expect(page.getByText("ドレスの観客")).toHaveCount(0);
 });
+
+test("OpenRouter など料金のかかる構成では、上端のバーに API 料金を出す", async ({
+  page,
+}) => {
+  await mockHakoniwa(page);
+  await page.route("**/health", (route) =>
+    route.fulfill({ json: { status: "ok", image_provider: "openrouter" } }),
+  );
+  await page.goto("/hakoniwa");
+  await page.getByRole("button", { name: "この顔ぶれで世界をつくる" }).click();
+  await expect(page).toHaveURL(/\/hakoniwa\/test-world$/);
+
+  const cost = page.getByTestId("hakoniwa-api-cost");
+  await expect(cost).toBeVisible();
+  await expect(cost).toContainText("$0.0000");
+  await page.screenshot({
+    path: "test-results/hakoniwa-api-cost.png",
+    clip: { x: 0, y: 0, width: 1280, height: 160 },
+  });
+});
+
+test("料金のかからない構成では、API 料金を出さない", async ({ page }) => {
+  await mockHakoniwa(page);
+  await page.goto("/hakoniwa");
+  await page.getByRole("button", { name: "この顔ぶれで世界をつくる" }).click();
+  await expect(page).toHaveURL(/\/hakoniwa\/test-world$/);
+  await expect(page.locator(".hakoniwa-world__bar")).toBeVisible();
+  await expect(page.getByTestId("hakoniwa-api-cost")).toHaveCount(0);
+});

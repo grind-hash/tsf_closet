@@ -77,6 +77,7 @@ def test_chat_stream_emits_text_chunks_then_done(monkeypatch):
     assert done["play_memory_update"] == "skipped"
     # ユーザー発言は履歴取得後に保存され、応答も保存される
     assert store.calls.index("conversation_history") < store.calls.index("save:user")
+    assert store.calls.index("timeline") < store.calls.index("save:user")
     assert store.calls[-1] == "save:character"
 
 
@@ -136,3 +137,21 @@ def test_chat_stream_keeps_the_reply_without_a_retry_under_the_limit(
     # プレイメモの更新(補助の生成)も、この操作では送らない
     assert events[-1]["play_memory_update"] == "skipped"
     assert retried == []
+
+
+def test_chat_stream_language_query_overrides_settings(monkeypatch):
+    store = StubSessionStore(language="ja")
+    with _client(
+        monkeypatch,
+        store=store,
+        chunks=["Hello there, it is a lovely day today"],
+        retry="",
+    ) as client:
+        response = client.get(
+            "/api/game/chat/stream",
+            params={"session_id": "s1", "message": "hi", "language": "en"},
+        )
+
+    events = _events(response.text)
+    assert [e["type"] for e in events] == ["text", "done"]
+    assert events[-1]["language"] == "en"
