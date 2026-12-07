@@ -5,7 +5,7 @@
  * ほかは状態つきの 1 行に畳む。畳んだ欄も右端から開けるので、送り先に選ぶ前に準備しておける。
  * 準備の要らない送り先(NovelAI のまま)は、選ぶ行だけを出す。
  */
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import "./SpeechSynthesisSettings.css";
 import "./SetupSection.css";
 
@@ -45,15 +45,18 @@ export default function SetupSection({
 }: SetupSectionProps) {
   const { selected } = choice;
   const [open, setOpen] = useState(selected);
+  // 選ぶ・外すに合わせて欄を開閉する。effect で合わせると、表示した直後の開閉の操作を
+  // あとから打ち消すことがあるので、描画の中で合わせる
+  const [syncedSelected, setSyncedSelected] = useState(selected);
+  if (syncedSelected !== selected) {
+    setSyncedSelected(selected);
+    setOpen(selected);
+  }
   const id = useId();
   const titleId = `${id}-title`;
   const descId = `${id}-desc`;
   const bodyId = `${id}-body`;
   const bodyTitleId = `${id}-body-title`;
-
-  useEffect(() => {
-    setOpen(selected);
-  }, [selected]);
 
   return (
     <div

@@ -4,18 +4,30 @@ import {
   writeStorageFlag,
 } from "../utils/storage";
 
-const CONSENT_STORAGE_KEY = "novelai_api_key_consent";
+/** 同意を確かめる API キー。同意はキーごとに別に覚える */
+export type ApiKeyConsentProvider = "novelai" | "nanogpt";
 
-export function hasApiKeyConsent(): boolean {
-  return readStorageFlag("local", CONSENT_STORAGE_KEY);
+const CONSENT_STORAGE_KEYS: Record<ApiKeyConsentProvider, string> = {
+  novelai: "novelai_api_key_consent",
+  nanogpt: "nanogpt_api_key_consent",
+};
+
+export function hasApiKeyConsent(
+  provider: ApiKeyConsentProvider = "novelai",
+): boolean {
+  return readStorageFlag("local", CONSENT_STORAGE_KEYS[provider]);
 }
 
-export function saveApiKeyConsent(): void {
-  if (!writeStorageFlag("local", CONSENT_STORAGE_KEY, true)) {
+export function saveApiKeyConsent(
+  provider: ApiKeyConsentProvider = "novelai",
+): void {
+  if (!writeStorageFlag("local", CONSENT_STORAGE_KEYS[provider], true)) {
     console.error("Failed to save API key consent");
   }
 }
 
-export function clearApiKeyConsent(): void {
-  removeStorage("local", CONSENT_STORAGE_KEY);
+export function clearApiKeyConsent(
+  provider: ApiKeyConsentProvider = "novelai",
+): void {
+  removeStorage("local", CONSENT_STORAGE_KEYS[provider]);
 }

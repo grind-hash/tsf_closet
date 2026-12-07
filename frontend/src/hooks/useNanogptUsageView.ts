@@ -1,6 +1,6 @@
 /**
  * NanoGPT の利用状況を、画面に出す形にまとめる。
- * 帯(NanoGptUsageBar)と、Adventure・サロンの HUD のタイルで同じ値を使う。
+ * 帯(NanoGptUsageBar)と設定画面(NanoGptSettings)で同じ値を使う。
  */
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,8 +22,6 @@ export interface NanogptQuotaView {
   limit: string | null;
   /** 残り。読めていないときは null */
   remaining: string | null;
-  /** 使った割合(0〜100)。読めていないときは null */
-  usedPercent: number | null;
   /** リセットの時刻(見ている人の時刻)。読めていないときは null */
   reset: string | null;
   exhausted: boolean;
@@ -49,15 +47,6 @@ export interface NanogptUsageView {
   resetCost: () => void;
 }
 
-function percentUsed(quota: NanogptQuota): number | null {
-  if (quota.limit === null || quota.limit <= 0) return null;
-  const used =
-    quota.used ??
-    (quota.remaining !== null ? quota.limit - quota.remaining : null);
-  if (used === null) return null;
-  return Math.max(0, Math.min(100, (used / quota.limit) * 100));
-}
-
 export function useNanogptUsageView(): NanogptUsageView {
   const { t } = useTranslation();
   const { state, nanogpt } = useSettings();
@@ -77,7 +66,6 @@ export function useNanogptUsageView(): NanogptUsageView {
             weekly.remaining !== null
               ? formatTokenCount(weekly.remaining)
               : null,
-          usedPercent: percentUsed(weekly),
           reset: reset(weekly),
           exhausted: nanogptTextQuotaExhausted(usage),
         }
@@ -88,7 +76,6 @@ export function useNanogptUsageView(): NanogptUsageView {
           used: String(daily.used ?? 0),
           limit: daily.limit !== null ? String(daily.limit) : null,
           remaining: imagesLeft !== null ? String(imagesLeft) : null,
-          usedPercent: percentUsed(daily),
           reset: reset(daily),
           exhausted: nanogptImageQuotaExhausted(usage),
         }

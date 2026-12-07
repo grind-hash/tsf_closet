@@ -11,6 +11,8 @@ API キーと選んだモデルは呼ぶたびに nanogpt_config から読む(�
   最後のチャンクに載る。サブスクリプションの枠内は usage.cost が 0。
 - 画像は data[0].b64_json に JPEG で返る。枠内は cost の項目が無い。
 - モデルが受け付けない項目(chroma への seed など)を送ると 400 で断られる。
+- chroma は、内容フィルターでプロンプトを断ることがある(400。枠も料金も使われない)。
+  人数タグの boy / girl で掛かるため、nanogpt_image_prompt が成人を表す語へ直して送る。
 - X-Provider・billing_mode・キャッシュ制御を送ると従量課金に切り替わり、サブスクリプション
   専用のキーでは断られる。送る項目はここで組み立てたものだけにする。
 """
@@ -83,7 +85,7 @@ class NanoGPTError(Exception):
     """NanoGPT との通信の失敗。
 
     kind: not_configured / unauthorized / quota_text / quota_image / rate_limited /
-          timeout / unreachable / http / invalid_response / empty
+          content_flagged / timeout / unreachable / http / invalid_response / empty
     """
 
     def __init__(self, kind: str, message: str, *, status: int | None = None) -> None:
@@ -111,6 +113,10 @@ _FAILURE_HINTS: dict[str, str] = {
     ),
     "rate_limited": (
         "NanoGPT への要求が混み合っています。少し待ってからもう一度お試しください。"
+    ),
+    "content_flagged": (
+        "NanoGPT の内容フィルターが、この画像のプロンプトを受け付けませんでした。"
+        "この生成では、枠も料金も使われていません。"
     ),
     "timeout": "NanoGPT の応答が時間内に返りませんでした。",
     "unreachable": "NanoGPT に接続できません。",
@@ -205,6 +211,10 @@ def _http_error(status: int, body: bytes, scope: str) -> NanoGPTError:
         return NanoGPTError("unauthorized", message, status=status)
     if status == 429:
         return NanoGPTError("rate_limited", message, status=status)
+    # 画像の内容フィルター。実機(2026-12-07)では 400 で
+    # "Content flagged as potentially sensitive. ..." が返る(枠も料金も使われない)
+    if scope == "image" and "flagged" in detail.lower():
+        return NanoGPTError("content_flagged", message, status=status)
     return NanoGPTError("http", message, status=status)
 
 

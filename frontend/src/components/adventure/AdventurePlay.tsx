@@ -103,7 +103,9 @@ export default function AdventurePlay({ runId }: { runId: string }) {
     state: settingsState,
     setAnlasBalance: setGlobalAnlasBalance,
     effectiveNovelaiImageModel,
+    nanogpt,
   } = useSettings();
+  const refreshNanogptUsage = nanogpt.refresh;
   const respectClothingLayers = settingsState.respectClothingLayers;
   const [input, setInput] = useState("");
   const [promptModalOpen, setPromptModalOpen] = useState(false);
@@ -220,6 +222,12 @@ export default function AdventurePlay({ runId }: { runId: string }) {
       cancelled = true;
     };
   }, [anlasApplies, streaming, setGlobalAnlasBalance]);
+
+  // NanoGPT: 手番や描画が終わったら、次の定期の読み込みを待たずに残りと料金の表示を追いつかせる
+  useEffect(() => {
+    if (!settingsState.nanogptInUse || streaming) return;
+    void refreshNanogptUsage();
+  }, [refreshNanogptUsage, settingsState.nanogptInUse, streaming]);
 
   // 衣装レイヤー考慮は Adventure 専用トグルを持たず、設定画面の値を唯一の入力とする。
   // 実行中の run に差分があれば次回生成へ反映されるよう同期する。

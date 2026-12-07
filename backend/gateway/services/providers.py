@@ -184,6 +184,14 @@ def nanogpt_in_use() -> bool:
     )
 
 
+def nanogpt_image_in_use() -> bool:
+    """画像を NanoGPT で生成する構成か(NanoGPT 版)。
+
+    画面は、この構成のときに NanoGPT の API キー利用の同意を確かめる。
+    """
+    return resolve_image_provider() is Provider.NANOGPT
+
+
 def nanogpt_prompt_chain_enabled() -> bool:
     """画像が NanoGPT で、選んだ画像モデルがいまの絵を元に描き変えられないか。
 

@@ -18,9 +18,9 @@ export default function NanoGptBatchQuota({ count }: NanoGptBatchQuotaProps) {
   const active = state.imageProvider === "nanogpt";
   const refresh = nanogpt.refresh;
 
-  // 開いた時点の残りを出す
+  // 開いた時点の残りを出す(ほかのアプリで使った分も含めた新しい値にする)
   useEffect(() => {
-    if (active) void refresh();
+    if (active) void refresh(true);
   }, [active, refresh]);
 
   if (!active) return null;

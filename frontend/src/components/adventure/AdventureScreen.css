@@ -1291,18 +1291,6 @@ button:disabled {
   background: #ef5a5a;
 }
 
-/* NanoGPT の枠(今週の入力トークン・今日の画像の残り)。上限は値の後ろに小さく添える */
-.adventure-hud__nanogpt strong i {
-  color: #8a949d;
-  font-size: 0.7rem;
-  font-style: normal;
-}
-
-/* 使い切っても値は数のまま出すので、V5 の「上限到達」用の小さい字にはしない */
-.adventure-hud__nanogpt.is-warning strong {
-  font-size: 1rem;
-}
-
 /* OpenRouter利用時の累計API料金。Anlas表示と同じ体裁で並べる */
 .adventure-hud__cost {
   display: grid;

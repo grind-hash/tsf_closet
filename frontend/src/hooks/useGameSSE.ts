@@ -75,6 +75,8 @@ export function useGameSSE() {
       chat.setStreaming(false);
       game.setTransformationCount(transformationCount);
       game.setTransforming(false);
+      // NanoGPT: 次の定期の読み込みを待たずに、残りと料金の表示を手番に追いつかせる
+      if (settings.state.nanogptInUse) void settings.nanogpt.refresh();
       if (settings.state.playMemoryEnabled) {
         void game.restoreActiveSession();
       }

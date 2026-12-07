@@ -39,6 +39,8 @@ class _Ledger:
     charged_usd: float = 0.0
     text_requests: int = 0
     images: int = 0
+    # サブスクリプションの枠の数え方での入力トークン(モデルごとの倍率を掛けた数)
+    weighted_input_tokens: int = 0
     # 生成のたびに増える。利用状況を読み直すかの判断に使う
     revision: int = 0
 
@@ -54,11 +56,15 @@ _catalog_at: float | None = None
 _snapshot: dict[str, Any] | None = None
 _snapshot_at = 0.0
 _snapshot_revision = -1
+# 直近に読んだ時点の台帳の値。読み直すまでの生成ぶんを、手元で枠から引くために使う
+_snapshot_images = 0
+_snapshot_weighted_tokens = 0
 
 
 def reset_state() -> None:
     """台帳と読み込み済みの値を捨てる(テスト用)。"""
     global _ledger, _catalog_at, _snapshot, _snapshot_at, _snapshot_revision
+    global _snapshot_images, _snapshot_weighted_tokens
     _ledger = _Ledger(boot_id=uuid.uuid4().hex)
     _text_catalog.clear()
     _image_catalog.clear()
@@ -66,6 +72,8 @@ def reset_state() -> None:
     _snapshot = None
     _snapshot_at = 0.0
     _snapshot_revision = -1
+    _snapshot_images = 0
+    _snapshot_weighted_tokens = 0
 
 
 def _number(value: object) -> float | None:
@@ -101,10 +109,11 @@ def record_text(
     charged_usd: float | None,
 ) -> None:
     """文章の生成 1 回を台帳に積む。"""
-    prompt_usd, completion_usd, _ = text_pricing(model_id)
+    prompt_usd, completion_usd, multiplier = text_pricing(model_id)
     _ledger.reference_usd += (
         max(0, prompt_tokens) * prompt_usd + max(0, completion_tokens) * completion_usd
     ) / 1_000_000
+    _ledger.weighted_input_tokens += max(0, prompt_tokens) * multiplier
     _ledger.charged_usd += max(0.0, float(charged_usd or 0.0))
     _ledger.text_requests += 1
     _ledger.revision += 1
@@ -121,6 +130,7 @@ def record_image(model_id: str, count: int, charged_usd: float | None) -> None:
 def ledger_snapshot() -> dict[str, Any]:
     data = asdict(_ledger)
     data.pop("revision")
+    data.pop("weighted_input_tokens")
     return data
 
 
@@ -273,14 +283,70 @@ def _empty_usage() -> dict[str, Any]:
     }
 
 
+def _reset_passed(snapshot: dict[str, Any] | None) -> bool:
+    """前回の値を読んだあとに、枠のリセットの時刻を過ぎたか。
+
+    過ぎていれば枠が戻っているので読み直す。読んだ時点ですでに過ぎていた時刻は
+    数えない(古い時刻を返され続けても、問い合わせを繰り返さない)。
+    """
+    if snapshot is None:
+        return False
+    fetched_at = snapshot.get("fetched_at")
+    if not isinstance(fetched_at, (int, float)):
+        return False
+    now_ms = time.time() * 1000
+    for key in ("weekly_input_tokens", "daily_images"):
+        quota = snapshot.get(key)
+        reset_at = quota.get("reset_at") if isinstance(quota, dict) else None
+        if (
+            isinstance(reset_at, (int, float))
+            and fetched_at * 1000 < reset_at <= now_ms
+        ):
+            return True
+    return False
+
+
+def _spend(quota: object, spent: int) -> object:
+    """枠から、読み直すまでに手元で数えた使用量を引いた写しを返す。"""
+    if not isinstance(quota, dict) or spent <= 0:
+        return quota
+    adjusted = dict(quota)
+    used, limit, remaining = (
+        adjusted.get(key) for key in ("used", "limit", "remaining")
+    )
+    if used is not None:
+        adjusted["used"] = used + spent if limit is None else min(limit, used + spent)
+    if remaining is not None:
+        adjusted["remaining"] = max(0, remaining - spent)
+    return adjusted
+
+
+def _with_pending_spend(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """前回の値に、そのあとの生成ぶんを足した利用状況。
+
+    NanoGPT へは最短の間隔を空けて問い合わせるので、そのあいだも画面の残りと
+    「枠を使い切ったら止める」判定が生成に追いつくようにする。
+    """
+    images = _ledger.images - _snapshot_images
+    tokens = _ledger.weighted_input_tokens - _snapshot_weighted_tokens
+    if images <= 0 and tokens <= 0:
+        return snapshot
+    return {
+        **snapshot,
+        "daily_images": _spend(snapshot.get("daily_images"), images),
+        "weekly_input_tokens": _spend(snapshot.get("weekly_input_tokens"), tokens),
+    }
+
+
 async def get_usage(*, force: bool = False) -> dict[str, Any]:
     """利用状況と台帳を返す。
 
-    NanoGPT へ問い合わせ直すのは、前回のあとに生成があったとき(最短の間隔は空ける)、
-    前回から時間が経ったとき、force のとき。問い合わせに失敗したら前回の値を返し、
-    error に失敗の種類を入れる。
+    NanoGPT へ問い合わせ直すのは、前回のあとに生成があったとき・枠のリセットの時刻を
+    過ぎたとき・force のとき(いずれも最短の間隔は空ける)と、前回から時間が経ったとき。
+    問い合わせに失敗したら前回の値を返し、error に失敗の種類を入れる。
     """
     global _snapshot, _snapshot_at, _snapshot_revision
+    global _snapshot_images, _snapshot_weighted_tokens
     if not nanogpt_configured():
         return {
             **_empty_usage(),
@@ -296,7 +362,11 @@ async def get_usage(*, force: bool = False) -> dict[str, Any]:
         _snapshot is None
         or age >= NANOGPT_USAGE_MAX_AGE_SECONDS
         or (
-            (force or _snapshot_revision != _ledger.revision)
+            (
+                force
+                or _snapshot_revision != _ledger.revision
+                or _reset_passed(_snapshot)
+            )
             and age >= NANOGPT_USAGE_MIN_INTERVAL_SECONDS
         )
     )
@@ -305,6 +375,8 @@ async def get_usage(*, force: bool = False) -> dict[str, Any]:
         from . import nanogpt_client
 
         revision = _ledger.revision
+        images = _ledger.images
+        weighted_tokens = _ledger.weighted_input_tokens
         try:
             payload = await nanogpt_client.fetch_usage()
         except nanogpt_client.NanoGPTError as exc:
@@ -317,8 +389,14 @@ async def get_usage(*, force: bool = False) -> dict[str, Any]:
             _snapshot = {**normalize_usage(payload), "fetched_at": time.time()}
             _snapshot_at = now
             _snapshot_revision = revision
+            _snapshot_images = images
+            _snapshot_weighted_tokens = weighted_tokens
 
-    base = _snapshot or {**_empty_usage(), "fetched_at": None}
+    base = (
+        _with_pending_spend(_snapshot)
+        if _snapshot is not None
+        else {**_empty_usage(), "fetched_at": None}
+    )
     return {**base, "configured": True, "error": error, "ledger": ledger_snapshot()}
 
 

@@ -27,7 +27,10 @@
   max-width: 520px;
   width: 90%;
   max-height: 90vh;
-  overflow-y: auto;
+  /* 見出しとボタンは常に見せ、本文だけを縦に流す(画面が低くてもボタンが隠れない) */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
   transform: scale(0.9) translateY(20px);
   transition: transform 0.2s ease-out;
@@ -43,6 +46,7 @@
   gap: 12px;
   padding: 24px 24px 16px;
   border-bottom: 1px solid var(--border-color, #333);
+  flex-shrink: 0;
 }
 
 .consent-modal__icon {
@@ -58,6 +62,8 @@
 
 .consent-modal__content {
   padding: 20px 24px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .consent-modal__intro {
@@ -142,6 +148,12 @@
   flex-shrink: 0;
 }
 
+/* 注意が 2 つあるとき(NanoGPT)は段を分ける */
+.consent-modal__notice-lines {
+  display: grid;
+  gap: 6px;
+}
+
 .consent-modal__notice p {
   margin: 0;
   color: var(--text-primary, #fff);
@@ -165,6 +177,7 @@
   gap: 12px;
   padding: 16px 24px 24px;
   justify-content: flex-end;
+  flex-shrink: 0;
 }
 
 .consent-modal__btn {

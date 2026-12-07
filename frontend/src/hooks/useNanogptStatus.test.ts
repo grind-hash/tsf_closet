@@ -152,4 +152,43 @@ describe("useNanogptStatus", () => {
     act(() => result.current.resolveImageBatch(true, false));
     await expect(exceeding).resolves.toBe(true);
   });
+
+  it("NanoGPT 版では、API キー利用に同意するまで利用状況を読まない", async () => {
+    const { result } = renderHook(() =>
+      useNanogptStatus(true, "nanogpt", true),
+    );
+    await act(async () => {});
+    expect(result.current.consentRequired).toBe(true);
+    expect(api.fetchNanogptUsage).not.toHaveBeenCalled();
+    // ほかの画面が読み直しを頼んでも、同意の前は読まない
+    await act(async () => {
+      await result.current.refresh(true);
+    });
+    expect(api.fetchNanogptUsage).not.toHaveBeenCalled();
+
+    act(() => result.current.acceptConsent());
+    await waitFor(() => expect(result.current.usage).not.toBeNull());
+    expect(result.current.consentRequired).toBe(false);
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("true");
+  });
+
+  it("同意済みなら確かめ直さず、NovelAI への同意は NanoGPT の同意に数えない", async () => {
+    window.localStorage.setItem("novelai_api_key_consent", "true");
+    const first = renderHook(() => useNanogptStatus(true, "nanogpt", true));
+    expect(first.result.current.consentRequired).toBe(true);
+    first.unmount();
+
+    window.localStorage.setItem("nanogpt_api_key_consent", "true");
+    const second = renderHook(() => useNanogptStatus(true, "nanogpt", true));
+    expect(second.result.current.consentRequired).toBe(false);
+    await waitFor(() => expect(second.result.current.usage).not.toBeNull());
+  });
+
+  it("画像が NanoGPT でない構成(補助の送り先だけ)では、同意を確かめない", async () => {
+    const { result } = renderHook(() =>
+      useNanogptStatus(true, "novelai", false),
+    );
+    expect(result.current.consentRequired).toBe(false);
+    await waitFor(() => expect(result.current.usage).not.toBeNull());
+  });
 });

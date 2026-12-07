@@ -17,4 +17,20 @@ export const apiKeyConsent = {
   noticeEnd: "を推奨いたします。",
   decline: "キャンセル",
   consent: "同意して続行",
+  // NanoGPT 版で出す文面。ここに無い項目(見出し・ボタンなど)は上の文面を共用する
+  nanogpt: {
+    intro:
+      "本アプリでは、config.envに設定されたNanoGPT APIキーを以下の目的で利用します。よろしいですか？",
+    usagePlanTitle: "利用状況の取得",
+    usagePlanDesc:
+      "サブスクリプションの残り（今週の入力トークン・今日の画像の枚数）と、キーの種類の表示に使用します",
+    usageImageDesc:
+      "キャラクターの変身画像や立ち絵を生成します。いまの絵を元に描き変えるときは、その絵をNanoGPTへ送ります",
+    usageTextDesc:
+      "心境テキスト、会話、物語、画像用プロンプトを生成します。画像用プロンプトを作るときに、いまの絵をNanoGPTへ送って読み取らせることがあります",
+    safety:
+      "本アプリはOSSであり、ご自身のパソコン環境（localhost）でお楽しみいただくことを想定しています。APIキーがブラウザに保存されたり、NanoGPT以外へ送信されたりすることはありません。",
+    subscriptionOnly:
+      "APIキーの種類は「Subscription only」をおすすめします。枠を使い切っても、残高から支払われません。",
+  },
 };

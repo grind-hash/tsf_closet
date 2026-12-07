@@ -360,6 +360,27 @@ async def test_image_quota_error_from_the_server_is_classified(
 
 
 @pytest.mark.asyncio
+async def test_image_content_filter_rejection_is_classified(
+    fake: FakeNanoGPT,
+) -> None:
+    detail = (
+        "Content flagged as potentially sensitive. Please try different prompts "
+        "or images. You have not been charged for this request."
+    )
+    fake.errors = [(400, {"error": {"message": detail}}, {})]
+
+    with pytest.raises(nanogpt_client.NanoGPTError) as excinfo:
+        await nanogpt_client.generate_image(prompt="tree")
+
+    assert excinfo.value.kind == "content_flagged"
+    message = nanogpt_client.failure_message(excinfo.value)
+    assert "内容フィルター" in message
+    assert "Content flagged" in message
+    # 断られた生成は枚数に数えない
+    assert nanogpt_usage.ledger_snapshot()["images"] == 0
+
+
+@pytest.mark.asyncio
 async def test_usage_is_normalized_and_cached(fake: FakeNanoGPT) -> None:
     usage = await nanogpt_usage.get_usage()
 
@@ -411,6 +432,73 @@ async def test_usage_is_refetched_after_a_generation(
     clock["now"] += 301
     await nanogpt_usage.get_usage()
     assert fake.count(USAGE_PATH) == 3
+
+
+@pytest.mark.asyncio
+async def test_usage_counts_generations_until_the_next_refetch(
+    fake: FakeNanoGPT, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(nanogpt_usage.time, "monotonic", lambda: clock["now"])
+    before = await nanogpt_usage.get_usage()
+    await nanogpt_client.chat(MESSAGES)
+    nanogpt_usage.record_image("chroma", 2, None)
+
+    # 最短の間隔が空くまでは問い合わせ直さず、手元で数えた分を引く
+    usage = await nanogpt_usage.get_usage()
+    assert fake.count(USAGE_PATH) == 1
+    assert usage["daily_images"]["remaining"] == before["daily_images"]["remaining"] - 2
+    assert usage["daily_images"]["used"] == before["daily_images"]["used"] + 2
+    multiplier = nanogpt_usage.text_pricing(nanogpt_config.nanogpt_text_model().id)[2]
+    assert (
+        usage["weekly_input_tokens"]["used"]
+        == before["weekly_input_tokens"]["used"]
+        + fake.chat_usage["prompt_tokens"] * multiplier
+    )
+    assert "weighted_input_tokens" not in usage["ledger"]
+
+    # 問い合わせ直したら NanoGPT の値に戻す(二重に引かない)
+    clock["now"] += 6
+    fake.usage = usage_payload(images_used=10)
+    usage = await nanogpt_usage.get_usage()
+    assert fake.count(USAGE_PATH) == 2
+    assert usage["daily_images"]["remaining"] == 90
+
+
+@pytest.mark.asyncio
+async def test_usage_is_refetched_after_the_quota_reset_time(
+    fake: FakeNanoGPT, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reset_at_ms = fake.usage["dailyImages"]["resetAt"]
+    clock = {"now": 1000.0, "wall": reset_at_ms / 1000 - 60}
+    monkeypatch.setattr(nanogpt_usage.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(nanogpt_usage.time, "time", lambda: clock["wall"])
+    fake.usage = usage_payload(images_used=100)
+    usage = await nanogpt_usage.get_usage()
+    assert usage["daily_images"]["remaining"] == 0
+
+    # リセットの時刻の前は、時間が経つまで前回の値
+    clock["now"] += 30
+    clock["wall"] += 30
+    await nanogpt_usage.get_usage()
+    assert fake.count(USAGE_PATH) == 1
+
+    # リセットの時刻を過ぎたら読み直す(枠が戻ったあとも止めたままにしない)
+    clock["now"] += 40
+    clock["wall"] += 40
+    payload = usage_payload(images_used=0)
+    payload["dailyImages"]["resetAt"] = reset_at_ms + 86_400_000
+    payload["weeklyInputTokens"]["resetAt"] = reset_at_ms + 7 * 86_400_000
+    fake.usage = payload
+    usage = await nanogpt_usage.get_usage()
+    assert fake.count(USAGE_PATH) == 2
+    assert usage["daily_images"]["remaining"] == 100
+
+    # 読み直したあとは、次のリセットまで繰り返さない
+    clock["now"] += 30
+    clock["wall"] += 30
+    await nanogpt_usage.get_usage()
+    assert fake.count(USAGE_PATH) == 2
 
 
 @pytest.mark.asyncio

@@ -238,8 +238,7 @@ export const settings = {
     statusUnset: "The API key is not set",
     statusUnsetDesc: "It becomes available once you finish the steps below.",
     statusInUse: "Generating with NanoGPT",
-    statusInUseDesc:
-      "Usage is also shown at the top of each screen (in the HUD while playing TSF Scenario).",
+    statusInUseDesc: "Usage is also shown at the top of each screen.",
     statusNotInUse: "The API key is set",
     statusNotInUseDesc:
       "The current setup does not generate with NanoGPT. Choose NanoGPT under “Auxiliary text generation” to use it for auxiliary generation.",

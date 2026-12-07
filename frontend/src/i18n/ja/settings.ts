@@ -236,8 +236,7 @@ export const settings = {
     statusUnset: "API キーが未設定です",
     statusUnsetDesc: "下の手順を済ませると使えるようになります。",
     statusInUse: "NanoGPT で生成しています",
-    statusInUseDesc:
-      "利用状況は、各画面の上端（TSFシナリオのプレイ中は HUD）にも表示します。",
+    statusInUseDesc: "利用状況は、各画面の上端にも表示します。",
     statusNotInUse: "API キーは設定済みです",
     statusNotInUseDesc:
       "いまの構成では NanoGPT で生成していません。「補助の文章生成」の送り先に NanoGPT を選ぶと、補助の生成に使われます。",

@@ -6,10 +6,12 @@
  *
  * NanoGPT を使っていない構成でも隠さず、効かないことを項目の中で伝える。
  */
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../contexts/SettingsContext";
 import type { NanogptSettingsData } from "../../hooks/useNanogptSettings";
 import { useNanogptUsageView } from "../../hooks/useNanogptUsageView";
+import NanoGptResetCostConfirm from "../nanogpt/NanoGptResetCostConfirm";
 import CommandLine from "./CommandLine";
 import "./SpeechSynthesisSettings.css";
 import "./SetupSection.css";
@@ -25,6 +27,7 @@ export function NanoGptStatusItem() {
   const { t } = useTranslation();
   const { state, nanogpt } = useSettings();
   const view = useNanogptUsageView();
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const configured = state.nanogptConfigured;
   const inUse = state.nanogptInUse;
   const usage = nanogpt.usage;
@@ -135,22 +138,28 @@ export function NanoGptStatusItem() {
       ))}
 
       {configured && inUse && (
-        <div className="speech-settings__button-group">
-          <button
-            type="button"
-            className="speech-settings__button"
-            onClick={() => void nanogpt.refresh(true)}
-          >
-            {t("settings.nanogpt.refresh")}
-          </button>
-          <button
-            type="button"
-            className="speech-settings__button"
-            onClick={nanogpt.resetCost}
-          >
-            {t("gameplay.nanogptResetCost")}
-          </button>
-        </div>
+        <>
+          <div className="speech-settings__button-group">
+            <button
+              type="button"
+              className="speech-settings__button"
+              onClick={() => void nanogpt.refresh(true)}
+            >
+              {t("settings.nanogpt.refresh")}
+            </button>
+            <button
+              type="button"
+              className="speech-settings__button"
+              onClick={() => setResetConfirmOpen(true)}
+            >
+              {t("gameplay.nanogptResetCost")}
+            </button>
+          </div>
+          <NanoGptResetCostConfirm
+            open={resetConfirmOpen}
+            onClose={() => setResetConfirmOpen(false)}
+          />
+        </>
       )}
 
       {!configured && (

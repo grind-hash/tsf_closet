@@ -33,22 +33,26 @@ export const gameplay = {
   nanogptUsageLabel: "NanoGPT usage",
   nanogptLoading: "Loading usage…",
   nanogptTokens: "Input {{used}} / {{limit}} (this week)",
-  nanogptTokensLabel: "Input (this week)",
   nanogptTokensTitle:
     "Input tokens used this week on your NanoGPT subscription. Resets at {{reset}}.",
   nanogptImages: "Images left: {{remaining}}",
-  nanogptImagesLabel: "Images left (today)",
   nanogptImagesUnit: "{{remaining}}",
   nanogptImagesTitle:
     "Images left today ({{limit}} per day). Resets at {{reset}}.",
   nanogptReference: "Pay-as-you-go: about {{amount}}",
-  nanogptReferenceLabel: "Pay-as-you-go",
   nanogptReferenceTitle:
     "A reference amount: the NanoGPT generation seen in this browser, converted at pay-as-you-go prices. Within the subscription allowance, it is not actually charged.",
   nanogptCharged: "Charged {{amount}}",
   nanogptChargedTitle:
     "The amount NanoGPT actually charged. It is $0 within the subscription allowance.",
   nanogptResetCost: "Reset the cost display to 0",
+  nanogptResetCostConfirmTitle: "Reset the cost display to 0?",
+  nanogptResetCostConfirmBody:
+    "This resets the pay-as-you-go reference amount ({{reference}}) and the charged amount ({{charged}}) to 0. The current numbers cannot be restored afterwards.",
+  nanogptResetCostConfirmNote:
+    "Your remaining NanoGPT allowance and what you are actually billed do not change.",
+  nanogptResetCostConfirmProceed: "Reset to 0",
+  nanogptResetCostConfirmCancel: "Cancel",
   nanogptNotConfigured:
     "NANOGPT_API_KEY is not set. Add it to the config file and restart.",
   nanogptUnauthorized:

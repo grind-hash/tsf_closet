@@ -43,7 +43,7 @@ def test_single_character_is_joined_with_the_scene() -> None:
     )
 
     assert prompt == (
-        "anime style illustration, 1girl, silver hair, maid dress, cafe interior, nsfw"
+        "anime style illustration, 1woman, silver hair, maid dress, cafe interior, nsfw"
     )
 
 
@@ -52,7 +52,25 @@ def test_flat_prompt_keeps_its_own_style_and_drops_duplicates() -> None:
         "photorealistic, 1girl, smile, Smile, masterpiece", None, CHROMA
     )
 
-    assert prompt == "photorealistic, 1girl, smile"
+    assert prompt == "photorealistic, 1woman, smile"
+
+
+def test_count_tags_are_sent_as_adult_words() -> None:
+    # 自然文として読むモデルでは boy / girl が未成年と読まれるため、成人の語で送る
+    prompt = build_nanogpt_image_prompt(
+        "1boy, 2Girls, multiple boys, 6+girls, 1other, anime", None, CHROMA
+    )
+
+    assert prompt == "1man, 2women, multiple men, 6+women, 1other, anime"
+
+
+def test_only_count_tags_are_rewritten() -> None:
+    # 人数タグ以外(語の一部・ほかのタグ)は書き換えない
+    prompt = build_nanogpt_image_prompt(
+        "anime, magical girl, tomboy, boy, girl, catgirl, 1boy's room", None, CHROMA
+    )
+
+    assert prompt == "anime, magical girl, tomboy, boy, girl, catgirl, 1boy's room"
 
 
 def test_multiple_characters_are_placed_from_their_positions() -> None:
@@ -68,8 +86,8 @@ def test_multiple_characters_are_placed_from_their_positions() -> None:
 
     assert prompt == (
         "anime style illustration, 2 characters in one picture, classroom. "
-        "Character 1 (left): 1girl, black hair. "
-        "Character 2 (right): 1boy, blond hair"
+        "Character 1 (left): 1woman, black hair. "
+        "Character 2 (right): 1man, blond hair"
     )
 
 
@@ -80,8 +98,8 @@ def test_characters_without_positions_are_spread_in_order() -> None:
         CHROMA,
     )
 
-    assert "Character 1 (left): 1girl" in prompt
-    assert "Character 2 (center): 1boy" in prompt
+    assert "Character 1 (left): 1woman" in prompt
+    assert "Character 2 (center): 1man" in prompt
     assert "Character 3 (right): 1other" in prompt
 
 
@@ -107,8 +125,8 @@ def test_action_direction_prefixes_are_removed() -> None:
         CHROMA,
     )
 
-    assert "Character 1 (left): 1girl, black hair, hug" in prompt
-    assert "Character 2 (right): 1girl, blond hair, hug" in prompt
+    assert "Character 1 (left): 1woman, black hair, hug" in prompt
+    assert "Character 2 (right): 1woman, blond hair, hug" in prompt
     assert "#" not in prompt
 
 
@@ -159,7 +177,7 @@ async def test_service_flattens_characters_and_ignores_novelai_only_inputs(
     # 描き変えのできないモデル: 元の絵は送らず、縦横だけ元の絵に合わせる
     assert body == {
         "model": "chroma",
-        "prompt": "anime style illustration, 1girl, bikini, beach",
+        "prompt": "anime style illustration, 1woman, bikini, beach",
         "n": 1,
         "size": "1536x1024",
         "response_format": "b64_json",

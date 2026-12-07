@@ -76,6 +76,8 @@ class UserSettingsResponse(BaseModel):
     nanogpt_image_model: str = NANOGPT_DEFAULT_IMAGE_MODEL
     # いまの構成で NanoGPT へ生成を送ることがあるか(読み取り専用)。利用状況の表示に使う
     nanogpt_in_use: bool = False
+    # 画像を NanoGPT で生成する構成か(読み取り専用)。API キー利用の同意を確かめる対象
+    nanogpt_image_in_use: bool = False
     # NANOGPT_API_KEY が設定されているか(読み取り専用)。値そのものは返さない
     nanogpt_configured: bool = False
     # いまの画像の構成が、絵を入力にして描き変えられるか(読み取り専用)。

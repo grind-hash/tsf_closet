@@ -93,6 +93,7 @@ async def test_settings_api_reports_the_nanogpt_setup(
         )
 
     assert before["nanogpt_in_use"] is True
+    assert before["nanogpt_image_in_use"] is True
     assert before["nanogpt_configured"] is True
     # 既定の Chroma は描き変えられないので、衣装の画像は添えられない
     assert before["image_edit_supported"] is False
@@ -117,6 +118,7 @@ def test_other_setups_keep_editing_and_hide_nanogpt(monkeypatch) -> None:
         body = client.get("/api/settings/user").json()
 
     assert body["nanogpt_in_use"] is False
+    assert body["nanogpt_image_in_use"] is False
     assert body["nanogpt_configured"] is False
     assert body["image_edit_supported"] is True
 

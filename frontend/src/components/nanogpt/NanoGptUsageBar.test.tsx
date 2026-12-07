@@ -93,12 +93,33 @@ describe("NanoGptUsageBar", () => {
     expect(screen.queryByTestId("nanogpt-usage")).toBeNull();
   });
 
-  it("料金の表示を 0 に戻せる", () => {
+  it("料金の表示を 0 に戻す前に確かめ、「0 に戻す」で戻す", () => {
     render(<NanoGptUsageBar />);
     fireEvent.click(
       screen.getByRole("button", { name: "料金の表示を 0 に戻す" }),
     );
+    // 押しただけでは戻さず、いまの額を出して確かめる
+    expect(settings.value.nanogpt.resetCost).not.toHaveBeenCalled();
+    const dialog = screen.getByTestId("nanogpt-reset-cost-confirm");
+    expect(dialog.textContent).toContain("料金の表示を 0 に戻しますか");
+    expect(dialog.textContent).toContain("参考額（$0.12）");
+    expect(dialog.textContent).toContain("請求された額（$0.00）");
+    // 確認は帯の外に出す(帯の書体を引き継がせない)
+    expect(screen.getByTestId("nanogpt-usage").contains(dialog)).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "0 に戻す" }));
     expect(settings.value.nanogpt.resetCost).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("nanogpt-reset-cost-confirm")).toBeNull();
+  });
+
+  it("確認で「やめる」を選ぶと、料金の表示は戻さない", () => {
+    render(<NanoGptUsageBar />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "料金の表示を 0 に戻す" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "やめる" }));
+    expect(settings.value.nanogpt.resetCost).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("nanogpt-reset-cost-confirm")).toBeNull();
   });
 
   it("画像の枠を使い切ったら、リセットの時刻と文章は続けられることを伝える", () => {

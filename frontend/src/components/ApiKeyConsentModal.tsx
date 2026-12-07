@@ -1,23 +1,42 @@
 /**
  * APIキー利用同意モーダル
- * NovelAI APIキーの利用用途を説明し、同意を取得する
+ * API キー(NovelAI / NanoGPT)の利用用途を説明し、同意を取得する
  */
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import "./ApiKeyConsentModal.css";
-import { saveApiKeyConsent } from "./apiKeyConsentStorage";
+import {
+  type ApiKeyConsentProvider,
+  saveApiKeyConsent,
+} from "./apiKeyConsentStorage";
+
+/** API キーごとに文面が違う項目 */
+type ProviderTextKey =
+  | "intro"
+  | "usagePlanTitle"
+  | "usagePlanDesc"
+  | "usageImageDesc"
+  | "usageTextDesc"
+  | "safety";
 
 interface ApiKeyConsentModalProps {
+  /** どの API キーについての同意か(既定は NovelAI) */
+  provider?: ApiKeyConsentProvider;
   onConsent: () => void;
   onDecline: () => void;
 }
 
 export default function ApiKeyConsentModal({
+  provider = "novelai",
   onConsent,
   onDecline,
 }: ApiKeyConsentModalProps) {
   const { t } = useTranslation();
+  const nanogpt = provider === "nanogpt";
+  // キーごとに違う文面(用途の説明など)は、NanoGPT 用の組から読む
+  const own = (key: ProviderTextKey) =>
+    nanogpt ? t(`apiKeyConsent.nanogpt.${key}`) : t(`apiKeyConsent.${key}`);
   const [isVisible, setIsVisible] = useState(false);
   const titleId = useId();
   const consentButtonRef = useRef<HTMLButtonElement>(null);
@@ -34,7 +53,7 @@ export default function ApiKeyConsentModal({
   }, []);
 
   const handleConsent = () => {
-    saveApiKeyConsent();
+    saveApiKeyConsent(provider);
     setIsVisible(false);
     setTimeout(onConsent, 200);
   };
@@ -45,7 +64,10 @@ export default function ApiKeyConsentModal({
   };
 
   return (
-    <div className={`consent-modal-overlay ${isVisible ? "is-visible" : ""}`}>
+    <div
+      className={`consent-modal-overlay ${isVisible ? "is-visible" : ""}`}
+      data-testid={`api-key-consent-${provider}`}
+    >
       <div
         className="consent-modal"
         role="dialog"
@@ -60,14 +82,14 @@ export default function ApiKeyConsentModal({
         </div>
 
         <div className="consent-modal__content">
-          <p className="consent-modal__intro">{t("apiKeyConsent.intro")}</p>
+          <p className="consent-modal__intro">{own("intro")}</p>
 
           <div className="consent-modal__usage-list">
             <div className="consent-modal__usage-item">
               <span className="consent-modal__usage-icon">📊</span>
               <div className="consent-modal__usage-text">
-                <strong>{t("apiKeyConsent.usagePlanTitle")}</strong>
-                <span>{t("apiKeyConsent.usagePlanDesc")}</span>
+                <strong>{own("usagePlanTitle")}</strong>
+                <span>{own("usagePlanDesc")}</span>
               </div>
             </div>
 
@@ -75,7 +97,7 @@ export default function ApiKeyConsentModal({
               <span className="consent-modal__usage-icon">🎨</span>
               <div className="consent-modal__usage-text">
                 <strong>{t("apiKeyConsent.usageImageTitle")}</strong>
-                <span>{t("apiKeyConsent.usageImageDesc")}</span>
+                <span>{own("usageImageDesc")}</span>
               </div>
             </div>
 
@@ -83,23 +105,26 @@ export default function ApiKeyConsentModal({
               <span className="consent-modal__usage-icon">💬</span>
               <div className="consent-modal__usage-text">
                 <strong>{t("apiKeyConsent.usageTextTitle")}</strong>
-                <span>{t("apiKeyConsent.usageTextDesc")}</span>
+                <span>{own("usageTextDesc")}</span>
               </div>
             </div>
           </div>
 
           <div className="consent-modal__safety">
             <span className="consent-modal__safety-icon">🏠</span>
-            <p>{t("apiKeyConsent.safety")}</p>
+            <p>{own("safety")}</p>
           </div>
 
           <div className="consent-modal__notice">
             <span className="consent-modal__notice-icon">⚠️</span>
-            <p>
-              {t("apiKeyConsent.notice")}
-              <strong>{t("apiKeyConsent.noticeStrong")}</strong>
-              {t("apiKeyConsent.noticeEnd")}
-            </p>
+            <div className="consent-modal__notice-lines">
+              {nanogpt && <p>{t("apiKeyConsent.nanogpt.subscriptionOnly")}</p>}
+              <p>
+                {t("apiKeyConsent.notice")}
+                <strong>{t("apiKeyConsent.noticeStrong")}</strong>
+                {t("apiKeyConsent.noticeEnd")}
+              </p>
+            </div>
           </div>
         </div>
 

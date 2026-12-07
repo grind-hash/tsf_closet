@@ -17,4 +17,19 @@ export const apiKeyConsent = {
   noticeEnd: ".",
   decline: "Cancel",
   consent: "Agree & Continue",
+  nanogpt: {
+    intro:
+      "This app uses the NanoGPT API key configured in config.env for the following purposes. Do you agree?",
+    usagePlanTitle: "Usage Retrieval",
+    usagePlanDesc:
+      "Used to display what is left on your subscription (input tokens this week, images today) and the type of your key",
+    usageImageDesc:
+      "Generates transformation images and portraits of your characters. When an image is redrawn from the current one, that image is sent to NanoGPT",
+    usageTextDesc:
+      "Generates mood text, dialogue, story text and image prompts. To write an image prompt, the current image may be sent to NanoGPT to be read",
+    safety:
+      "This app is open-source and designed to run on your local machine (localhost). Your API key is never stored in the browser or sent anywhere other than NanoGPT.",
+    subscriptionOnly:
+      "We recommend a “Subscription only” API key. Nothing is paid from your balance even after the allowance runs out.",
+  },
 };

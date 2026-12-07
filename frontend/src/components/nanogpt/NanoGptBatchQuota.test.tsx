@@ -47,6 +47,7 @@ describe("NanoGptBatchQuota", () => {
       "今日の残りは 92 枚です。",
     );
     expect(settings.value.nanogpt.refresh).toHaveBeenCalledTimes(1);
+    expect(settings.value.nanogpt.refresh).toHaveBeenCalledWith(true);
     expect(screen.queryByText(/今日の残りを超えるため/)).toBeNull();
   });
 

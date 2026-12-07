@@ -3,6 +3,7 @@
 手番の状態は NovelAI と同じタグのプロンプト(場面＋人物ごとのタグ)で持ち、送る直前に
 ここで 1 本の文字列へ直す。NovelAI だけの書式(重み・強調のかっこ・品質タグ)を外し、
 人物ごとのタグは立ち位置を添えて並べ、モデルの文字数の上限に収める。
+人数タグ(1boy / 1girl など)は、成人を表す語(1man / 1woman)へ直す。
 ネガティブプロンプトは、受け付けて効くモデルが無いため作らない。
 """
 
@@ -35,6 +36,17 @@ _NOVELAI_ONLY_TAGS = frozenset(
     }
 )
 
+# danbooru の人数タグ(1boy / 2girls / multiple boys など)。自然文として読むモデルでは
+# boy / girl が未成年と読まれ、幼く描かれたり、chroma の内容フィルターに断られたりする
+# (実機 2026-12-07)。人数タグ自体は年齢を表さず、登場人物は成人なので、成人を表す語で送る
+_COUNT_TAG = re.compile(r"^(\d+\+?|multiple )(boy|girl)(s?)$", re.IGNORECASE)
+_ADULT_WORDS = {
+    ("boy", ""): "man",
+    ("boy", "s"): "men",
+    ("girl", ""): "woman",
+    ("girl", "s"): "women",
+}
+
 # 画風をすでに書いてあるプロンプトには、既定の画風を足さない
 _STYLE_WORDS = (
     "anime",
@@ -61,12 +73,24 @@ def strip_novelai_syntax(text: str) -> str:
     return _EMPHASIS.sub("", plain)
 
 
+def _adult_count_tag(tag: str) -> str:
+    """人数タグの boy / girl を man / woman へ直す。人数タグでなければそのまま返す。"""
+    match = _COUNT_TAG.match(tag)
+    if not match:
+        return tag
+    word = _ADULT_WORDS[(match.group(2).lower(), match.group(3).lower())]
+    return f"{match.group(1)}{word}"
+
+
 def _tags(text: str) -> list[str]:
-    """カンマ区切りのタグへ分け、NovelAI 向けの品質タグと重複を落とす。"""
+    """カンマ区切りのタグへ分け、NovelAI 向けの品質タグと重複を落とす。
+
+    人数タグ(1boy / 1girl など)は、成人を表す語(1man / 1woman)へ直す。
+    """
     result: list[str] = []
     seen: set[str] = set()
     for raw in strip_novelai_syntax(text).replace("\n", ",").split(","):
-        tag = _SPACES.sub(" ", raw).strip()
+        tag = _adult_count_tag(_SPACES.sub(" ", raw).strip())
         key = tag.lower()
         if not tag or key in _NOVELAI_ONLY_TAGS or key in seen:
             continue

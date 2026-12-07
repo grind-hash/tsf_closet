@@ -4,10 +4,15 @@
  * SettingsProvider が 1 つだけ持ち、useSettings().nanogpt で渡す。
  * 利用状況は NanoGPT を使う構成のあいだ、読み込み時・ウィンドウへ戻ったとき・
  * 10 秒ごと(タブ表示中)に読む。NanoGPT へ問い合わせ直すかはバックエンドが決める。
+ * NanoGPT 版(画像を NanoGPT で生成する構成)では、API キー利用の同意が済むまで読まない。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchNanogptUsage, type NanogptUsage } from "../apis/nanogpt";
 import type { ImageProvider } from "../apis/system";
+import {
+  hasApiKeyConsent,
+  saveApiKeyConsent,
+} from "../components/apiKeyConsentStorage";
 import {
   accumulateNanogptCost,
   clearNanogptCost,
@@ -43,7 +48,11 @@ export interface NanogptStatus {
   referenceUsd: number;
   /** 実際に請求された額の合計(USD) */
   chargedUsd: number;
-  /** 利用状況を読み直す。force は「いますぐ NanoGPT へ読み直す」 */
+  /** NanoGPT 版で、API キー利用の同意がまだ済んでいない(同意の画面を出す) */
+  consentRequired: boolean;
+  /** API キー利用に同意した。同意を覚え、利用状況を読み始める */
+  acceptConsent: () => void;
+  /** 利用状況を読み直す。force は「いますぐ NanoGPT へ読み直す」。同意の前は読まない */
   refresh: (force?: boolean) => Promise<NanogptUsage | null>;
   /** 料金の合計を 0 に戻す */
   resetCost: () => void;
@@ -75,7 +84,17 @@ function sameTotals(a: NanogptCostTotals, b: NanogptCostTotals): boolean {
 export function useNanogptStatus(
   inUse: boolean,
   imageProvider: ImageProvider,
+  /** 画像を NanoGPT で生成する構成か(バックエンドの設定の応答から) */
+  imageInUse = false,
 ): NanogptStatus {
+  const [consentGiven, setConsentGiven] = useState(() =>
+    hasApiKeyConsent("nanogpt"),
+  );
+  // 同意の前は、キーを使う通信(利用状況の読み込み)をしない
+  const consentRequired = imageInUse && !consentGiven;
+  const consentRequiredRef = useRef(consentRequired);
+  consentRequiredRef.current = consentRequired;
+  const active = inUse && !consentRequired;
   const [usage, setUsage] = useState<NanogptUsage | null>(null);
   const [totals, setTotals] = useState<NanogptCostTotals>(
     loadNanogptCostTotals,
@@ -102,6 +121,7 @@ export function useNanogptStatus(
 
   const refresh = useCallback(
     async (force = false) => {
+      if (consentRequiredRef.current) return usageRef.current;
       try {
         const next = await fetchNanogptUsage(force);
         apply(next);
@@ -115,7 +135,7 @@ export function useNanogptStatus(
   );
 
   useEffect(() => {
-    if (!inUse) {
+    if (!active) {
       usageRef.current = null;
       setUsage(null);
       return;
@@ -132,7 +152,13 @@ export function useNanogptStatus(
       window.removeEventListener("focus", tick);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [inUse, refresh]);
+  }, [active, refresh]);
+
+  const acceptConsent = useCallback(() => {
+    saveApiKeyConsent("nanogpt");
+    consentRequiredRef.current = false;
+    setConsentGiven(true);
+  }, []);
 
   const resetCost = useCallback(() => {
     const cleared = clearNanogptCost(loadNanogptCostTotals());
@@ -143,8 +169,8 @@ export function useNanogptStatus(
   const confirmImageBatch = useCallback(
     async (count: number, options?: ImageBatchOptions) => {
       if (imageProvider !== "nanogpt" || count < 2) return true;
-      // 残りは確認の文面に出すので、生成の直後でも新しい値にする
-      const latest = await refresh();
+      // 残りは確認の文面に出すので、ほかのアプリで使った分も含めた新しい値にする
+      const latest = await refresh(true);
       const remaining = nanogptImagesRemaining(latest);
       const exceeds = remaining !== null && count > remaining;
       if (
@@ -185,6 +211,8 @@ export function useNanogptStatus(
       usage,
       referenceUsd: totals.referenceUsd,
       chargedUsd: totals.chargedUsd,
+      consentRequired,
+      acceptConsent,
       refresh,
       resetCost,
       confirmImageBatch,
@@ -192,6 +220,8 @@ export function useNanogptStatus(
       resolveImageBatch,
     }),
     [
+      consentRequired,
+      acceptConsent,
       usage,
       totals.referenceUsd,
       totals.chargedUsd,

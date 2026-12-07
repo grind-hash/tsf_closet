@@ -33,22 +33,26 @@ export const gameplay = {
   nanogptUsageLabel: "NanoGPT の利用状況",
   nanogptLoading: "利用状況を読み込み中…",
   nanogptTokens: "入力 {{used}} / {{limit}}（今週）",
-  nanogptTokensLabel: "入力（今週）",
   nanogptTokensTitle:
     "NanoGPT のサブスクリプションの、今週の入力トークンです。リセットは {{reset}} です。",
   nanogptImages: "画像 残り {{remaining}} 枚",
-  nanogptImagesLabel: "画像の残り（今日）",
   nanogptImagesUnit: "{{remaining}} 枚",
   nanogptImagesTitle:
     "今日の画像の残りです（1 日 {{limit}} 枚）。リセットは {{reset}} です。",
   nanogptReference: "従量課金なら約 {{amount}}",
-  nanogptReferenceLabel: "従量課金なら",
   nanogptReferenceTitle:
     "このブラウザで見てきた NanoGPT の生成を、従量課金の単価に換算した参考額です。サブスクリプションの枠の中なら、実際には請求されません。",
   nanogptCharged: "請求 {{amount}}",
   nanogptChargedTitle:
     "NanoGPT が実際に請求した額です。サブスクリプションの枠の中なら $0 です。",
   nanogptResetCost: "料金の表示を 0 に戻す",
+  nanogptResetCostConfirmTitle: "料金の表示を 0 に戻しますか",
+  nanogptResetCostConfirmBody:
+    "従量課金に換算した参考額（{{reference}}）と、請求された額（{{charged}}）の表示を 0 に戻します。戻したあとは、元の数字に戻せません。",
+  nanogptResetCostConfirmNote:
+    "NanoGPT の枠の残りと、実際の請求は変わりません。",
+  nanogptResetCostConfirmProceed: "0 に戻す",
+  nanogptResetCostConfirmCancel: "やめる",
   nanogptNotConfigured:
     "NANOGPT_API_KEY が設定されていません。設定ファイルに書き足して、起動し直してください。",
   nanogptUnauthorized:

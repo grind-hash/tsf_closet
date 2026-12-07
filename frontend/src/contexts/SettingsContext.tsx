@@ -297,6 +297,9 @@ export interface SettingsState {
   // いまの構成で NanoGPT へ生成を送ることがあるか(バックエンドの nanogpt_in_use)。
   // 利用状況の表示を出すかを決める。localStorage には書かない
   nanogptInUse: boolean;
+  // 画像を NanoGPT で生成する構成か(NanoGPT 版。バックエンドの nanogpt_image_in_use)。
+  // API キー利用の同意を確かめるかを決める。localStorage には書かない
+  nanogptImageInUse: boolean;
   // サーバーに NANOGPT_API_KEY があるか。localStorage には書かない
   nanogptConfigured: boolean;
   // いまの画像の構成で、いまの絵を元に描き変えられるか(衣装の画像を添えられるか)。
@@ -385,6 +388,7 @@ type SettingsAction =
       type: "SET_NANOGPT_STATUS";
       payload: {
         inUse: boolean;
+        imageInUse: boolean;
         configured: boolean;
         imageEditSupported: boolean;
       };
@@ -473,6 +477,7 @@ export const defaultState: SettingsState = {
   novelaiAuxTextLimited: false,
   novelaiTextInUse: false,
   nanogptInUse: false,
+  nanogptImageInUse: false,
   nanogptConfigured: false,
   imageEditSupported: true,
   memoryText: null,
@@ -670,6 +675,7 @@ function settingsReducer(
       return {
         ...state,
         nanogptInUse: action.payload.inUse,
+        nanogptImageInUse: action.payload.imageInUse,
         nanogptConfigured: action.payload.configured,
         imageEditSupported: action.payload.imageEditSupported,
       };
@@ -809,10 +815,14 @@ function nanogptStatusFrom(
   data: UserSettingsResponse,
 ): Pick<
   SettingsState,
-  "nanogptInUse" | "nanogptConfigured" | "imageEditSupported"
+  | "nanogptInUse"
+  | "nanogptImageInUse"
+  | "nanogptConfigured"
+  | "imageEditSupported"
 > {
   return {
     nanogptInUse: data.nanogpt_in_use ?? false,
+    nanogptImageInUse: data.nanogpt_image_in_use ?? false,
     nanogptConfigured: data.nanogpt_configured ?? false,
     // 返さない旧サーバーでは、これまでどおり描き変えられるものとして扱う
     imageEditSupported: data.image_edit_supported ?? true,
@@ -889,7 +899,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     loadInitialState,
   );
   const isInitializedRef = useRef(true);
-  const nanogpt = useNanogptStatus(state.nanogptInUse, state.imageProvider);
+  const nanogpt = useNanogptStatus(
+    state.nanogptInUse,
+    state.imageProvider,
+    state.nanogptImageInUse,
+  );
 
   // 初回ロード時にバックエンドから画像プロバイダーを取得
   useEffect(() => {
@@ -1039,6 +1053,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         nanogptInUse: _ignored18,
         nanogptConfigured: _ignored19,
         imageEditSupported: _ignored20,
+        nanogptImageInUse: _ignored21,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1591,6 +1606,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       type: "SET_NANOGPT_STATUS",
       payload: {
         inUse: status.nanogptInUse,
+        imageInUse: status.nanogptImageInUse,
         configured: status.nanogptConfigured,
         imageEditSupported: status.imageEditSupported,
       },

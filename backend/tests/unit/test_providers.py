@@ -15,6 +15,7 @@ from gateway.services.providers import (
     image_prompt_chain_enabled,
     jev_judge_enabled,
     jev_live,
+    nanogpt_image_in_use,
     nanogpt_in_use,
     nanogpt_text_configured,
     normalize_provider,
@@ -167,6 +168,18 @@ def test_nanogpt_in_use_follows_every_generation_role(monkeypatch) -> None:
         monkeypatch.setattr(settings, name, "nanogpt")
         assert nanogpt_in_use() is True
         monkeypatch.setattr(settings, name, "novelai")
+
+
+def test_nanogpt_image_in_use_follows_only_the_image_provider(monkeypatch) -> None:
+    # 文章だけを NanoGPT へ送る構成は、NanoGPT 版(同意を確かめる対象)に数えない
+    monkeypatch.setattr(settings, "image_provider", "novelai")
+    for name in ("feeling_provider", "image_description_provider"):
+        monkeypatch.setattr(settings, name, "nanogpt")
+    assert nanogpt_in_use() is True
+    assert nanogpt_image_in_use() is False
+
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    assert nanogpt_image_in_use() is True
 
 
 def test_nanogpt_does_not_turn_on_the_openrouter_cost_tracking(monkeypatch) -> None:

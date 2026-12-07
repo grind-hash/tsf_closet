@@ -564,6 +564,7 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
     nanogpt,
   } = useSettings();
   const confirmImageBatch = nanogpt.confirmImageBatch;
+  const refreshNanogptUsage = nanogpt.refresh;
   const { showAchievementNotification, showNotification } = useNotification();
 
   /** 応答で新しく達成した観察記録(実績)を知らせる */
@@ -1082,11 +1083,18 @@ export function HakoniwaProvider({ children }: { children: ReactNode }) {
   const dismissGreeting = useCallback(() => setGreeting(null), []);
 
   const refreshUsage = useCallback(() => {
+    // NanoGPT: 次の定期の読み込みを待たずに、残りと料金の表示を生成に追いつかせる
+    if (settingsState.nanogptInUse) void refreshNanogptUsage();
     if (settingsState.imageProvider !== "novelai") return;
     void fetchAnlasBalance().then((balance) => {
       if (balance) setAnlasBalance(balance);
     });
-  }, [setAnlasBalance, settingsState.imageProvider]);
+  }, [
+    refreshNanogptUsage,
+    setAnlasBalance,
+    settingsState.imageProvider,
+    settingsState.nanogptInUse,
+  ]);
 
   /**
    * 画像を生成する操作を実行する。V5 の利用上限を使い切っていると Anlas を消費する
