@@ -22,10 +22,12 @@ from ..consts.lmstudio import LMSTUDIO_ADULT_CONTENT_NOTE
 from ..consts.nanogpt import (
     NANOGPT_PROMPT_CHAIN_IMAGE_RULE,
     NANOGPT_PROMPT_CHAIN_RULE,
+    NANOGPT_TEXT_TEMPERATURE,
 )
 from ..settings.config import settings
 from .aux_text_routing import aux_text_scope
 from .cost_tracker import record_cost
+from .hakoniwa_text import normalize_japanese
 from .http_client import async_client
 from .llm_json import strip_code_fence
 from .lmstudio_config import lmstudio_adult_note_scope, lmstudio_adult_note_wanted
@@ -736,6 +738,9 @@ class _NanoGPTTextClient:
 
     呼び出し側の model_override は NovelAI のモデル名なので使わない。max_tokens は
     NovelAI 向けに小さいことがあるため、クライアントが下限まで引き上げる。
+
+    generate と stream は、日本語の文の途中で英語や中国語へ切り替わるのを抑えるため
+    temperature を送り、それでも残る簡体字は日本の漢字へ置き換える。
     """
 
     @staticmethod
@@ -744,12 +749,13 @@ class _NanoGPTTextClient:
         *,
         model: str | None = None,
         max_tokens: int | None = None,
+        temperature: float | None = None,
     ) -> LLMResult:
         from . import nanogpt_client
 
         try:
             result = await nanogpt_client.chat(
-                messages, model=model, max_tokens=max_tokens
+                messages, model=model, max_tokens=max_tokens, temperature=temperature
             )
         except nanogpt_client.NanoGPTError as exc:
             # 生成の受け側がそろって受けられる型にする
@@ -789,9 +795,13 @@ class _NanoGPTTextClient:
         model_override: str | None = None,
         max_tokens: int | None = None,
     ) -> LLMResult:
-        return await self._chat(
-            build_chat_messages(system_prompt, user_prompt), max_tokens=max_tokens
+        result = await self._chat(
+            build_chat_messages(system_prompt, user_prompt),
+            max_tokens=max_tokens,
+            temperature=NANOGPT_TEXT_TEMPERATURE,
         )
+        result.content = normalize_japanese(result.content)
+        return result
 
     async def stream(
         self,
@@ -810,8 +820,10 @@ class _NanoGPTTextClient:
                 build_chat_messages(system_prompt, user_prompt, history),
                 max_tokens=max_tokens,
                 on_usage=usage_callback,
+                temperature=NANOGPT_TEXT_TEMPERATURE,
             ):
-                yield piece
+                # 置き換えは 1 字ずつなので、届いた断片ごとに掛けてよい
+                yield normalize_japanese(piece)
         except nanogpt_client.NanoGPTError as exc:
             raise LLMServiceError(nanogpt_client.failure_message(exc)) from exc
 

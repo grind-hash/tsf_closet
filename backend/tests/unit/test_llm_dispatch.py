@@ -11,6 +11,7 @@ import pytest
 from PIL import Image
 
 from gateway.consts.lmstudio import LMSTUDIO_ADULT_CONTENT_NOTE
+from gateway.consts.nanogpt import NANOGPT_TEXT_TEMPERATURE
 from gateway.services import aux_text_routing, lmstudio_config, nanogpt_config
 from gateway.services.llm_service import LLMResult, LLMService, LLMServiceError
 from gateway.settings.config import settings
@@ -359,7 +360,24 @@ async def test_nanogpt_serves_every_text_purpose_with_the_chosen_model(
         {"role": "system", "content": "sys"},
         {"role": "user", "content": "user"},
     ]
+    # 文の途中で英語や中国語へ切り替わるのを抑える
+    assert [body["temperature"] for body in bodies] == [NANOGPT_TEXT_TEMPERATURE] * 2
     _assert_only_nanogpt_was_called(fakes)
+
+
+async def test_nanogpt_text_replaces_simplified_characters(service, nanogpt) -> None:
+    svc, _fakes = service
+    # 后 は日本語でも使う字なので置き換えない
+    nanogpt.chat_content = "镜の中の自分に视线を向ける。皇后"
+    nanogpt.stream_pieces = ["镜の", "中"]
+
+    feeling = await svc.generate_feeling("sys", "user")
+    text = await svc.generate_text("sys", "user")
+    chunks = [chunk async for chunk in svc.generate_feeling_stream("sys", "user")]
+
+    assert feeling.content == "鏡の中の自分に視線を向ける。皇后"
+    assert text.content == feeling.content
+    assert chunks == ["鏡の", "中"]
 
 
 async def test_nanogpt_reads_images_with_the_vision_model(service, nanogpt) -> None:
@@ -386,6 +404,9 @@ async def test_nanogpt_reads_images_with_the_vision_model(service, nanogpt) -> N
     assert edit_body["model"] == "z-ai/glm-4.6"
     assert edit_body["messages"][0]["content"].endswith("SUFFIX")
     assert "赤いドレス" in edit_body["messages"][1]["content"]
+    # 絵を読む生成と編集指示には temperature を送らない(提供元の既定のまま)
+    assert "temperature" not in vision_body
+    assert "temperature" not in edit_body
     _assert_only_nanogpt_was_called(fakes)
 
 
@@ -411,6 +432,7 @@ async def test_nanogpt_stream_carries_history_and_reports_the_charge(
     assert charged == [0.0]
     body = nanogpt.bodies(NANOGPT_CHAT_PATH)[0]
     assert body["model"] == "z-ai/glm-5.4"
+    assert body["temperature"] == NANOGPT_TEXT_TEMPERATURE
     assert [message["role"] for message in body["messages"]] == [
         "system",
         "assistant",

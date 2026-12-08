@@ -299,15 +299,21 @@ async def chat(
     *,
     model: str | None = None,
     max_tokens: int | None = None,
+    temperature: float | None = None,
 ) -> NanoGPTChatResult:
-    """文章を生成する(ストリームなし)。model を省くと設定画面で選んだモデル。"""
+    """文章を生成する(ストリームなし)。model を省くと設定画面で選んだモデル。
+
+    temperature を省くと送らない(提供元の既定)。
+    """
     model_id = model or nanogpt_text_model().id
-    payload = {
+    payload: dict[str, Any] = {
         "model": model_id,
         "messages": messages,
         "max_tokens": _max_tokens(max_tokens, model_id),
         "usage": {"include": True},
     }
+    if temperature is not None:
+        payload["temperature"] = temperature
     async with _slot("text"):
         body = await _request_json(
             "POST",
@@ -343,19 +349,23 @@ async def chat_stream(
     model: str | None = None,
     max_tokens: int | None = None,
     on_usage: Callable[[float | None], None] | None = None,
+    temperature: float | None = None,
 ) -> AsyncGenerator[str, None]:
     """文章をストリームで生成する。on_usage には請求額(USD)を渡す。
 
     429 のやり直しは、本文が届き始める前の 1 回だけ。
+    temperature を省くと送らない(提供元の既定)。
     """
     model_id = model or nanogpt_text_model().id
-    payload = {
+    payload: dict[str, Any] = {
         "model": model_id,
         "messages": messages,
         "max_tokens": _max_tokens(max_tokens, model_id),
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    if temperature is not None:
+        payload["temperature"] = temperature
     headers = _headers()
     url = f"{nanogpt_base_url()}{_CHAT_PATH}"
     async with _slot("text"):

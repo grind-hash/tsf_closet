@@ -76,6 +76,19 @@ async def test_chat_sends_only_allowed_fields_and_raises_small_max_tokens(
 
 
 @pytest.mark.asyncio
+async def test_temperature_is_sent_only_when_given(fake: FakeNanoGPT) -> None:
+    await nanogpt_client.chat(MESSAGES, temperature=0.7)
+    _ = [piece async for piece in nanogpt_client.chat_stream(MESSAGES, temperature=0.7)]
+    _ = [piece async for piece in nanogpt_client.chat_stream(MESSAGES)]
+
+    plain, stream, default_stream = fake.bodies(CHAT_PATH)
+    assert plain["temperature"] == stream["temperature"] == 0.7
+    # 省いたら送らない(提供元の既定)
+    assert "temperature" not in default_stream
+    assert not (_FORBIDDEN_KEYS & (set(plain) | set(stream)))
+
+
+@pytest.mark.asyncio
 async def test_chat_keeps_a_larger_max_tokens_and_uses_the_chosen_model(
     fake: FakeNanoGPT,
 ) -> None:
