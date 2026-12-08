@@ -144,7 +144,7 @@
   ── 1. NovelAI だけ ──
      （このパッケージの初期状態）
 
-    契約: NovelAI
+    契約: NovelAI（Opus プラン推奨: 月額 $25）
     文章: NovelAI
     絵  : NovelAI
 
@@ -161,7 +161,8 @@
   ── 2. NovelAI ＋ NanoGPT（推奨） ──
      （このパッケージに NanoGPT を足します）
 
-    契約: NovelAI と NanoGPT（月額 $12）
+    契約: NovelAI（Opus プラン推奨: 月額 $25）と
+          NanoGPT（月額 $12）
     文章: NanoGPT
     絵  : NovelAI
 
@@ -193,8 +194,9 @@
     - インペイント、精密参照、風景の絵、
       Prompt Expander は使えません
 
-  ※ NanoGPT の料金と枠は 2026年12月時点のものです。
-    最新の内容は NanoGPT のサイトで確認してください。
+  ※ 料金と枠は 2026年12月時点のものです。
+    最新の内容は NovelAI と NanoGPT のサイトで
+    確認してください。
 
   ── 2 の設定方法 ──
 

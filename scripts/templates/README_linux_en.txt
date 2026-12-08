@@ -163,7 +163,8 @@
   ── 1. NovelAI only ──
      (this package as shipped)
 
-    Subscription: NovelAI
+    Subscription: NovelAI (Opus recommended,
+                  $25 a month)
     Text        : NovelAI
     Images      : NovelAI
 
@@ -182,8 +183,9 @@
   ── 2. NovelAI + NanoGPT (recommended) ──
      (this package with NanoGPT added)
 
-    Subscription: NovelAI and NanoGPT
-                  ($12 a month)
+    Subscription: NovelAI (Opus recommended,
+                  $25 a month) and
+                  NanoGPT ($12 a month)
     Text        : NanoGPT
     Images      : NovelAI
 
@@ -218,9 +220,9 @@
       scenery images, and Prompt Expander
       are not available
 
-  * NanoGPT's price and allowance are as of
-    December 2026. Check the NanoGPT website
-    for the current terms.
+  * Prices and allowances are as of
+    December 2026. Check the NovelAI and
+    NanoGPT websites for the current terms.
 
   ── How to set up option 2 ──
 
