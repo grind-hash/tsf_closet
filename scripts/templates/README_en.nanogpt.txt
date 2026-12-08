@@ -185,6 +185,81 @@
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Choosing How to Play (with NovelAI)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  There are three ways to use NovelAI and
+  NanoGPT. We recommend option 2.
+
+  ── 1. NovelAI only ──
+     (uses the NovelAI package)
+
+    Subscription: NovelAI
+    Text        : NovelAI
+    Images      : NovelAI
+
+    Pros
+    - No extra subscription
+    - Every image feature is available
+
+    Cons
+    - Text is generated once per action
+      (feelings and the like are generated
+       when you press a button)
+    - Pictures are drawn one per click
+    - Preference memory generation is
+      not available
+
+  ── 2. NovelAI + NanoGPT (recommended) ──
+     (the NovelAI package with NanoGPT added)
+
+    Subscription: NovelAI and NanoGPT
+                  ($12 a month)
+    Text        : NanoGPT
+    Images      : NovelAI
+
+    Pros
+    - Every image feature is available
+    - Text is generated in sequence from
+      a single action (the same flow as
+      up to v0.11)
+    - Better text quality
+
+    Cons
+    - The NanoGPT subscription costs an
+      extra $12 a month
+    - Pictures are drawn one per click
+
+  ── 3. NanoGPT only ──
+     (this package)
+
+    Subscription: NanoGPT ($12 a month)
+    Text        : NanoGPT
+    Images      : NanoGPT
+
+    Pros
+    - No NovelAI subscription needed
+    - Text and images are generated in
+      sequence from a single action
+    - Up to 100 images a day within the
+      subscription allowance
+
+    Cons
+    - Inpainting, precise reference,
+      scenery images, and Prompt Expander
+      are not available
+
+  * NanoGPT's price and allowance are as of
+    December 2026. Check the NanoGPT website
+    for the current terms.
+
+  * If you want every image feature, use
+    option 1 or 2 with the NovelAI package.
+    The setup steps for option 2 are in the
+    README.txt of the NovelAI package.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   Customizing Settings (Advanced)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 

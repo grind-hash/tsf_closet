@@ -114,6 +114,19 @@ flowchart TD
 
 [Releases](https://github.com/grind-hash/tsf_closet/releases) から利用する OS・プロバイダーのパッケージを選び、展開します。NovelAI 版では `config.env` の `NOVELAI_API_KEY`、NanoGPT 版では `NANOGPT_API_KEY` を設定し、Windows は `start.bat`、Linux は `bash start.sh` で起動します。ブラウザで `http://127.0.0.1:8000/` を開いてください。詳細はパッケージ同梱の README を参照してください。
 
+NovelAI と NanoGPT の使い方は 3 通りあります。おすすめは 2 です。
+
+|            | 1. NovelAI だけ | 2. NovelAI ＋ NanoGPT (推奨) | 3. NanoGPT だけ |
+| ---------- | --------------- | ---------------------------- | --------------- |
+| パッケージ | NovelAI 版 | NovelAI 版 (NanoGPT の API キーを足します) | NanoGPT 版 |
+| 契約 | NovelAI | NovelAI と NanoGPT (月額 $12) | NanoGPT (月額 $12) |
+| 文章 | NovelAI | NanoGPT | NanoGPT |
+| 絵 | NovelAI | NovelAI | NanoGPT |
+| メリット | 追加の契約が要りません<br>絵の機能をすべて使えます | 絵の機能をすべて使えます<br>文章が 1 回の操作で続けて作られます (v0.11 までと同じ流れです)<br>文章の品質が上がります | NovelAI の契約が要りません<br>文章も絵も 1 回の操作で続けて作られます<br>サブスクリプションの枠で、1 日に 100 枚まで絵を描けます |
+| デメリット | 文章の生成は 1 回の操作につき 1 回です (心境などはボタンを押して作ります)<br>絵は 1 クリックで 1 枚です<br>好みメモリの生成は使えません | NanoGPT のサブスクリプション (月額 $12) が追加でかかります<br>絵は 1 クリックで 1 枚です | インペイント、精密参照、風景の絵、Prompt Expander は使えません |
+
+NanoGPT の料金と枠は 2026 年 12 月時点のものです。2 には、本文は NovelAI のまま、本文以外の文章生成だけを NanoGPT で行う使い方もあります。2 の設定方法と 3 の制限は、[画像生成プロバイダー](#画像生成プロバイダー) の「NanoGPT 利用時の注意」を参照してください。
+
 > **サポート方針**
 >
 > v0.13.0以降は、NovelAI版およびNanoGPT版を中心に開発・動作確認を行います。
@@ -269,14 +282,21 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 
 > **NanoGPT 利用時の注意**
 >
-> - `IMAGE_PROVIDER` / `IMAGE_DESCRIPTION_PROVIDER` / `FEELING_PROVIDER` をすべて `nanogpt` にすると、文章も画像も NanoGPT で生成します。
 > - サブスクリプション (入力トークンは週ごと、画像は 1 日ごとの枠) での利用を想定しています。API キーの種類は「Subscription only」をおすすめします (枠を使い切っても残高から支払われません)。サブスクリプションは個人での利用が前提で、1 つの API キーを何人かで使う使い方には向きません。
 > - 文章モデル (GLM 5.4 / 5.3 / 4.7 / 4.6、DeepSeek V4 Pro / V4 Flash、MiMo V2.6 Pro、Gemma 4 31B) と画像モデル (Chroma / Z-Image Turbo / Qwen Image / HiDream) は設定画面の「NanoGPT」で選びます。GLM 5.4 と DeepSeek V4 Pro は入力トークンを 2 倍で数えます。
 > - 今週の入力トークン、今日の画像の残り、料金 (従量課金に換算した参考額と実際の請求額) を各画面に表示します。1 回の操作で 2 枚以上の画像を生成するときは、先に枚数を確認します。
+>
+> **NovelAI と併用するとき (NovelAI 版)**
+>
+> - 絵は NovelAI で描くので、インペイント、精密参照、風景の絵、Prompt Expander は NovelAI だけのときと同じように使えます。
+> - `NANOGPT_API_KEY` を設定すると、設定画面の「補助の文章生成」の送り先に NanoGPT を選べます。本文以外の文章生成を NanoGPT で行い、本文と絵は NovelAI のままです。
+> - `NANOGPT_API_KEY` を設定し、`FEELING_PROVIDER` だけを `nanogpt` にすると (`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` は `novelai` のまま)、文章はすべて NanoGPT、絵は NovelAI で生成します。絵のタグづくりも NanoGPT で行うので、NovelAI へ送るのは絵の生成と Prompt Expander だけになります。絵は 1 クリックで 1 枚です。
+>
+> **NanoGPT だけで使うとき (NanoGPT 版)**
+>
+> - `IMAGE_PROVIDER` / `IMAGE_DESCRIPTION_PROVIDER` / `FEELING_PROVIDER` をすべて `nanogpt` にすると、文章も画像も NanoGPT で生成します。
 > - いまの絵を元に描き変えられる画像モデルは Qwen Image だけです。ほかの画像モデルでは、通常プレイのときに絵を読めるモデル (GLM 5.4) がいまの絵を見て次の絵のプロンプトを作ります。
-> - インペイント、精密参照、風景の絵、Prompt Expander は NanoGPT では使えません。
-> - NovelAI 版でも、`NANOGPT_API_KEY` を設定すると、設定画面の「補助の文章生成」の送り先に NanoGPT を選べます。
-> - NovelAI 版で `NANOGPT_API_KEY` を設定し、`FEELING_PROVIDER` だけを `nanogpt` にすると (`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` は `novelai` のまま)、文章はすべて NanoGPT、絵は NovelAI で生成します。絵のタグづくりも NanoGPT で行うので、NovelAI へ送るのは絵の生成と Prompt Expander だけになります。絵は 1 クリックで 1 枚です。
+> - インペイント、精密参照、風景の絵、Prompt Expander は使えません。
 
 ---
 

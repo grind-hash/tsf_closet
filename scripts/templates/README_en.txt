@@ -165,6 +165,119 @@
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Choosing How to Play (with NanoGPT)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  There are three ways to use NovelAI and
+  NanoGPT. We recommend option 2.
+
+  ── 1. NovelAI only ──
+     (this package as shipped)
+
+    Subscription: NovelAI
+    Text        : NovelAI
+    Images      : NovelAI
+
+    Pros
+    - No extra subscription
+    - Every image feature is available
+
+    Cons
+    - Text is generated once per action
+      (feelings and the like are generated
+       when you press a button)
+    - Pictures are drawn one per click
+    - Preference memory generation is
+      not available
+
+  ── 2. NovelAI + NanoGPT (recommended) ──
+     (this package with NanoGPT added)
+
+    Subscription: NovelAI and NanoGPT
+                  ($12 a month)
+    Text        : NanoGPT
+    Images      : NovelAI
+
+    Pros
+    - Every image feature is available
+    - Text is generated in sequence from
+      a single action (the same flow as
+      up to v0.11)
+    - Better text quality
+
+    Cons
+    - The NanoGPT subscription costs an
+      extra $12 a month
+    - Pictures are drawn one per click
+
+  ── 3. NanoGPT only ──
+     (uses the NanoGPT package)
+
+    Subscription: NanoGPT ($12 a month)
+    Text        : NanoGPT
+    Images      : NanoGPT
+
+    Pros
+    - No NovelAI subscription needed
+    - Text and images are generated in
+      sequence from a single action
+    - Up to 100 images a day within the
+      subscription allowance
+
+    Cons
+    - Inpainting, precise reference,
+      scenery images, and Prompt Expander
+      are not available
+
+  * NanoGPT's price and allowance are as of
+    December 2026. Check the NanoGPT website
+    for the current terms.
+
+  ── How to set up option 2 ──
+
+  1. Subscribe to NanoGPT and create
+     an API key
+     https://nano-gpt.com/api
+
+     * We recommend the "Subscription only"
+       key type. It never pays from your
+       balance, even after the subscription
+       allowance runs out.
+
+  2. Open config.env (the same way as in
+     "Initial Setup") and change
+
+       FEELING_PROVIDER=novelai
+
+     to
+
+       FEELING_PROVIDER=nanogpt
+
+     * Leave IMAGE_PROVIDER and
+       IMAGE_DESCRIPTION_PROVIDER
+       set to novelai
+
+  3. In the same file, remove the "# " at
+     the start of this line:
+
+       # NANOGPT_API_KEY=your_api_key_here
+
+     Replace "your_api_key_here" with your
+     NanoGPT API key, then save the file
+
+  4. Restart TSF Closet. Choose the text
+     model in Settings (⚙) under "NanoGPT"
+
+  * You can also keep the main prose on
+    NovelAI and send only the other text
+    generation (judgments, image tags and
+    so on) to NanoGPT. In that case, skip
+    step 2, do step 3, and choose NanoGPT
+    under "Auxiliary text generation" in
+    the "Using NovelAI" section of Settings.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   Customizing Settings (Advanced)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
