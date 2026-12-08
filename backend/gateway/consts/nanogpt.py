@@ -1,7 +1,7 @@
 """NanoGPT(文章・画像のプロバイダー)のモデルと既定値。
 
 単価と入力トークンの倍率は NanoGPT のモデル一覧(/api/v1/models?detailed=true)から
-読み直す。ここの値は、一覧を読めないときの控え(2026-12-07 時点)。
+読み直す。ここの値は、一覧を読めないときの控え(GLM は 2026-12-07、ほかは 2026-12-08 時点)。
 画像モデルが受け付ける項目は実機で確かめた:
 - chroma: seed・negative_prompt・入力画像を送ると 400 で断られる
 - z-image-turbo: seed は効く。negative_prompt は受け付けるが絵は変わらない
@@ -17,6 +17,9 @@ from dataclasses import dataclass, field
 # 生成の出力の上限の下限。呼び出し側の値は NovelAI 向けに小さいことがあるため、
 # これより小さい指定は引き上げる(OpenRouter・LM Studio と同じ扱い)
 NANOGPT_MIN_MAX_TOKENS = 4096
+# 何も指定しなくても思考するモデルで、出力の上限に足す数。思考は出力トークンに数えられる
+# ので、足さないと長い出力が途中で切れる(サブスクリプションの枠が数えるのは入力だけ)
+NANOGPT_THINKING_EXTRA_TOKENS = 4096
 
 # 同時に送る数。サブスクリプションの文章は同時 16 件・毎分 60 件まで
 NANOGPT_TEXT_CONCURRENCY = 8
@@ -49,18 +52,37 @@ class NanoGPTTextModel:
     label: str
     # サブスクリプションの入力トークンの数え方(2 なら 2 倍で数える)
     input_multiplier: int
-    # 画像を読めるか
+    # いまの絵を読む生成に使うか。画像を読めても、成人向けの絵で確かめていないモデルは
+    # False にして NANOGPT_VISION_MODEL に読ませる
     vision: bool
     # 従量課金の単価(USD / 100 万トークン)
     prompt_usd: float
     completion_usd: float
+    # 何も指定しなくても思考するか(出力の上限を NANOGPT_THINKING_EXTRA_TOKENS だけ広げる)
+    thinks: bool = False
 
 
+# GLM 以外は、アプリの生成 15 種(箱庭の出来事・会話・タグづくり、TSFシナリオの判定など)を
+# 3 回ずつ流して確かめた(2026-12-08)。成人向けの指示を断らず、JSON の通りは GLM 5.4 と同等。
+# - deepseek の 2 つと gemma は思考せず、GLM 5.4 の半分以下の時間で返る
+# - mimo は何も指定しなくても思考する(1 回で最大 2100 トークンほど)。速さは GLM 5.4 と同程度
+# - mimo と gemma は画像を読める(絵を添えたプロンプトづくりは 3 回とも読めた)が、
+#   成人向けの絵では確かめていないので vision は False
 NANOGPT_TEXT_MODELS: tuple[NanoGPTTextModel, ...] = (
     NanoGPTTextModel("z-ai/glm-5.4", "GLM 5.4", 2, True, 1.4, 4.4),
     NanoGPTTextModel("z-ai/glm-5.3", "GLM 5.3", 1, False, 0.6, 1.1),
     NanoGPTTextModel("z-ai/glm-4.7", "GLM 4.7", 1, False, 0.4004, 1.9292),
     NanoGPTTextModel("z-ai/glm-4.6", "GLM 4.6", 1, False, 0.55, 2.2),
+    NanoGPTTextModel(
+        "deepseek/deepseek-v4-pro-0813", "DeepSeek V4 Pro", 2, False, 0.66, 2.5
+    ),
+    NanoGPTTextModel(
+        "deepseek/deepseek-v4-flash", "DeepSeek V4 Flash", 1, False, 0.14, 0.28
+    ),
+    NanoGPTTextModel(
+        "xiaomi/mimo-v2.6-pro", "MiMo V2.6 Pro", 1, False, 0.435, 0.87, thinks=True
+    ),
+    NanoGPTTextModel("google/gemma-4-31b-it", "Gemma 4 31B", 1, False, 0.11, 0.33),
 )
 NANOGPT_DEFAULT_TEXT_MODEL = "z-ai/glm-5.4"
 

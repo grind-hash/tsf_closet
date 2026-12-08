@@ -55,7 +55,7 @@ class NanoGPTTextModelEntry(BaseModel):
     label: str
     # サブスクリプションの入力トークンの数え方(2 なら 2 倍で数える)
     input_multiplier: int = 1
-    # 画像を読めるか
+    # いまの絵を読む生成に使うか
     vision: bool = False
     # 従量課金の単価(USD / 100 万トークン)
     prompt_usd: float = 0.0

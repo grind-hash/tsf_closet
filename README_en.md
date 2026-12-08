@@ -271,7 +271,7 @@ Text generation (mood text) can also be switched via `FEELING_PROVIDER`.
 >
 > - Set `IMAGE_PROVIDER`, `IMAGE_DESCRIPTION_PROVIDER`, and `FEELING_PROVIDER` all to `nanogpt` to generate both text and images with NanoGPT.
 > - It is designed for use with a subscription (a weekly allowance of input tokens and a daily allowance of images). We recommend the "Subscription only" API key type, which never pays from your balance even after the allowance runs out. The subscription is for personal use; sharing one API key among several people is not a good fit.
-> - Choose the text model (GLM 5.4 / 5.3 / 4.7 / 4.6) and the image model (Chroma / Z-Image Turbo / Qwen Image / HiDream) under "NanoGPT" in Settings. GLM 5.4 counts input tokens double.
+> - Choose the text model (GLM 5.4 / 5.3 / 4.7 / 4.6, DeepSeek V4 Pro / V4 Flash, MiMo V2.6 Pro, Gemma 4 31B) and the image model (Chroma / Z-Image Turbo / Qwen Image / HiDream) under "NanoGPT" in Settings. GLM 5.4 and DeepSeek V4 Pro count input tokens double.
 > - Every screen shows this week's input tokens, today's remaining images, and the cost (a pay-as-you-go estimate and the amount actually charged). Before an action that generates two or more images at once, the app asks you to confirm the number of images.
 > - Qwen Image is the only image model that can redraw from the current image. With the other image models, in normal play a vision-capable model (GLM 5.4) looks at the current image and writes the prompt for the next one.
 > - Inpainting, precise reference, scenery images, and Prompt Expander are not available with NanoGPT.

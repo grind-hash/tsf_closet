@@ -4,8 +4,9 @@ API キーと選んだモデルは呼ぶたびに nanogpt_config から読む(�
 生成のたびに nanogpt_usage の台帳へ積む。
 
 実機(2026-12-07)で確かめた挙動:
-- 末尾が :thinking でないモデルは、思考の指定を送らなければ思考トークンを使わない。
-  z-ai/glm-5.4 に reasoning_effort="none" を送ると 400 になるため、思考の指定は送らない。
+- z-ai/glm-5.4 に reasoning_effort="none" を送ると 400 になるため、思考の指定は送らない。
+  GLM・DeepSeek・Gemma は、送らなければ思考トークンをほとんど使わない。
+  xiaomi/mimo-v2.6-pro は送らなくても思考する(2026-12-08)ので、出力の上限を広げて送る。
 - usage は、非ストリームでは usage: {include: true}、ストリームでは
   stream_options: {include_usage: true} で返る。ストリームでは finish_reason の付いた
   最後のチャンクに載る。サブスクリプションの枠内は usage.cost が 0。
@@ -38,8 +39,10 @@ from ..consts.nanogpt import (
     NANOGPT_MIN_MAX_TOKENS,
     NANOGPT_RETRY_AFTER_MAX_SECONDS,
     NANOGPT_TEXT_CONCURRENCY,
+    NANOGPT_THINKING_EXTRA_TOKENS,
     NANOGPT_VISION_MAX_SIDE,
     NanoGPTImageModel,
+    find_text_model,
 )
 from ..settings.config import settings
 from . import nanogpt_usage
@@ -170,8 +173,13 @@ def _headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
 
-def _max_tokens(requested: int | None) -> int:
-    return max(int(requested or 0), NANOGPT_MIN_MAX_TOKENS)
+def _max_tokens(requested: int | None, model_id: str) -> int:
+    """送る出力の上限。思考するモデルは、思考に使うぶんを足す。"""
+    limit = max(int(requested or 0), NANOGPT_MIN_MAX_TOKENS)
+    model = find_text_model(model_id)
+    if model is not None and model.thinks:
+        limit += NANOGPT_THINKING_EXTRA_TOKENS
+    return limit
 
 
 def _number(value: object) -> float:
@@ -297,7 +305,7 @@ async def chat(
     payload = {
         "model": model_id,
         "messages": messages,
-        "max_tokens": _max_tokens(max_tokens),
+        "max_tokens": _max_tokens(max_tokens, model_id),
         "usage": {"include": True},
     }
     async with _slot("text"):
@@ -344,7 +352,7 @@ async def chat_stream(
     payload = {
         "model": model_id,
         "messages": messages,
-        "max_tokens": _max_tokens(max_tokens),
+        "max_tokens": _max_tokens(max_tokens, model_id),
         "stream": True,
         "stream_options": {"include_usage": True},
     }

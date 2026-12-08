@@ -183,7 +183,17 @@ export const SETTINGS_ITEMS = [
       "settings.nanogpt.textModelDesc",
       "settings.nanogpt.textModelNote",
     ],
-    keywords: ["NanoGPT", "GLM", "GLM-4.6", "GLM-4.7", "GLM-5.3", "GLM-5.4"],
+    keywords: [
+      "NanoGPT",
+      "GLM",
+      "GLM-4.6",
+      "GLM-4.7",
+      "GLM-5.3",
+      "GLM-5.4",
+      "DeepSeek",
+      "MiMo",
+      "Gemma",
+    ],
   },
   {
     id: "nanogptImageModel",

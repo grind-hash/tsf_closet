@@ -167,7 +167,15 @@ def test_usage_api_without_a_key_does_not_call_nanogpt(
         "z-ai/glm-5.3",
         "z-ai/glm-4.7",
         "z-ai/glm-4.6",
+        "deepseek/deepseek-v4-pro-0813",
+        "deepseek/deepseek-v4-flash",
+        "xiaomi/mimo-v2.6-pro",
+        "google/gemma-4-31b-it",
     ]
+    # 入力トークンを 2 倍で数えるモデル
+    assert [
+        model["id"] for model in models["text_models"] if model["input_multiplier"] > 1
+    ] == ["z-ai/glm-5.4", "deepseek/deepseek-v4-pro-0813"]
     assert [model["id"] for model in models["image_models"] if model["edit"]] == [
         "qwen-image"
     ]

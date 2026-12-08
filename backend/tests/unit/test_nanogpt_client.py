@@ -9,7 +9,12 @@ import httpx
 import pytest
 from PIL import Image
 
-from gateway.consts.nanogpt import NANOGPT_MIN_MAX_TOKENS, find_image_model
+from gateway.consts.nanogpt import (
+    NANOGPT_MIN_MAX_TOKENS,
+    NANOGPT_TEXT_MODELS,
+    NANOGPT_THINKING_EXTRA_TOKENS,
+    find_image_model,
+)
 from gateway.services import nanogpt_client, nanogpt_config, nanogpt_usage, providers
 from tests.support.nanogpt import (
     API_KEY,
@@ -82,6 +87,48 @@ async def test_chat_keeps_a_larger_max_tokens_and_uses_the_chosen_model(
     assert body["model"] == "z-ai/glm-4.7"
     assert body["max_tokens"] == 8000
     assert result.model == "z-ai/glm-4.7"
+
+
+@pytest.mark.asyncio
+async def test_thinking_model_gets_room_for_its_reasoning(fake: FakeNanoGPT) -> None:
+    nanogpt_config.set_nanogpt_config(text_model="xiaomi/mimo-v2.6-pro")
+
+    await nanogpt_client.chat(MESSAGES, max_tokens=256)
+    _ = [piece async for piece in nanogpt_client.chat_stream(MESSAGES, max_tokens=6000)]
+
+    plain, stream = fake.bodies(CHAT_PATH)
+    assert plain["model"] == stream["model"] == "xiaomi/mimo-v2.6-pro"
+    assert plain["max_tokens"] == (
+        NANOGPT_MIN_MAX_TOKENS + NANOGPT_THINKING_EXTRA_TOKENS
+    )
+    assert stream["max_tokens"] == 6000 + NANOGPT_THINKING_EXTRA_TOKENS
+    # 思考を止める指定は送らない
+    assert not (_FORBIDDEN_KEYS & (set(plain) | set(stream)))
+
+
+@pytest.mark.asyncio
+async def test_only_thinking_models_get_the_extra_room(fake: FakeNanoGPT) -> None:
+    for model in NANOGPT_TEXT_MODELS:
+        if model.thinks:
+            continue
+        fake.requests.clear()
+        nanogpt_config.set_nanogpt_config(text_model=model.id)
+
+        await nanogpt_client.chat(MESSAGES, max_tokens=256)
+
+        body = fake.bodies(CHAT_PATH)[0]
+        assert (body["model"], body["max_tokens"]) == (model.id, NANOGPT_MIN_MAX_TOKENS)
+
+
+def test_picture_reading_stays_on_the_vision_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(providers.settings, "nanogpt_vision_model", "z-ai/glm-5.4")
+    # 画像を読めても、成人向けの絵で確かめていないモデルには読ませない
+    for model_id in ("google/gemma-4-31b-it", "xiaomi/mimo-v2.6-pro"):
+        nanogpt_config.set_nanogpt_config(text_model=model_id)
+        assert nanogpt_config.nanogpt_text_model().id == model_id
+        assert nanogpt_config.nanogpt_vision_model_id() == "z-ai/glm-5.4"
 
 
 @pytest.mark.asyncio

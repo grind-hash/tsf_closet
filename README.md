@@ -271,7 +271,7 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 >
 > - `IMAGE_PROVIDER` / `IMAGE_DESCRIPTION_PROVIDER` / `FEELING_PROVIDER` をすべて `nanogpt` にすると、文章も画像も NanoGPT で生成します。
 > - サブスクリプション (入力トークンは週ごと、画像は 1 日ごとの枠) での利用を想定しています。API キーの種類は「Subscription only」をおすすめします (枠を使い切っても残高から支払われません)。サブスクリプションは個人での利用が前提で、1 つの API キーを何人かで使う使い方には向きません。
-> - 文章モデル (GLM 5.4 / 5.3 / 4.7 / 4.6) と画像モデル (Chroma / Z-Image Turbo / Qwen Image / HiDream) は設定画面の「NanoGPT」で選びます。GLM 5.4 は入力トークンを 2 倍で数えます。
+> - 文章モデル (GLM 5.4 / 5.3 / 4.7 / 4.6、DeepSeek V4 Pro / V4 Flash、MiMo V2.6 Pro、Gemma 4 31B) と画像モデル (Chroma / Z-Image Turbo / Qwen Image / HiDream) は設定画面の「NanoGPT」で選びます。GLM 5.4 と DeepSeek V4 Pro は入力トークンを 2 倍で数えます。
 > - 今週の入力トークン、今日の画像の残り、料金 (従量課金に換算した参考額と実際の請求額) を各画面に表示します。1 回の操作で 2 枚以上の画像を生成するときは、先に枚数を確認します。
 > - いまの絵を元に描き変えられる画像モデルは Qwen Image だけです。ほかの画像モデルでは、通常プレイのときに絵を読めるモデル (GLM 5.4) がいまの絵を見て次の絵のプロンプトを作ります。
 > - インペイント、精密参照、風景の絵、Prompt Expander は NanoGPT では使えません。
