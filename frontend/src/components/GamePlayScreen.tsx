@@ -27,7 +27,6 @@ import type { ChatMessage, InstructionType } from "../types";
 import { generateUUID } from "../utils/generateUUID";
 import { stripHintMarkers } from "../utils/hintMarkers";
 import { readStorageFlag } from "../utils/storage";
-import AnlasBar from "./AnlasBar";
 import AudioControlBar from "./chat/AudioControlBar";
 import ChatExportHeader from "./chat/ChatExportHeader";
 import ChatInput, { SUGGEST_USE_MEMORY_STORAGE_KEY } from "./chat/ChatInput";
@@ -85,7 +84,6 @@ export default function GamePlayScreen({
     clearInpaintMask,
     togglePanel,
     setPanelOpen,
-    isNovelaiV5Active,
     novelaiPreciseReferenceFormat,
   } = useSettings();
   const sessionId = gameState.sessionId;
@@ -95,7 +93,6 @@ export default function GamePlayScreen({
   const showCost = settingsState.showCost;
   const imageProvider = settingsState.imageProvider;
   const lastGeneratedSeed = gameState.lastGeneratedSeed;
-  const anlasBalance = settingsState.anlasBalance;
 
   // 右パネル開閉状態はSettingsContext経由でlocalStorageに保存
   const showRightPanel = settingsState.rightPanelOpen;
@@ -488,6 +485,7 @@ export default function GamePlayScreen({
       rightPanel={rightPanelContent}
       showRightPanel={showRightPanel}
       onToggleRightPanel={handleToggleRightPanel}
+      showAnlas
     >
       <div className="game-play-screen">
         {/* API料金表示バー: openrouterプロバイダー使用時のみ表示 */}
@@ -505,10 +503,6 @@ export default function GamePlayScreen({
               ↺
             </button>
           </div>
-        )}
-        {/* US5: Anlas balance display (NovelAI only) */}
-        {imageProvider === "novelai" && anlasBalance && (
-          <AnlasBar balance={anlasBalance} showUsage={isNovelaiV5Active} />
         )}
         {!isSessionActive ? (
           <WelcomeScreen onSessionStart={onSessionStart} />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  groupProviderRoles,
   novelaiSectionNoteKey,
   resolveProviderSummary,
 } from "./providerSummary";
@@ -106,6 +107,41 @@ describe("resolveProviderSummary", () => {
         }),
       ),
     ).toEqual({ text: "openrouter", aux: null, image: "novelai" });
+  });
+});
+
+describe("groupProviderRoles", () => {
+  it("文章と絵が同じプロバイダーなら 1 つにまとめる", () => {
+    expect(
+      groupProviderRoles({ text: "novelai", aux: null, image: "novelai" }),
+    ).toEqual([{ provider: "novelai", roles: ["text", "image"] }]);
+  });
+
+  it("文章と絵が別のプロバイダーなら、文章・絵の順に分ける", () => {
+    expect(
+      groupProviderRoles({ text: "nanogpt", aux: null, image: "novelai" }),
+    ).toEqual([
+      { provider: "nanogpt", roles: ["text"] },
+      { provider: "novelai", roles: ["image"] },
+    ]);
+  });
+
+  it("補助だけ別の送り先なら、文章と絵のあとに補助を出す", () => {
+    expect(
+      groupProviderRoles({ text: "novelai", aux: "nanogpt", image: "novelai" }),
+    ).toEqual([
+      { provider: "novelai", roles: ["text", "image"] },
+      { provider: "nanogpt", roles: ["aux"] },
+    ]);
+  });
+
+  it("補助の送り先が絵と同じプロバイダーなら、そこへまとめる", () => {
+    expect(
+      groupProviderRoles({ text: "novelai", aux: "nanogpt", image: "nanogpt" }),
+    ).toEqual([
+      { provider: "novelai", roles: ["text"] },
+      { provider: "nanogpt", roles: ["aux", "image"] },
+    ]);
   });
 });
 

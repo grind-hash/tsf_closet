@@ -86,9 +86,9 @@ describe("NanoGptStatusItem", () => {
     expect(steps.querySelector("code")?.textContent).toBe(
       "FEELING_PROVIDER=nanogpt",
     );
-    expect(steps.textContent).toContain("配布版は config.env");
+    expect(steps.textContent).toContain("設定ファイル（config.env）");
     expect(steps.textContent).toContain(
-      "「いまの構成」が「文章 NanoGPT」になれば切り替えは完了です",
+      "画面の上端の帯が「文章 NanoGPT」になれば切り替えは完了です",
     );
     // 絵は NovelAI のままで、同意を確かめることも先に伝える
     expect(steps.textContent).toContain("絵は NovelAI で描く使い方です");

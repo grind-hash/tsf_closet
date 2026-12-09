@@ -30,6 +30,23 @@ export const gameplay = {
   editMessageAction: "取り消して修正する",
   editMessageCancel: "キャンセル",
   anlasProceed: "続行",
+  providerStatus: {
+    label: "いまの構成と利用状況",
+    hint: "文章と絵をどのプロバイダーで作るかは、設定ファイル（config.env）で決まります。",
+    roleSeparator: "・",
+    roles: {
+      text: "文章",
+      aux: "補助",
+      image: "絵",
+    },
+    names: {
+      novelai: "NovelAI",
+      nanogpt: "NanoGPT",
+      openrouter: "OpenRouter",
+      selfhost: "セルフホスト",
+      lmstudio: "LM Studio",
+    },
+  },
   nanogptUsageLabel: "NanoGPT の利用状況",
   nanogptLoading: "利用状況を読み込み中…",
   nanogptTokens: "入力 {{used}} / {{limit}}（今週）",

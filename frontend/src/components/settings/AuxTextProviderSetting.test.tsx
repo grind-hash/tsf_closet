@@ -297,7 +297,7 @@ describe("AuxTextProviderSetting", () => {
         "OPENROUTER_LLM_TIMEOUT=120",
       ].join("\n"),
     );
-    expect(openrouter.textContent).toContain("配布版は config.env");
+    expect(openrouter.textContent).toContain("設定ファイル（config.env）");
     expect(openrouter.textContent).toContain("TSF Closet を起動し直し");
     // 行の説明から外した注意は、準備の欄の中で伝える
     expect(openrouter.textContent).toContain(
@@ -459,7 +459,20 @@ describe("AuxTextProviderSetting", () => {
     expect(api.fetchUserSettings.mock.calls.length).toBeGreaterThan(loads);
   });
 
-  it("準備の済んでいない送り先を選んでいるときと、効かない構成のときは理由を出す", async () => {
+  it("準備の済んでいない送り先を選んでいるときは理由を出す", async () => {
+    serve({
+      aux_text_provider: "openrouter",
+      aux_text_provider_options: [],
+      novelai_text_in_use: true,
+    });
+    renderSetting();
+
+    expect(
+      await screen.findByText(/OpenRouter の準備が済んでいないため/),
+    ).toBeTruthy();
+  });
+
+  it("NovelAI で文章を生成していない構成では、選択肢を出さず、使わない理由を出す", async () => {
     serve({
       aux_text_provider: "openrouter",
       aux_text_provider_options: [],
@@ -467,19 +480,20 @@ describe("AuxTextProviderSetting", () => {
     });
     renderSetting();
 
-    expect(
-      await screen.findByText(/OpenRouter の準備が済んでいないため/),
-    ).toBeTruthy();
-    expect(
-      screen.getByText(
-        "いまの構成では NovelAI で文章を生成していないため、この設定は効きません。",
-      ),
-    ).toBeTruthy();
+    const item = await screen.findByTestId("aux-text-provider-unused");
+    expect(item.textContent).toContain("いまの構成では使いません");
+    expect(item.textContent).toContain(
+      "いまは NovelAI で文章を生成していないので、ここで選ぶものはありません。",
+    );
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    // 回らない送り先の準備の注記も出さない
+    expect(screen.queryByText(/準備が済んでいないため/)).toBeNull();
   });
 
-  it("文章を NanoGPT で作る構成では、補助も NanoGPT で行うため効かないと伝える", async () => {
+  it("文章を NanoGPT で作る構成では、選択肢を出さず、補助も NanoGPT で行うと伝える", async () => {
     serve({
-      aux_text_provider: "default",
+      // 以前に選んだ送り先が残っていても、この構成では使わない
+      aux_text_provider: "nanogpt",
       aux_text_provider_options: ["nanogpt"],
       novelai_text_in_use: false,
       nanogpt_text_in_use: true,
@@ -487,13 +501,19 @@ describe("AuxTextProviderSetting", () => {
     });
     renderSetting();
 
-    expect(
-      await screen.findByText(
-        /文章をすべて NanoGPT で作っているため、この設定は効きません/,
-      ),
-    ).toBeTruthy();
-    // 効かない構成でも、送り先の一覧は隠さない
-    expect(screen.getAllByRole("radio")).toHaveLength(5);
+    const item = await screen.findByTestId("aux-text-provider-unused");
+    expect(item.textContent).toContain("補助の文章生成");
+    expect(item.textContent).toContain("いまの構成では使いません");
+    // どの使い方のための設定かと、いまは補助も NanoGPT で行うことを、変数の値つきで伝える
+    expect(item.textContent).toContain(
+      "文章を NovelAI で作る使い方（FEELING_PROVIDER=novelai）のときに",
+    );
+    expect(item.textContent).toContain(
+      "いまは文章をすべて NanoGPT で作っている（FEELING_PROVIDER=nanogpt）ので、補助の生成も NanoGPT で行います。",
+    );
+    // 選んでも回らないので、送り先の一覧と細かい動きの説明は出さない
+    expect(screen.queryAllByRole("radio")).toHaveLength(0);
+    expect(screen.queryByText("NovelAI のままにしたときの動き")).toBeNull();
   });
 
   it("細かい動きの説明は折りたたみに入れ、検索しているあいだは開く", async () => {

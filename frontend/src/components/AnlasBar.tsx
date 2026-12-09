@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { AnlasBalance } from "../types";
 import { NovelaiUsageBar } from "./NovelaiUsageBar";
+import "./AnlasBar.css";
 
 interface AnlasBarProps {
   balance: AnlasBalance;
@@ -9,7 +10,10 @@ interface AnlasBarProps {
   showUsage: boolean;
 }
 
-/** US5: Anlas 残高バー(NovelAI のみ)。モバイルでは折りたたみ */
+/**
+ * US5: Anlas の残り(NovelAI のみ)。画面の上端の帯(ProviderStatusBar)に置く。
+ * モバイルでは折りたたみ
+ */
 export default function AnlasBar({ balance, showUsage }: AnlasBarProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);

@@ -58,61 +58,6 @@
   margin-top: 0;
 }
 
-/* いまの構成(文章と絵のプロバイダー)。ヘッダーのすぐ下に置き、本文の幅にそろえる。
-   枠は節(.settings-screen__section)、文字は NanoGPT の利用状況の表に合わせる */
-.settings-screen__summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 1.25rem;
-  max-width: 600px;
-  margin-bottom: 1rem;
-  padding: 0.6rem 1rem;
-  background-color: var(--card-bg, #16213e);
-  border: 1px solid var(--border-color, #333);
-  border-radius: 12px;
-  box-sizing: border-box;
-  flex-shrink: 0;
-}
-
-.settings-screen__summary-title {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-muted, #aaa);
-}
-
-.settings-screen__summary-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1.25rem;
-  margin: 0;
-}
-
-.settings-screen__summary-entry {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-
-.settings-screen__summary-entry dt {
-  font-size: 0.78rem;
-  color: var(--text-muted, #aaa);
-}
-
-.settings-screen__summary-entry dd {
-  margin: 0;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--text-color, #eee);
-}
-
-.settings-screen__summary-note {
-  margin: 0;
-  font-size: 0.78rem;
-  color: var(--text-muted, #aaa);
-  line-height: 1.5;
-}
-
 /* コンテンツ */
 .settings-screen__content {
   flex: 1;
@@ -220,6 +165,27 @@
 
 .settings-screen__item-label > .settings-screen__caution-chip {
   margin-left: 0;
+}
+
+/* 見出しの横に出す項目の状態(いまの構成では使わない、など)。
+   送り先の行の状態(.setup-section__status)と同じ、点つきの控えめな文字にする */
+.settings-screen__item-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--text-muted, #aaa);
+}
+
+.settings-screen__item-state::before {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--text-muted, #888);
 }
 
 /* OFF のあいだも出す、影響の一言 */
@@ -542,7 +508,6 @@
   }
 
   .settings-screen__header,
-  .settings-screen__summary,
   .settings-screen__content {
     max-width: none;
   }
@@ -600,8 +565,7 @@
 }
 
 /* 新しい設定画面: 左ナビ(検索欄＋カテゴリ一覧)と右ペイン */
-.settings-screen--v2 .settings-screen__header,
-.settings-screen--v2 .settings-screen__summary {
+.settings-screen--v2 .settings-screen__header {
   max-width: 984px;
 }
 
@@ -965,8 +929,7 @@
 
 /* 狭い画面: ナビを上に置き、カテゴリは横スクロールのチップにする */
 @media (max-width: 768px) {
-  .settings-screen--v2 .settings-screen__header,
-  .settings-screen--v2 .settings-screen__summary {
+  .settings-screen--v2 .settings-screen__header {
     max-width: none;
   }
 

@@ -73,7 +73,7 @@ export const guide = {
   },
   settings: {
     title: "Settings",
-    desc: "Change the difficulty, NSFW, language, read-aloud, the provider for auxiliary text generation and more. “Current setup” at the top of the screen shows which providers generate the text and the images.",
+    desc: "Change the difficulty, NSFW, language, read-aloud, the provider for auxiliary text generation and more. The bar at the top of every screen shows which providers generate the text and the images.",
     note: 'The "Preference Memory", which summarizes your tastes from past play, is also generated and edited in the settings screen.',
     details: [
       {
@@ -82,9 +82,11 @@ export const guide = {
           "The settings screen opens as the “new settings screen” by default (since v0.13.0): a search box and categories on the left, the items of the chosen category on the right. Press “/” or Ctrl+K to jump to the search box.",
           "The classic settings screen (every item on one page) is deprecated and will be removed in v0.14.0. Please use the new settings screen instead; both screens have the same items.",
           "A browser that already used TSF Closet keeps its saved settings, so it still opens the classic screen, with a Deprecated mark on the title and a notice. To switch, press “Switch to the new settings screen” at the top of the page, or turn on “Use new settings screen” at the top right.",
-          "“Current setup” at the top of the settings screen shows which provider (NovelAI, NanoGPT and so on) generates the text and the images. When auxiliary text generation goes to another provider, it reads like “NovelAI (auxiliary: NanoGPT)”. The text and image providers are set in the config file (.env; config.env in the portable build) and cannot be changed on the screen.",
-          "When images are made with NovelAI and NANOGPT_API_KEY is set, “Connection and usage” under “NanoGPT” in Settings shows the steps to switch to the recommended setup where NanoGPT generates all text. Write FEELING_PROVIDER=nanogpt in the config file and restart TSF Closet; the text in “Current setup” then changes to NanoGPT.",
+          "The bar at the top of every screen shows which provider (NovelAI, NanoGPT and so on) generates the text and the images, like “Text NanoGPT | Images NovelAI”. When auxiliary text generation goes to another provider, “Auxiliary NanoGPT” is listed as well.",
+          "The text and image providers are set in the config file (config.env) and cannot be changed on the screen. In normal play with NovelAI images, the same bar also shows the remaining Anlas.",
+          "When images are made with NovelAI and NANOGPT_API_KEY is set, “Connection and usage” under “NanoGPT” in Settings shows the steps to switch to the recommended setup where NanoGPT generates all text. Write FEELING_PROVIDER=nanogpt in the config file and restart TSF Closet; the bar at the top then reads “Text NanoGPT”.",
           "When you choose NanoGPT as the provider under “Auxiliary text generation”, the app asks for consent to use the NanoGPT API key before saving (consent is remembered per browser). Cancelling leaves the provider unchanged. A browser without consent that opens the app with NanoGPT already chosen is asked too; choosing “Switch back to NovelAI” sets the provider back to “Keep NovelAI” and continues.",
+          "“Auxiliary text generation” is a setting for the setup where NovelAI generates the text (FEELING_PROVIDER=novelai). When NanoGPT generates all text, auxiliary generation also runs on NanoGPT, so no providers are listed there (it reads “Not used in the current setup”).",
         ],
       },
       {
@@ -104,7 +106,7 @@ export const guide = {
           'Choosing a provider other than NovelAI (OpenRouter, LM Studio, NanoGPT or your own server) under "Auxiliary text generation" ("Using NovelAI" in Settings) sends the text generation other than the main text (planning, judging, converting to image tags, summaries, JSON repair and so on) there. The main text, such as the story, feelings and replies, stays on NovelAI.',
           'LM Studio is a free app that runs text generation models on your own PC. Under "Set up LM Studio" in the settings screen, choose where it runs (this PC or another PC on the LAN) and press "Set up": it starts the server, downloads and loads the model, then runs a test generation. For another PC, run the command shown on screen on that PC, then enter the URL and the API token.',
           "LM Studio has no API fees, but its speed depends on the PC. It cannot be used until setup is finished or while LM Studio is stopped (auxiliary generation then fails and is not sent to NovelAI instead). With NSFW mode on, its image-tag instructions (Normal play, Salon, chat outfit changes, TSF Scenario scenes, Dollhouse) also ask for adult content as written, not softened (never for minors).",
-          'OpenRouter and your own server (LiteLLM) work after you add their settings to the config file (.env; config.env in the portable build) and restart TSF Closet. The lines to add are shown under "Set up OpenRouter" and "Set up your own server (LiteLLM)" in Settings. If chosen before that, auxiliary generation stays on NovelAI. OpenRouter charges API fees, shown in the cost display.',
+          'OpenRouter and your own server (LiteLLM) work after you add their settings to the config file (config.env) and restart TSF Closet. The lines to add are shown under "Set up OpenRouter" and "Set up your own server (LiteLLM)" in Settings. If chosen before that, auxiliary generation stays on NovelAI. OpenRouter charges API fees, shown in the cost display.',
           'Under "Auxiliary text generation" you choose the provider from a list (Keep NovelAI, OpenRouter, LM Studio, NanoGPT and your own server). The row of the chosen provider opens its setup section; the other rows are folded into one line with a status such as "Configured" or "Not configured". Pressing the status at the right end of a folded row opens its setup section without changing the provider.',
         ],
       },
@@ -112,8 +114,8 @@ export const guide = {
         heading: "Using NanoGPT",
         items: [
           "NanoGPT is a service that generates text and images with a monthly subscription. In the NanoGPT edition, both text and images come from NanoGPT. There is no once-per-action limit like NovelAI: each turn writes the text and draws the picture automatically.",
-          "Create an API key on NanoGPT, put it in NANOGPT_API_KEY in the config file (.env; config.env in the portable build) and restart TSF Closet. If you make it a “Subscription only” key, nothing is paid from your balance even after the subscription allowance runs out.",
-          "Every screen shows NanoGPT usage at the top: input tokens this week, images left today, a pay-as-you-go reference amount and the amount actually charged. Within the allowance the charge is $0; the reference amount shows what it would cost on pay-as-you-go.",
+          "Create an API key on NanoGPT, put it in NANOGPT_API_KEY in the config file (config.env) and restart TSF Closet. If you make it a “Subscription only” key, nothing is paid from your balance even after the subscription allowance runs out.",
+          "Every screen shows NanoGPT usage in the bar at the top: input tokens this week, images left today, a pay-as-you-go reference amount and the amount actually charged. Within the allowance the charge is $0; the reference amount shows what it would cost on pay-as-you-go.",
           "Before an action that generates two or more images (batch portraits and rule or memo looks in Dollhouse, turns and the opening in TSF Scenario, batch expressions in Character Chat), a dialog shows the count and how many you have left today. You can choose “Don’t show again until the browser closes”, but it always appears when the count exceeds what is left.",
           "When the daily image allowance is used up, a Subscription only key can no longer generate images (text still works). The reset time is shown in the usage display.",
           "Choose text and image models under “NanoGPT” in Settings or “NanoGPT Models” in the right panel of normal play (one setting, used from the next generation). Text: GLM-5.4 (default; counts input tokens ×2), GLM-5.3, GLM-4.7, GLM-4.6, DeepSeek V4 Pro (also ×2), DeepSeek V4 Flash, MiMo V2.6 Pro and Gemma 4 31B. Adult content handling depends on the model; some tone it down or decline.",

@@ -5,6 +5,9 @@
  * NovelAI で行う。準備の欄は送り先の行の中に置き、選んでいる送り先の欄だけを開く
  * (ほかは状態つきの 1 行に畳む)。
  *
+ * NovelAI へ向かう文章生成が無い構成(文章を NanoGPT で作る構成など)では、何を選んでも
+ * 回らないので選択肢を出さず、何のための設定かと、いまは使わない理由だけを出す。
+ *
  * 選んでいる送り先は SettingsContext が持ち(バックエンドの users に保存した値)、
  * 保存も Context の setAuxTextProvider で行う。NanoGPT を選ぶときは、保存の前に
  * このブラウザで API キー利用の同意を確かめる。
@@ -72,6 +75,8 @@ export default function AuxTextProviderSetting() {
 
   // 取得前・取得失敗では項目の説明だけを出す
   const ready = state.userSettingsLoaded && details !== null;
+  // NovelAI へ向かう文章生成が無い構成。構成は設定ファイルで決まり、画面からは変えられない
+  const unused = state.userSettingsLoaded && !state.novelaiTextInUse;
   const value = state.auxTextProvider;
   const options = state.auxTextProviderOptions;
 
@@ -126,16 +131,37 @@ export default function AuxTextProviderSetting() {
     ready && value !== "default" && !options.includes(value)
       ? NOT_READY_KEYS[value]
       : null;
-  // NovelAI へ向かう文章生成が無い構成では、選んでも回らない。
-  // 文章を NanoGPT で作る構成では、補助も NanoGPT で行うことまで伝える
-  const notInUseKey: TranslationKey | null =
-    !ready || state.novelaiTextInUse
-      ? null
-      : state.nanogptTextInUse
-        ? "settings.auxTextProviderNotInUseNanogpt"
-        : "settings.auxTextProviderNotInUse";
   // 検索しているあいだは、折りたたみの中の文言も読めるように開く
   const searching = view.matchedIds !== null;
+
+  if (unused) {
+    return (
+      <div
+        className="settings-screen__item"
+        data-testid="aux-text-provider-unused"
+      >
+        <div className="settings-screen__item-header">
+          <span className="settings-screen__item-label">
+            {t("settings.auxTextProvider")}
+            <span className="settings-screen__item-state">
+              {t("settings.auxTextProviderUnusedChip")}
+            </span>
+          </span>
+          <span className="settings-screen__item-desc">
+            {t("settings.auxTextProviderPurpose")}
+          </span>
+        </div>
+        {/* 文章を NanoGPT で作る構成では、補助も NanoGPT で行うことまで伝える */}
+        <p className="settings-screen__item-note">
+          {t(
+            state.nanogptTextInUse
+              ? "settings.auxTextProviderUnusedNanogpt"
+              : "settings.auxTextProviderUnused",
+          )}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="settings-screen__item">
@@ -163,9 +189,6 @@ export default function AuxTextProviderSetting() {
       </div>
       {notReadyKey && (
         <p className="settings-screen__item-note">{t(notReadyKey)}</p>
-      )}
-      {notInUseKey && (
-        <p className="settings-screen__item-note">{t(notInUseKey)}</p>
       )}
       {ready && (
         <div

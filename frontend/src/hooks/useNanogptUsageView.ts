@@ -1,6 +1,6 @@
 /**
  * NanoGPT の利用状況を、画面に出す形にまとめる。
- * 帯(NanoGptUsageBar)と設定画面(NanoGptSettings)で同じ値を使う。
+ * 画面の上端の帯(ProviderStatusBar)と設定画面(NanoGptSettings)で同じ値を使う。
  */
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";

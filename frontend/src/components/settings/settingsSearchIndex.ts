@@ -122,6 +122,7 @@ export const SETTINGS_ITEMS = [
       "settings.novelaiSectionNote",
       "settings.auxTextProvider",
       "settings.auxTextProviderDesc",
+      "settings.auxTextProviderPurpose",
       "settings.auxTextProviderDetailsSummary",
       "settings.auxTextProviderDetailsPolicy",
       "settings.auxTextProviderDetailsFlow",

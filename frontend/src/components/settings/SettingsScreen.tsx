@@ -18,6 +18,7 @@ import { useSearchParams } from "react-router-dom";
 import { useSettings } from "../../contexts/SettingsContext";
 import type { TranslationKey } from "../../i18n";
 import type { HistoryLookbackTarget } from "../../utils/historyLookback";
+import { novelaiSectionNoteKey } from "../../utils/providerSummary";
 import MainLayout from "../layout/MainLayout";
 import { NovelaiUsageBar } from "../NovelaiUsageBar";
 import ConfirmDialog from "../ui/ConfirmDialog";
@@ -38,11 +39,9 @@ import {
   NanoGptStatusItem,
   NanoGptTextModelItem,
 } from "./NanoGptSettings";
-import { novelaiSectionNoteKey } from "./providerSummary";
 import SelfProfileEditor from "./SelfProfileEditor";
 import SettingsChoice from "./SettingsChoice";
 import SettingsNav from "./SettingsNav";
-import SettingsProviderSummary from "./SettingsProviderSummary";
 import {
   CollapsibleSettingsSection,
   SettingsItem,
@@ -1403,8 +1402,6 @@ export default function SettingsScreen() {
               <span className="settings-screen__toggle-switch" />
             </label>
           </header>
-
-          <SettingsProviderSummary />
 
           {isV2 ? (
             <div className="settings-v2">

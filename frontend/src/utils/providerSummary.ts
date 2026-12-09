@@ -1,11 +1,12 @@
 /**
- * 設定画面で、いまの構成(文章と絵をどのプロバイダーで作っているか)から決まる表示。
+ * いまの構成(文章と絵をどのプロバイダーで作っているか)から決まる表示。
+ * 画面の上端の帯(ProviderStatusBar)と設定画面で使う。
  * 判定はバックエンドの振り分け(providers.route_text_provider)と同じにする。
  */
-import type { AuxTextProvider } from "../../apis/settings";
-import type { ImageProvider, TextProvider } from "../../apis/system";
-import type { SettingsState } from "../../contexts/SettingsContext";
-import type { TranslationKey } from "../../i18n";
+import type { AuxTextProvider } from "../apis/settings";
+import type { ImageProvider, TextProvider } from "../apis/system";
+import type { SettingsState } from "../contexts/SettingsContext";
+import type { TranslationKey } from "../i18n";
 
 export interface ProviderSummary {
   text: TextProvider;
@@ -50,17 +51,54 @@ export function resolveProviderSummary(
   };
 }
 
+/** 構成に出てくるプロバイダー(文章・補助・絵のどれかを受け持つもの) */
+export type ProviderName = TextProvider | Exclude<AuxTextProvider, "default">;
+
+/** プロバイダーが受け持つ役割 */
+export type ProviderRole = "text" | "aux" | "image";
+
+export interface ProviderRoleGroup {
+  provider: ProviderName;
+  /** 受け持つ役割。文章・補助・絵の順 */
+  roles: ProviderRole[];
+}
+
+/**
+ * 構成を、プロバイダーごとの役割にまとめる。同じプロバイダーは 1 つにし、
+ * 並びは文章・補助・絵のうち最初に出てくる順。
+ * 例: 文章と絵が NovelAI で補助だけ NanoGPT なら「文章・絵 NovelAI」「補助 NanoGPT」。
+ */
+export function groupProviderRoles(
+  summary: ProviderSummary,
+): ProviderRoleGroup[] {
+  const entries: [ProviderRole, ProviderName][] = [["text", summary.text]];
+  if (summary.aux) entries.push(["aux", summary.aux]);
+  entries.push(["image", summary.image]);
+
+  const groups: ProviderRoleGroup[] = [];
+  for (const [role, provider] of entries) {
+    const group = groups.find((item) => item.provider === provider);
+    if (group) group.roles.push(role);
+    else groups.push({ provider, roles: [role] });
+  }
+  return groups;
+}
+
 /** 構成の表示に使うプロバイダーの名前 */
 export const PROVIDER_NAME_KEYS = {
-  novelai: "settings.providerSummary.names.novelai",
-  nanogpt: "settings.providerSummary.names.nanogpt",
-  openrouter: "settings.providerSummary.names.openrouter",
-  selfhost: "settings.providerSummary.names.selfhost",
-  lmstudio: "settings.providerSummary.names.lmstudio",
-} as const satisfies Record<
-  TextProvider | Exclude<AuxTextProvider, "default">,
-  TranslationKey
->;
+  novelai: "gameplay.providerStatus.names.novelai",
+  nanogpt: "gameplay.providerStatus.names.nanogpt",
+  openrouter: "gameplay.providerStatus.names.openrouter",
+  selfhost: "gameplay.providerStatus.names.selfhost",
+  lmstudio: "gameplay.providerStatus.names.lmstudio",
+} as const satisfies Record<ProviderName, TranslationKey>;
+
+/** 構成の表示に使う役割の名前 */
+export const PROVIDER_ROLE_KEYS = {
+  text: "gameplay.providerStatus.roles.text",
+  aux: "gameplay.providerStatus.roles.aux",
+  image: "gameplay.providerStatus.roles.image",
+} as const satisfies Record<ProviderRole, TranslationKey>;
 
 type NovelaiNoteState = Pick<
   SettingsState,

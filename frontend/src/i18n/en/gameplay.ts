@@ -30,6 +30,23 @@ export const gameplay = {
     "Undo the latest message and restore it to the input for editing? (Image and parameter changes will not be rolled back)",
   editMessageAction: "Undo & Edit",
   editMessageCancel: "Cancel",
+  providerStatus: {
+    label: "Current setup and usage",
+    hint: "Which provider generates the text and the images is set in the config file (config.env).",
+    roleSeparator: " & ",
+    roles: {
+      text: "Text",
+      aux: "Auxiliary",
+      image: "Images",
+    },
+    names: {
+      novelai: "NovelAI",
+      nanogpt: "NanoGPT",
+      openrouter: "OpenRouter",
+      selfhost: "Self-hosted",
+      lmstudio: "LM Studio",
+    },
+  },
   nanogptUsageLabel: "NanoGPT usage",
   nanogptLoading: "Loading usage…",
   nanogptTokens: "Input {{used}} / {{limit}} (this week)",

@@ -8,20 +8,6 @@ export const settings = {
     "いまの構成では、NovelAI へ送るのは絵の生成と Prompt Expander だけです（ほかの文章はすべて NanoGPT で作ります）。NovelAI の API 利用方針に合わせて、絵は1回の操作につき1枚までにしています。",
   novelaiSectionNoteNotInUse:
     "いまの構成では NovelAI を使っていません。この節の設定は、絵か文章を NovelAI で作る構成のときに使われます。",
-  providerSummary: {
-    title: "いまの構成",
-    text: "文章",
-    image: "絵",
-    withAux: "{{provider}}（補助は {{aux}}）",
-    note: "設定ファイル（.env。配布版は config.env）で決まります。",
-    names: {
-      novelai: "NovelAI",
-      nanogpt: "NanoGPT",
-      openrouter: "OpenRouter",
-      selfhost: "セルフホスト",
-      lmstudio: "LM Studio",
-    },
-  },
   novelaiPreviousBehaviorOn: "以前の動き ON",
   novelaiNotInUse:
     "いまの構成では NovelAI を使っていないため、この設定は効きません。",
@@ -90,7 +76,7 @@ export const settings = {
   hakoniwaWebSearchDesc:
     "新しく作る世界で、住民との会話では必要なときに、住民どうしの出来事では1日1件を目安に、Web検索（Tavily）で最近の話題を取り入れます。送るのは話題のキーワードだけで、会話や出来事の文章は送りません。ONにするときに利用条件への同意を確認します。検索1回につきTavilyのクレジットを1消費します。世界ごとに「設定」タブで切り替えられます。",
   hakoniwaWebSearchUnavailable:
-    "サーバーに TAVILY_API_KEY が設定されていないため、ONにしても検索は行われません。.env（配布版は config.env）に設定してサーバーを再起動してください。",
+    "サーバーに TAVILY_API_KEY が設定されていないため、ONにしても検索は行われません。設定ファイル（config.env）に設定してサーバーを再起動してください。",
   hakoniwaPlayerName: "あなたの名前",
   hakoniwaPlayerNameDesc:
     "新しく作る世界で、住民があなたを呼ぶ名前です（20文字まで）。空なら名前で呼ばず「あなた」と話しかけます。世界ごとに「設定」タブで変えられます。",
@@ -134,7 +120,7 @@ export const settings = {
   characterChatWebSearchDesc:
     "キャラチャットで最近の出来事や現実の話題を聞かれたときだけ、セレナがWeb検索（Tavily）で調べて答えます。送るのは話題のキーワードだけで、会話の文章は送りません。性的に露骨な内容など、Tavilyの利用規約に反するおそれのある検索はしません（セレナがその旨を伝えます）。ONにするときに利用条件への同意を確認します。検索1回につきTavilyのクレジットを1消費します。",
   characterChatWebSearchUnavailable:
-    "サーバーに TAVILY_API_KEY が設定されていないため、ONにしても検索は行われません。.env（配布版は config.env）に設定してサーバーを再起動してください。",
+    "サーバーに TAVILY_API_KEY が設定されていないため、ONにしても検索は行われません。設定ファイル（config.env）に設定してサーバーを再起動してください。",
   characterChatWebSearchNovelaiOnly:
     "いまの設定では、ONにしても検索は行われません。検索するかどうかと検索語は返事とは別の文章生成で決めており、NovelAI では1回の操作につき文章生成を1回までにしているためです。「補助の文章生成」で NovelAI 以外の送り先を選ぶと検索できます。",
   characterChatWebSearchTerms: {
@@ -225,7 +211,7 @@ export const settings = {
   characterChatWeatherDesc:
     "天気や服装の相談をされたときだけ、セレナが設定された地点の今の天気を調べて答えます。天気の取得には Open-Meteo を使い、APIキーは不要です。",
   characterChatWeatherUnavailable:
-    "サーバーに WEATHER_LOCATION（例: Tokyo）が設定されていないため、ONにしても天気は調べません。.env（配布版は config.env）に設定してサーバーを再起動してください。",
+    "サーバーに WEATHER_LOCATION（例: Tokyo）が設定されていないため、ONにしても天気は調べません。設定ファイル（config.env）に設定してサーバーを再起動してください。",
   adventureSection: "TSFシナリオ",
   adventureEnabled: "TSFシナリオをメニューに表示",
   adventureEnabledDesc:
@@ -244,7 +230,7 @@ export const settings = {
   nanogpt: {
     status: "接続と利用状況",
     statusDesc:
-      "API キーは、設定ファイル（.env。配布版は config.env）の NANOGPT_API_KEY に書きます。",
+      "API キーは、設定ファイル（config.env）の NANOGPT_API_KEY に書きます。",
     statusUnset: "API キーが未設定です",
     statusUnsetDesc: "下の手順を済ませると使えるようになります。",
     statusInUse: "NanoGPT で生成しています",
@@ -256,7 +242,7 @@ export const settings = {
     combinedIntro:
       "物語・心境・返答などの本文も補助の生成も NanoGPT で作り、絵は NovelAI で描く使い方です。NovelAI の文章生成の制限（1回の操作につき1回まで）がかからなくなります。絵は1回の操作につき1枚のままです。",
     combinedRestartStep:
-      "TSF Closet を起動し直し、このページを読み込み直します。画面の上の「いまの構成」が「文章 NanoGPT」になれば切り替えは完了です。",
+      "TSF Closet を起動し直し、このページを読み込み直します。画面の上端の帯が「文章 NanoGPT」になれば切り替えは完了です。",
     combinedNote:
       "切り替えたあと最初に開いたときに、NanoGPT の API キー利用の同意を確かめます。この使い方では、「補助の文章生成」の送り先の設定は使われません。",
     usageTokens: "入力トークン（今週）",
@@ -338,7 +324,7 @@ export const settings = {
     models: "モデル: {{models}}",
     baseUrl: "つなぎ先: {{url}}",
     fileStep:
-      "設定ファイル（.env。配布版は config.env）に次の内容を書き足します。同じ名前の行がすでにあるときは、その行を書き換えます。",
+      "設定ファイル（config.env）に次の内容を書き足します。同じ名前の行がすでにあるときは、その行を書き換えます。",
     restartStep:
       "TSF Closet を起動し直し、このページを読み込み直します。上の表示が「設定済み」になれば準備は完了です。",
     openrouter: {
@@ -534,10 +520,13 @@ export const settings = {
       unknown: "エラーが起きました: {{message}}",
     },
   },
-  auxTextProviderNotInUse:
-    "いまの構成では NovelAI で文章を生成していないため、この設定は効きません。",
-  auxTextProviderNotInUseNanogpt:
-    "いまの構成では文章をすべて NanoGPT で作っているため、この設定は効きません（補助の生成も NanoGPT で行います）。",
+  auxTextProviderUnusedChip: "いまの構成では使いません",
+  auxTextProviderPurpose:
+    "文章を NovelAI で作る使い方（FEELING_PROVIDER=novelai）のときに、本文以外の補助の文章生成（計画・判定・画像用のタグへの変換・要約など）だけを別の送り先へ回す設定です。",
+  auxTextProviderUnused:
+    "いまは NovelAI で文章を生成していないので、ここで選ぶものはありません。",
+  auxTextProviderUnusedNanogpt:
+    "いまは文章をすべて NanoGPT で作っている（FEELING_PROVIDER=nanogpt）ので、補助の生成も NanoGPT で行います。ここで選ぶものはありません。",
   novelaiAutoGeneration: "NovelAI でも以前の動きを使う",
   novelaiAutoGenerationChip: "要注意",
   novelaiAutoGenerationCaution:
