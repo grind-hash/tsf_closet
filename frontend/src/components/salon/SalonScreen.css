@@ -60,6 +60,38 @@
   --accent-hover: var(--salon-accent-strong);
 }
 
+/* 上端の帯(いまの構成と利用状況)もサロンの配色にする。
+   罫と文字の色は上の変数で揃うので、ここでは下地・役割の札・名前・角の丸みを合わせる。
+   注意(黄)の文字は金の系統と馴染むので、共通の色のままにする */
+.main-layout--salon .provider-status {
+  background: var(--salon-menu-bg);
+}
+
+.main-layout--salon .provider-status__role {
+  border-color: var(--salon-accent-line);
+  border-radius: 2px;
+  color: var(--salon-accent);
+  letter-spacing: 0.06em;
+}
+
+.main-layout--salon .provider-status__name {
+  color: var(--salon-text-2);
+}
+
+.main-layout--salon .provider-status .nanogpt-usage__reset {
+  border-color: var(--salon-border-strong);
+  border-radius: 2px;
+}
+
+.main-layout--salon .provider-status .nanogpt-usage__reset:hover {
+  border-color: var(--salon-accent);
+}
+
+.main-layout--salon .provider-status .nanogpt-usage__item.is-exhausted,
+.main-layout--salon .provider-status__notice--error {
+  color: var(--salon-danger);
+}
+
 .salon-page {
   flex: 1 1 auto;
   min-height: 0;
