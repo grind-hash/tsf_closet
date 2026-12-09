@@ -172,6 +172,16 @@
   line-height: 1.6;
 }
 
+/* 断ったときに起きることの説明(ボタンのすぐ上) */
+.consent-modal__decline-note {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 24px 0;
+  color: var(--text-muted, #888);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
 .consent-modal__actions {
   display: flex;
   gap: 12px;

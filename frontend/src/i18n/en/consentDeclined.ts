@@ -5,4 +5,7 @@ export const consentDeclined = {
   messageNanogpt:
     "You must agree to API key usage to generate with NanoGPT. Please reload the page if you wish to consent.",
   reload: "Reload",
+  auxRevertedTitle: "Auxiliary text generation is back on NovelAI",
+  auxReverted:
+    'You did not agree to NanoGPT API key usage, so the provider was set back to "Keep NovelAI". You can choose again under "Auxiliary text generation" in Settings.',
 };

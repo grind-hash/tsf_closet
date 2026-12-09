@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shouldShowCost } from "./system";
+import { parseTextProvider, shouldShowCost } from "./system";
 
 describe("shouldShowCost", () => {
   it("サーバーが cost_tracking を返すならそれに従う", () => {
@@ -42,5 +42,19 @@ describe("shouldShowCost", () => {
 
   it("空の応答では出さない", () => {
     expect(shouldShowCost({})).toBe(false);
+  });
+});
+
+describe("parseTextProvider", () => {
+  it("設定ファイルの値をそのまま返すサーバーに合わせ、空白と大文字小文字をそろえる", () => {
+    expect(parseTextProvider("nanogpt")).toBe("nanogpt");
+    expect(parseTextProvider(" NovelAI ")).toBe("novelai");
+    expect(parseTextProvider("OpenRouter")).toBe("openrouter");
+  });
+
+  it("知らない値と文字列でない値は null", () => {
+    expect(parseTextProvider("lmstudio")).toBeNull();
+    expect(parseTextProvider("")).toBeNull();
+    expect(parseTextProvider(undefined)).toBeNull();
   });
 });

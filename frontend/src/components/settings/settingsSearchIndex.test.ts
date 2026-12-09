@@ -208,8 +208,8 @@ describe("getItemIdsIn", () => {
         "hakoniwaOpening",
       ]);
     }
+    // 画像のプロバイダーは、画面の上の「いまの構成」に出す(項目には置かない)
     expect(getItemIdsIn("image", "v2")).toEqual([
-      "imageProvider",
       "novelaiImageModelNsfw",
       "novelaiImageModelSfw",
       "novelaiUsage",

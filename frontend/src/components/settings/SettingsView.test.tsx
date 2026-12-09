@@ -118,4 +118,43 @@ describe("SettingsView", () => {
     expect(screen.getByText("difficulty")).toBeTruthy();
     expect(screen.queryByText("nsfw")).toBeNull();
   });
+
+  it("従来の画面では、出せる項目が 1 つも無い節を見出しごと出さない", () => {
+    // 従来の画面の「画像生成」は NovelAI 向けの項目だけなので、ほかの構成では空になる
+    const imageSection = (
+      <SettingsSection category="image" title="Image">
+        <SettingsItem id="novelaiImageModelNsfw">
+          <p>model</p>
+        </SettingsItem>
+      </SettingsSection>
+    );
+    const classic = (unavailable: SettingsItemId[]): SettingsViewState => ({
+      mode: "classic",
+      activeCategory: "game",
+      matchedIds: null,
+      unavailableIds: new Set(unavailable),
+    });
+    const { rerender } = render(
+      <SettingsViewContext.Provider
+        value={classic([
+          "novelaiImageModelNsfw",
+          "novelaiImageModelSfw",
+          "novelaiUsage",
+        ])}
+      >
+        {imageSection}
+      </SettingsViewContext.Provider>,
+    );
+    expect(headings()).toEqual([]);
+
+    rerender(
+      <SettingsViewContext.Provider
+        value={classic(["novelaiImageModelSfw", "novelaiUsage"])}
+      >
+        {imageSection}
+      </SettingsViewContext.Provider>,
+    );
+    expect(headings()).toEqual(["Image"]);
+    expect(screen.getByText("model")).toBeTruthy();
+  });
 });

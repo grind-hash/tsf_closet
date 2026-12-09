@@ -38,9 +38,11 @@ import {
   NanoGptStatusItem,
   NanoGptTextModelItem,
 } from "./NanoGptSettings";
+import { novelaiSectionNoteKey } from "./providerSummary";
 import SelfProfileEditor from "./SelfProfileEditor";
 import SettingsChoice from "./SettingsChoice";
 import SettingsNav from "./SettingsNav";
+import SettingsProviderSummary from "./SettingsProviderSummary";
 import {
   CollapsibleSettingsSection,
   SettingsItem,
@@ -85,6 +87,9 @@ const SETTINGS_AVATAR_SECTION_OPEN_KEY = "settings_avatar_section_open";
 const SETTINGS_LIVE2D_SECTION_OPEN_KEY = "settings_live2d_section_open";
 /** 新しい設定画面で選択中のカテゴリ。同じセッション内で開き直したときだけ復元する */
 const SETTINGS_ACTIVE_CATEGORY_KEY = "settings_active_category";
+// 従来の設定画面(新しい設定画面を OFF にしたときの表示)を削除する予定の版。
+// チップの data-removal-version と同じ値にする(docs/deprecations.md)
+const CLASSIC_SETTINGS_REMOVAL_VERSION = "v0.14.0";
 
 export default function SettingsScreen() {
   const { t } = useTranslation();
@@ -596,25 +601,6 @@ export default function SettingsScreen() {
         </label>
       </div>
     ),
-    imageProvider: (
-      <div className="settings-screen__item">
-        <div className="settings-screen__item-header">
-          <span className="settings-screen__item-label">
-            {t("settings.imageProvider")}
-          </span>
-          <span className="settings-screen__item-desc">
-            {t("settings.providerReadonly")}
-          </span>
-        </div>
-        <div className="settings-screen__readonly-value">
-          {state.imageProvider === "selfhost" && t("settings.selfhost")}
-          {state.imageProvider === "openrouter" && t("settings.openrouter")}
-          {state.imageProvider === "novelai" && t("settings.novelai")}
-          {state.imageProvider === "nanogpt" &&
-            t("settings.nanogptProviderName")}
-        </div>
-      </div>
-    ),
     novelaiImageModelNsfw: (
       <div className="settings-screen__item">
         <div className="settings-screen__toggle-info">
@@ -1094,6 +1080,11 @@ export default function SettingsScreen() {
             </option>
           </select>
         </div>
+        {state.nanogptTextInUse && (
+          <p className="settings-screen__item-note">
+            {t("settings.novelaiTextModelPromptExpanderOnly")}
+          </p>
+        )}
       </div>
     ),
     linkChatToImage: (
@@ -1189,7 +1180,7 @@ export default function SettingsScreen() {
         }
       >
         <p className="settings-screen__section-note">
-          {t("settings.novelaiSectionNote")}
+          {t(novelaiSectionNoteKey(state))}
         </p>
         {renderItems("novelai")}
       </SettingsSection>
@@ -1385,16 +1376,23 @@ export default function SettingsScreen() {
           }
         >
           <header className="settings-screen__header">
-            <h1 className="settings-screen__title">{t("settings.title")}</h1>
+            <h1 className="settings-screen__title">
+              {t("settings.title")}
+              {!isV2 && (
+                <span
+                  className="feature-chip-deprecated"
+                  data-removal-version="v0.14.0"
+                  title={t("settings.classicDeprecated", {
+                    version: CLASSIC_SETTINGS_REMOVAL_VERSION,
+                  })}
+                >
+                  Deprecated
+                </span>
+              )}
+            </h1>
             <label className="settings-screen__toggle settings-screen__header-toggle">
               <span className="settings-screen__item-label">
                 {t("settings.newSettingsScreen")}
-                <span
-                  className="feature-chip-new"
-                  data-feature-version="v0.10.0"
-                >
-                  New
-                </span>
               </span>
               <input
                 type="checkbox"
@@ -1405,6 +1403,8 @@ export default function SettingsScreen() {
               <span className="settings-screen__toggle-switch" />
             </label>
           </header>
+
+          <SettingsProviderSummary />
 
           {isV2 ? (
             <div className="settings-v2">
@@ -1438,6 +1438,22 @@ export default function SettingsScreen() {
             </div>
           ) : (
             <div ref={contentRef} className="settings-screen__content">
+              <p
+                className="settings-screen__deprecated-notice"
+                role="note"
+                data-testid="settings-classic-deprecated"
+              >
+                {t("settings.classicDeprecated", {
+                  version: CLASSIC_SETTINGS_REMOVAL_VERSION,
+                })}
+                <button
+                  type="button"
+                  className="settings-screen__terms-read"
+                  onClick={() => setNewSettingsScreenEnabled(true)}
+                >
+                  {t("settings.classicSwitchToNew")}
+                </button>
+              </p>
               {sections}
             </div>
           )}

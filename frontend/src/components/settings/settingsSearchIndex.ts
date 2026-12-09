@@ -122,6 +122,9 @@ export const SETTINGS_ITEMS = [
       "settings.novelaiSectionNote",
       "settings.auxTextProvider",
       "settings.auxTextProviderDesc",
+      "settings.auxTextProviderDetailsSummary",
+      "settings.auxTextProviderDetailsPolicy",
+      "settings.auxTextProviderDetailsFlow",
       "settings.auxTextProviderOpenrouter",
       "settings.auxTextProviderLmstudio",
       "settings.auxTextProviderLmstudioDesc",
@@ -172,8 +175,14 @@ export const SETTINGS_ITEMS = [
       "settings.nanogpt.usageCost",
       "settings.nanogpt.keyKind",
       "settings.nanogpt.keySubscriptionOnly",
+      "settings.nanogpt.combinedTitle",
     ],
-    keywords: ["NanoGPT", "NANOGPT_API_KEY", "Subscription only"],
+    keywords: [
+      "NanoGPT",
+      "NANOGPT_API_KEY",
+      "Subscription only",
+      "FEELING_PROVIDER",
+    ],
   },
   {
     id: "nanogptTextModel",
@@ -257,18 +266,6 @@ export const SETTINGS_ITEMS = [
   },
 
   // 画像生成
-  {
-    id: "imageProvider",
-    category: "image",
-    searchKeys: [
-      "settings.imageProvider",
-      "settings.providerReadonly",
-      "settings.selfhost",
-      "settings.openrouter",
-      "settings.novelai",
-      "settings.nanogptProviderName",
-    ],
-  },
   {
     id: "novelaiImageModelNsfw",
     category: "image",

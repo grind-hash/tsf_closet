@@ -21,7 +21,24 @@ cd frontend; npx rg 'data-removal-version="v0.8.0"' src
 
 ## 削除予定
 
-（なし）
+### 従来の設定画面（「新しい設定画面を利用」を OFF にしたときの表示）
+
+- 非推奨化: v0.13.0 / 削除予定: v0.14.0
+- v0.13.0 で「新しい設定画面を利用」の既定を ON にした。保存済みの OFF は書き換えていないので、
+  v0.12.0 までに設定を保存したブラウザは従来の画面のまま（Deprecated チップと案内が出る）
+- 代替手段: 新しい設定画面（検索とカテゴリ）。設定画面の右上の「新しい設定画面を利用」を ON にするか、
+  従来の画面の先頭に出る「新しい設定画面に切り替える」を押す。設定項目は新旧で同じ
+- 削除対象:
+  - フロントエンド: `SettingsContext` の `newSettingsScreenEnabled`（state・reducer・setter。localStorage
+    `app_settings` に残る値は `loadInitialState` で読み捨てる）、`SettingsScreen.tsx` のヘッダーのトグル・
+    Deprecated チップ・案内（`settings-classic-deprecated`）と classic の分岐、`SettingsView.tsx` の
+    `mode: "classic"`（開閉できる節・`settings_avatar_section_open` / `settings_live2d_section_open`）、
+    `SettingsChoice.tsx` のラジオカード、`settingsSearchIndex.ts` の `section` と `SettingsLayout` の "classic"
+  - i18n: `settings.newSettingsScreen` / `classicDeprecated` / `classicSwitchToNew`
+  - CSS: `SettingsScreen.css` の classic だけで使う規則（ラジオカード、開閉の節、`settings-screen__deprecated-notice`）
+  - ガイド: `guideFeatures.ts` の除外リストの `newSettingsScreenEnabled`、`guide.ts` の「設定画面の見かた」の非推奨の文
+  - テスト: `SettingsChoice.test.tsx`・`SettingsView.test.tsx`・`settingsSearchIndex.test.ts` の classic の分、
+    E2E `settings-search.spec.ts` の従来の画面へ戻す確認、`avatar-model-settings.spec.ts` の従来の画面の 1 本
 
 ---
 

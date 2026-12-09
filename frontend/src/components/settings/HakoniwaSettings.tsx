@@ -14,6 +14,7 @@ import {
   type HakoniwaOpeningGuide,
   useSettings,
 } from "../../contexts/SettingsContext";
+import NovelaiSettingsLink from "./NovelaiSettingsLink";
 import SettingsChoice from "./SettingsChoice";
 import WebSearchTermsDialog, {
   useWebSearchTerms,
@@ -67,6 +68,9 @@ export function HakoniwaWebSearchSetting() {
     };
   }, []);
 
+  // 検索の設定はあるが、NovelAI の文章の制限でチャットでは検索しない(送り先を変えると使える)
+  const chatSearchLimited = configured !== false && state.novelaiAuxTextLimited;
+
   return (
     <div className="settings-screen__item">
       <Toggle
@@ -82,6 +86,18 @@ export function HakoniwaWebSearchSetting() {
         <p className="settings-screen__item-note" role="note">
           {t("settings.hakoniwaWebSearchUnavailable")}
         </p>
+      )}
+      {chatSearchLimited && (
+        <>
+          <p
+            className="settings-screen__item-note"
+            role="note"
+            data-testid="hakoniwa-web-search-limited"
+          >
+            {t("hakoniwa.settings.webSearchLimited")}
+          </p>
+          <NovelaiSettingsLink />
+        </>
       )}
       <button
         type="button"

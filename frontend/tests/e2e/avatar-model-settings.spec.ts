@@ -4,8 +4,9 @@ import { expect, type Page, test } from "@playwright/test";
  * 設定画面「3Dモデル (VRM)」セクション。
  * 一覧・バッジ・削除アイコン・アップロードのエラー文言を API モックで確認する。
  * 実 VRM の描画(WebGL)には依存しない。
- * セクションは既定で閉じている(最下部のアコーディオン)ため、各テストは
- * openAvatarSection で開いてから中身を確認する。
+ * 既定の新しい設定画面ではカテゴリごとに出すため、各テストは openAvatarSettings で
+ * 「3Dモデル」のカテゴリを指定して開く(節は開いた状態で出る)。
+ * 従来の設定画面(非推奨)にしか無い開閉の動きは、末尾の 1 本で確かめる。
  */
 
 function avatarPayload(overrides: Record<string, unknown> = {}) {
@@ -30,12 +31,21 @@ function avatarPayload(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** 最下部のアコーディオンを開く(既定は閉じている) */
-async function openAvatarSection(page: Page) {
-  const toggle = page.getByTestId("settings-avatar-toggle");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+/** 新しい設定画面を「3Dモデル」のカテゴリで開く */
+async function openAvatarSettings(page: Page) {
+  await page.goto("/settings?category=avatar");
+  await expect(avatarSection(page)).toBeVisible();
+}
+
+function avatarSection(page: Page) {
+  return page.locator(
+    '.settings-screen__section[data-settings-category="avatar"]',
+  );
+}
+
+/** 見出しに添える件数の要約 */
+function avatarSummary(page: Page) {
+  return avatarSection(page).locator(".settings-screen__section-summary");
 }
 
 async function mockAvatarList(page: Page, items: unknown[]) {
@@ -67,22 +77,16 @@ test("registered models are listed with metadata, spec badge and delete icon", a
       },
     }),
   ]);
-  await page.goto("/settings");
+  await openAvatarSettings(page);
 
-  // 既定では閉じていて、見出しに件数の要約だけが出る
-  const toggle = page.getByTestId("settings-avatar-toggle");
-  await expect(toggle).toContainText("3Dモデル (VRM)");
-  await expect(toggle).toContainText("登録 2件・キャラクター 0");
+  // 節は開いた状態で出て、見出しに件数の要約を添える(開閉ボタンは無い)
+  await expect(
+    avatarSection(page).getByRole("heading", { level: 2 }),
+  ).toContainText("3Dモデル (VRM)");
+  await expect(avatarSummary(page)).toHaveText("登録 2件・キャラクター 0");
+  await expect(page.getByTestId("settings-avatar-toggle")).toHaveCount(0);
   const rows = page.locator(".avatar-settings__row");
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toBeHidden();
-  // 「3Dモデル」はリセットの直前(最下部)に置く
-  await expect(
-    page.locator(
-      ".settings-screen__section--collapsible + .settings-screen__section--danger",
-    ),
-  ).toHaveCount(1);
-  await openAvatarSection(page);
   await expect(rows.first()).toBeVisible();
   await expect(rows.nth(0)).toContainText("Alicia Solid");
   await expect(rows.nth(0)).toContainText("© DWANGO Co., Ltd.");
@@ -133,11 +137,8 @@ test("empty state and upload errors are explained", async ({ page }) => {
       });
     }
   });
-  await page.goto("/settings");
-  await expect(page.getByTestId("settings-avatar-toggle")).toContainText(
-    "登録済みのモデルはありません",
-  );
-  await openAvatarSection(page);
+  await openAvatarSettings(page);
+  await expect(avatarSummary(page)).toHaveText("登録済みのモデルはありません");
   await expect(
     page.getByText("登録済みの3Dモデルはありません。"),
   ).toBeVisible();
@@ -182,8 +183,7 @@ test("deleting a model asks for confirmation and removes the row", async ({
     expect(dialog.message()).toContain("Alicia Solid");
     void dialog.accept();
   });
-  await page.goto("/settings");
-  await openAvatarSection(page);
+  await openAvatarSettings(page);
   await page.getByRole("button", { name: "削除" }).first().click();
   await expect(page.locator(".avatar-settings__row")).toHaveCount(0);
   expect(deleted).toBe(true);
@@ -221,11 +221,8 @@ test("models of the same character are grouped and an existing model can be regr
     }
     await route.fallback();
   });
-  await page.goto("/settings");
-  await expect(page.getByTestId("settings-avatar-toggle")).toContainText(
-    "登録 3件・キャラクター 1",
-  );
-  await openAvatarSection(page);
+  await openAvatarSettings(page);
+  await expect(avatarSummary(page)).toHaveText("登録 3件・キャラクター 1");
 
   // 分類済みグループが先、未分類は末尾。キャラクターは既定で閉じている
   const groups = page.getByTestId("avatar-group");
@@ -282,12 +279,9 @@ test("models of the same character are grouped and an existing model can be regr
   await expect(groups.nth(0)).toContainText("制服");
   expect(patched).toEqual({ character_name: "サクラ", variant_label: "制服" });
 
-  // 開閉状態はブラウザに保存され、再読込後も開いたまま
+  // キャラクターの開閉状態はブラウザに保存され、再読込後も開いたまま
+  // (選んでいたカテゴリも復元される)
   await page.reload();
-  await expect(page.getByTestId("settings-avatar-toggle")).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
   await expect(
     page
       .getByTestId("avatar-group")
@@ -322,8 +316,7 @@ test("several VRM files can be dropped at once and are registered in order", asy
       }),
     });
   });
-  await page.goto("/settings");
-  await openAvatarSection(page);
+  await openAvatarSettings(page);
   const input = page.locator(
     'input[type="file"][accept=".vrm,model/gltf-binary"]',
   );
@@ -387,8 +380,7 @@ test("auto-classify fills only unset models from their names and opens the new g
       },
     });
   });
-  await page.goto("/settings");
-  await openAvatarSection(page);
+  await openAvatarSettings(page);
   const groups = page.getByTestId("avatar-group");
   await expect(groups).toHaveCount(2);
   await expect(
@@ -415,7 +407,46 @@ test("auto-classify fills only unset models from their names and opens the new g
   await expect(
     decidedGroup.getByRole("button", { name: "別名" }),
   ).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("settings-avatar-toggle")).toContainText(
-    "登録 3件・キャラクター 2",
-  );
+  await expect(avatarSummary(page)).toHaveText("登録 3件・キャラクター 2");
+});
+
+test("classic settings screen keeps the section collapsed by default and remembers it", async ({
+  page,
+}) => {
+  // 従来の設定画面(非推奨)は、OFF を保存してあるブラウザでだけ出る
+  await page.addInitScript(() => {
+    window.localStorage.setItem(
+      "app_settings",
+      JSON.stringify({ newSettingsScreenEnabled: false }),
+    );
+  });
+  await mockAvatarList(page, [
+    avatarPayload(),
+    avatarPayload({ id: "av2", name: "Sample 1.0", vrm_spec_version: "1" }),
+  ]);
+  await page.goto("/settings");
+
+  // 既定では閉じていて、見出しに件数の要約だけが出る
+  const toggle = page.getByTestId("settings-avatar-toggle");
+  await expect(toggle).toContainText("3Dモデル (VRM)");
+  await expect(toggle).toContainText("登録 2件・キャラクター 0");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  const rows = page.locator(".avatar-settings__row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toBeHidden();
+  // 「3Dモデル」はリセットの直前(最下部)に置く
+  await expect(
+    page.locator(
+      ".settings-screen__section--collapsible + .settings-screen__section--danger",
+    ),
+  ).toHaveCount(1);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(rows.first()).toBeVisible();
+
+  // 開閉状態はブラウザに保存され、再読込後も開いたまま
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(rows.first()).toBeVisible();
 });

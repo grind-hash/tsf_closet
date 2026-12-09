@@ -1,17 +1,22 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNotification } from "../../contexts/NotificationContext";
 import { useSettings } from "../../contexts/SettingsContext";
 import ApiKeyConsentModal from "../ApiKeyConsentModal";
 
 /**
- * NanoGPT で文章か画像を生成する構成の、API キー利用の同意。
+ * NanoGPT へ生成を送る構成の、API キー利用の同意。
  * 絵だけ NovelAI で描く構成では、文章の生成に使うことだけを伝える。
  * 同意が済むまで出し、断ったときは再読み込みを案内して先へ進ませない。
+ *
+ * 補助の文章生成の送り先にだけ NanoGPT を選んでいる構成(同意の無いブラウザで開いたとき)は、
+ * 送り先が設定で選んだものなので、断ったら「NovelAI のまま」へ戻して先へ進める。
  * どの画面を開いても確かめるので、アプリに 1 つだけ置く。
  */
 export default function NanoGptConsentGate() {
   const { t } = useTranslation();
-  const { state, nanogpt } = useSettings();
+  const { state, nanogpt, setAuxTextProvider } = useSettings();
+  const { showNotification } = useNotification();
   const [declined, setDeclined] = useState(false);
 
   if (!nanogpt.consentRequired) return null;
@@ -35,10 +40,38 @@ export default function NanoGptConsentGate() {
       </div>
     );
   }
+
+  // 文章も絵も NanoGPT で生成せず、補助の文章生成の送り先にだけ選んでいる構成
+  const auxOnly = !state.nanogptImageInUse && !state.nanogptTextInUse;
+  if (auxOnly) {
+    const revertAuxProvider = async () => {
+      const saved = await setAuxTextProvider("default");
+      if (saved) {
+        showNotification(
+          "info",
+          t("consentDeclined.auxRevertedTitle"),
+          t("consentDeclined.auxReverted"),
+        );
+      } else {
+        // 戻せなかったときは NanoGPT へ送る設定のままなので、先へ進ませない
+        setDeclined(true);
+      }
+    };
+    return (
+      <ApiKeyConsentModal
+        provider="nanogpt"
+        scope="auxOnly"
+        declineLabel={t("apiKeyConsent.nanogpt.declineAux")}
+        declineNote={t("apiKeyConsent.nanogpt.declineAuxNote")}
+        onConsent={nanogpt.acceptConsent}
+        onDecline={() => void revertAuxProvider()}
+      />
+    );
+  }
   return (
     <ApiKeyConsentModal
       provider="nanogpt"
-      textOnly={!state.nanogptImageInUse}
+      scope={state.nanogptImageInUse ? "all" : "textOnly"}
       onConsent={nanogpt.acceptConsent}
       onDecline={() => setDeclined(true)}
     />

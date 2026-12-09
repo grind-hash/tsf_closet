@@ -4,7 +4,8 @@
  * SettingsProvider が 1 つだけ持ち、useSettings().nanogpt で渡す。
  * 利用状況は NanoGPT を使う構成のあいだ、読み込み時・ウィンドウへ戻ったとき・
  * 10 秒ごと(タブ表示中)に読む。NanoGPT へ問い合わせ直すかはバックエンドが決める。
- * NanoGPT 版(画像を NanoGPT で生成する構成)では、API キー利用の同意が済むまで読まない。
+ * API キー利用の同意を確かめる構成(文章か画像を NanoGPT で生成する、または補助の文章生成の
+ * 送り先にだけ NanoGPT を選んでいる)では、同意が済むまで読まない。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchNanogptUsage, type NanogptUsage } from "../apis/nanogpt";
@@ -48,8 +49,10 @@ export interface NanogptStatus {
   referenceUsd: number;
   /** 実際に請求された額の合計(USD) */
   chargedUsd: number;
-  /** NanoGPT 版で、API キー利用の同意がまだ済んでいない(同意の画面を出す) */
+  /** 同意を確かめる構成で、API キー利用の同意がまだ済んでいない(同意の画面を出す) */
   consentRequired: boolean;
+  /** このブラウザで NanoGPT の API キー利用に同意済みか(構成によらない) */
+  consentGiven: boolean;
   /** API キー利用に同意した。同意を覚え、利用状況を読み始める */
   acceptConsent: () => void;
   /** 利用状況を読み直す。force は「いますぐ NanoGPT へ読み直す」。同意の前は読まない */
@@ -84,7 +87,10 @@ function sameTotals(a: NanogptCostTotals, b: NanogptCostTotals): boolean {
 export function useNanogptStatus(
   inUse: boolean,
   imageProvider: ImageProvider,
-  /** 文章か画像を NanoGPT で生成する構成か(バックエンドの設定の応答から)。同意を確かめる対象 */
+  /**
+   * API キー利用の同意を確かめる構成か。文章か画像を NanoGPT で生成する構成と、
+   * 補助の文章生成の送り先にだけ NanoGPT を選んでいる構成(SettingsProvider が決める)
+   */
   generationInUse = false,
 ): NanogptStatus {
   const [consentGiven, setConsentGiven] = useState(() =>
@@ -212,6 +218,7 @@ export function useNanogptStatus(
       referenceUsd: totals.referenceUsd,
       chargedUsd: totals.chargedUsd,
       consentRequired,
+      consentGiven,
       acceptConsent,
       refresh,
       resetCost,
@@ -221,6 +228,7 @@ export function useNanogptStatus(
     }),
     [
       consentRequired,
+      consentGiven,
       acceptConsent,
       usage,
       totals.referenceUsd,

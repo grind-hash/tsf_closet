@@ -20,6 +20,7 @@ import {
 } from "../apis/hakoniwa";
 import { getMemoryText as fetchMemoryTextApi } from "../apis/memory";
 import type {
+  AuxTextProvider,
   SelfProfile,
   UserSettingsResponse,
   UserSettingsUpdate,
@@ -27,13 +28,16 @@ import type {
 import {
   getSelfProfile as fetchSelfProfileApi,
   fetchUserSettings,
+  isAuxTextProvider,
   updateUserSettings,
 } from "../apis/settings";
 import {
   fetchHealth,
   type ImageProvider,
   parseImageProvider,
+  parseTextProvider,
   shouldShowCost,
+  type TextProvider,
 } from "../apis/system";
 import { DEFAULT_LANGUAGE, type UiLanguage } from "../constants/language";
 import {
@@ -204,7 +208,7 @@ export interface SettingsState {
   /** ギャラリーの「すべて」にサロン経営の接客のセッションを含める(既定 OFF。「サロン経営」の絞り込みでは常に見られる) */
   includeSalonSessionsInGallery: boolean;
 
-  // 設定画面を検索・カテゴリ別の新しいレイアウトで表示する（既定 OFF）
+  // 設定画面を検索・カテゴリ別の新しいレイアウトで表示する（既定 ON。OFF の従来の画面は非推奨）
   newSettingsScreenEnabled: boolean;
 
   // サウンド設定
@@ -294,6 +298,13 @@ export interface SettingsState {
   // いまの構成で NovelAI で文章を生成しているか(バックエンドの novelai_text_in_use)。
   // localStorage には書かない
   novelaiTextInUse: boolean;
+  // 文章を生成するプロバイダー(サーバーの FEELING_PROVIDER。/health から読む)。
+  // 読み込み前と、知らない値のときは null。localStorage には書かない
+  textProvider: TextProvider | null;
+  // 設定「補助の文章生成」で選んでいる送り先(バックエンドの users に保存した値)と、
+  // 準備が済んでいて回せる送り先(aux_text_provider_options)。localStorage には書かない
+  auxTextProvider: AuxTextProvider;
+  auxTextProviderOptions: string[];
   // いまの構成で NanoGPT へ生成を送ることがあるか(バックエンドの nanogpt_in_use)。
   // 利用状況の表示を出すかを決める。localStorage には書かない
   nanogptInUse: boolean;
@@ -411,8 +422,12 @@ type SettingsAction =
         mainTextLimited: boolean;
         auxTextLimited: boolean;
         textInUse: boolean;
+        auxTextProvider: AuxTextProvider;
+        auxTextProviderOptions: string[];
       };
     }
+  | { type: "SET_TEXT_PROVIDER"; payload: TextProvider | null }
+  | { type: "SET_AUX_TEXT_PROVIDER"; payload: AuxTextProvider }
   | {
       type: "SET_HISTORY_LOOKBACK_TARGET";
       payload: { target: HistoryLookbackTarget; enabled: boolean };
@@ -450,7 +465,7 @@ export const defaultState: SettingsState = {
   playMemoryUserEnabled: true,
   confirmFavoriteRemove: true,
   includeSalonSessionsInGallery: false,
-  newSettingsScreenEnabled: false,
+  newSettingsScreenEnabled: true,
   soundEnabled: true,
   soundVolume: 0.5,
   rightPanelOpen: false,
@@ -487,6 +502,9 @@ export const defaultState: SettingsState = {
   novelaiMainTextLimited: false,
   novelaiAuxTextLimited: false,
   novelaiTextInUse: false,
+  textProvider: null,
+  auxTextProvider: "default",
+  auxTextProviderOptions: [],
   nanogptInUse: false,
   nanogptImageInUse: false,
   nanogptTextInUse: false,
@@ -609,7 +627,31 @@ function settingsReducer(
     case "LOAD_SETTINGS":
       return { ...state, ...action.payload };
     case "RESET_SETTINGS":
-      return defaultState;
+      // 初期化するのは、このブラウザに保存している設定。サーバーの構成と、サーバーの判定を
+      // そのまま持つ読み取り専用の値は初期化では変わらないので引き継ぐ(既定値へ戻すと、
+      // 読み込み直すまで構成の表示や項目の出し分けが食い違う)。補助の文章生成の送り先は
+      // サーバーに保存した設定で、初期化では書き換えないので同じく引き継ぐ
+      return {
+        ...defaultState,
+        imageProvider: state.imageProvider,
+        textProvider: state.textProvider,
+        auxTextProvider: state.auxTextProvider,
+        auxTextProviderOptions: state.auxTextProviderOptions,
+        showCost: state.showCost,
+        anlasBalance: state.anlasBalance,
+        novelaiTier: state.novelaiTier,
+        novelaiAutoGenerationAvailable: state.novelaiAutoGenerationAvailable,
+        userSettingsLoaded: state.userSettingsLoaded,
+        novelaiTextBlockedModes: state.novelaiTextBlockedModes,
+        novelaiMainTextLimited: state.novelaiMainTextLimited,
+        novelaiAuxTextLimited: state.novelaiAuxTextLimited,
+        novelaiTextInUse: state.novelaiTextInUse,
+        nanogptInUse: state.nanogptInUse,
+        nanogptImageInUse: state.nanogptImageInUse,
+        nanogptTextInUse: state.nanogptTextInUse,
+        nanogptConfigured: state.nanogptConfigured,
+        imageEditSupported: state.imageEditSupported,
+      };
     case "ADD_PRECISE_REFERENCE":
       return {
         ...state,
@@ -684,7 +726,13 @@ function settingsReducer(
         novelaiMainTextLimited: action.payload.mainTextLimited,
         novelaiAuxTextLimited: action.payload.auxTextLimited,
         novelaiTextInUse: action.payload.textInUse,
+        auxTextProvider: action.payload.auxTextProvider,
+        auxTextProviderOptions: action.payload.auxTextProviderOptions,
       };
+    case "SET_TEXT_PROVIDER":
+      return { ...state, textProvider: action.payload };
+    case "SET_AUX_TEXT_PROVIDER":
+      return { ...state, auxTextProvider: action.payload };
     case "SET_NANOGPT_STATUS":
       return {
         ...state,
@@ -810,6 +858,11 @@ interface SettingsContextType {
   setNovelaiAutoGeneration: (enabled: boolean) => void;
   /** 止めるモードの判定を取り直す(以前の動き・補助の送り先を変えたあと) */
   refreshNovelaiTextPolicy: () => Promise<void>;
+  /**
+   * 補助の文章生成の送り先を保存する。保存できたら true。
+   * 保存できなければ画面の選択を元へ戻して false を返す
+   */
+  setAuxTextProvider: (next: AuxTextProvider) => Promise<boolean>;
   /** 保存後の設定から、NanoGPT を使っているか・描き変えられるか・選んでいるモデルを映す */
   syncNanogptStatus: (data: UserSettingsResponse) => void;
   /** NanoGPT の利用状況・料金と、まとめて生成する前の確認 */
@@ -849,6 +902,18 @@ function nanogptStatusFrom(
     imageEditSupported: data.image_edit_supported ?? true,
     nanogptTextModel: data.nanogpt_text_model ?? null,
     nanogptImageModel: data.nanogpt_image_model ?? null,
+  };
+}
+
+/** バックエンドのユーザー設定から、補助の文章生成の送り先と、回せる送り先を取り出す */
+function auxTextStatusFrom(
+  data: UserSettingsResponse,
+): Pick<SettingsState, "auxTextProvider" | "auxTextProviderOptions"> {
+  return {
+    auxTextProvider: isAuxTextProvider(data.aux_text_provider)
+      ? data.aux_text_provider
+      : "default",
+    auxTextProviderOptions: data.aux_text_provider_options ?? [],
   };
 }
 
@@ -925,11 +990,14 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const nanogpt = useNanogptStatus(
     state.nanogptInUse,
     state.imageProvider,
-    // 文章だけを NanoGPT で生成する構成(絵は NovelAI)でも、API キー利用の同意を確かめる
-    state.nanogptImageInUse || state.nanogptTextInUse,
+    // API キー利用の同意を確かめる構成。文章だけを NanoGPT で生成する構成(絵は NovelAI)と、
+    // 補助の文章生成の送り先にだけ NanoGPT を選んでいて実際に回る構成も含める
+    state.nanogptImageInUse ||
+      state.nanogptTextInUse ||
+      (state.nanogptInUse && state.auxTextProvider === "nanogpt"),
   );
 
-  // 初回ロード時にバックエンドから画像プロバイダーを取得
+  // 初回ロード時にバックエンドから画像と文章のプロバイダーを取得
   useEffect(() => {
     const fetchImageProvider = async () => {
       try {
@@ -938,6 +1006,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         if (provider) {
           dispatch({ type: "SET_IMAGE_PROVIDER", payload: provider });
         }
+        dispatch({
+          type: "SET_TEXT_PROVIDER",
+          payload: parseTextProvider(data.feeling_provider),
+        });
 
         const hasCostProvider = shouldShowCost(data);
         dispatch({ type: "SET_SHOW_COST", payload: hasCostProvider });
@@ -1013,6 +1085,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             novelaiMainTextLimited: data.novelai_main_text_limited ?? false,
             novelaiAuxTextLimited: data.novelai_aux_text_limited ?? false,
             novelaiTextInUse: data.novelai_text_in_use ?? false,
+            ...auxTextStatusFrom(data),
             ...nanogptStatusFrom(data),
           },
         });
@@ -1081,6 +1154,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         nanogptTextModel: _ignored22,
         nanogptImageModel: _ignored23,
         nanogptTextInUse: _ignored24,
+        textProvider: _ignored25,
+        auxTextProvider: _ignored26,
+        auxTextProviderOptions: _ignored27,
         ...rest
       } = state;
       writeStorage("local", STORAGE_KEY, JSON.stringify(rest));
@@ -1653,6 +1729,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           mainTextLimited: data.novelai_main_text_limited ?? false,
           auxTextLimited: data.novelai_aux_text_limited ?? false,
           textInUse: data.novelai_text_in_use ?? false,
+          ...auxTextStatusFrom(data),
         },
       });
       // 補助の送り先を NanoGPT にすると、利用状況の表示も出すようになる
@@ -1661,6 +1738,30 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       console.warn("Failed to refresh the NovelAI text policy:", error);
     }
   }, [syncNanogptStatus]);
+
+  const setAuxTextProvider = useCallback(
+    async (next: AuxTextProvider) => {
+      const previous = stateRef.current.auxTextProvider;
+      dispatch({ type: "SET_AUX_TEXT_PROVIDER", payload: next });
+      try {
+        await updateUserSettings({ aux_text_provider: next });
+      } catch (error) {
+        // 保存できなければ画面の選択を元へ戻す
+        dispatch({ type: "SET_AUX_TEXT_PROVIDER", payload: previous });
+        console.error("Failed to save aux_text_provider to backend:", error);
+        return false;
+      }
+      // OpenRouter は従量課金なので、料金の表示を出す
+      if (next === "openrouter") {
+        dispatch({ type: "SET_SHOW_COST", payload: true });
+      }
+      // 送り先によって NovelAI の文章の方針で止めるモードが変わる
+      // (NanoGPT にしたときの利用状況の表示も、この読み直しで切り替わる)
+      await refreshNovelaiTextPolicy();
+      return true;
+    },
+    [refreshNovelaiTextPolicy],
+  );
 
   const setNovelaiAutoGeneration = useCallback(
     async (enabled: boolean) => {
@@ -1791,6 +1892,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setHistoryLookbackCount,
       setNovelaiAutoGeneration,
       refreshNovelaiTextPolicy,
+      setAuxTextProvider,
       syncNanogptStatus,
       nanogpt,
       setHistoryLookbackTarget,
@@ -1873,6 +1975,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setHistoryLookbackCount,
       setNovelaiAutoGeneration,
       refreshNovelaiTextPolicy,
+      setAuxTextProvider,
       syncNanogptStatus,
       nanogpt,
       setHistoryLookbackTarget,

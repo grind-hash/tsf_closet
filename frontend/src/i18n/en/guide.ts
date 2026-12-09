@@ -73,9 +73,20 @@ export const guide = {
   },
   settings: {
     title: "Settings",
-    desc: "Change the difficulty, NSFW, language, image and text providers, read-aloud and more.",
+    desc: "Change the difficulty, NSFW, language, read-aloud, the provider for auxiliary text generation and more. “Current setup” at the top of the screen shows which providers generate the text and the images.",
     note: 'The "Preference Memory", which summarizes your tastes from past play, is also generated and edited in the settings screen.',
     details: [
+      {
+        heading: "Reading the settings screen",
+        items: [
+          "The settings screen opens as the “new settings screen” by default (since v0.13.0): a search box and categories on the left, the items of the chosen category on the right. Press “/” or Ctrl+K to jump to the search box.",
+          "The classic settings screen (every item on one page) is deprecated and will be removed in v0.14.0. Please use the new settings screen instead; both screens have the same items.",
+          "A browser that already used TSF Closet keeps its saved settings, so it still opens the classic screen, with a Deprecated mark on the title and a notice. To switch, press “Switch to the new settings screen” at the top of the page, or turn on “Use new settings screen” at the top right.",
+          "“Current setup” at the top of the settings screen shows which provider (NovelAI, NanoGPT and so on) generates the text and the images. When auxiliary text generation goes to another provider, it reads like “NovelAI (auxiliary: NanoGPT)”. The text and image providers are set in the config file (.env; config.env in the portable build) and cannot be changed on the screen.",
+          "When images are made with NovelAI and NANOGPT_API_KEY is set, “Connection and usage” under “NanoGPT” in Settings shows the steps to switch to the recommended setup where NanoGPT generates all text. Write FEELING_PROVIDER=nanogpt in the config file and restart TSF Closet; the text in “Current setup” then changes to NanoGPT.",
+          "When you choose NanoGPT as the provider under “Auxiliary text generation”, the app asks for consent to use the NanoGPT API key before saving (consent is remembered per browser). Cancelling leaves the provider unchanged. A browser without consent that opens the app with NanoGPT already chosen is asked too; choosing “Switch back to NovelAI” sets the provider back to “Keep NovelAI” and continues.",
+        ],
+      },
       {
         heading: "Drawing with NovelAI",
         items: [

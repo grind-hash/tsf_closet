@@ -168,7 +168,8 @@ export const GUIDE_EXEMPT_SETTING_KEYS: Readonly<
     "セレナの調べ物の任意設定。characterChat の注記で説明する",
   playMemorySystemEnabled: "プレイメモの内訳の切り替え",
   playMemoryUserEnabled: "プレイメモの内訳の切り替え",
-  newSettingsScreenEnabled: "設定画面のレイアウトの切り替え",
+  newSettingsScreenEnabled:
+    "設定画面のレイアウトの切り替え(既定 ON。OFF の従来の画面は非推奨で、settings の項目で説明する)",
   soundEnabled: "音の設定で、遊び方の追加ではない",
   multiCharacterPanelEnabled: "通常プレイの右パネルの表示切り替え",
 };

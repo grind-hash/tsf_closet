@@ -20,23 +20,38 @@ type ProviderTextKey =
   | "usageTextDesc"
   | "safety";
 
+/**
+ * NanoGPT の API キーを使う範囲。
+ * - all: 文章も絵も NanoGPT で生成する
+ * - textOnly: 文章だけを NanoGPT で生成する(絵は NovelAI で描く)。画像生成の用途を出さない
+ * - auxOnly: 補助の文章生成の送り先にだけ選んでいる。本文と絵は送らないことを伝える
+ */
+export type ApiKeyConsentScope = "all" | "textOnly" | "auxOnly";
+
 interface ApiKeyConsentModalProps {
   /** どの API キーについての同意か(既定は NovelAI) */
   provider?: ApiKeyConsentProvider;
-  /** NanoGPT で文章だけを生成する構成(絵は NovelAI で描く)。画像生成の用途を出さない */
-  textOnly?: boolean;
+  /** NanoGPT の API キーを使う範囲(既定は all)。NovelAI では使わない */
+  scope?: ApiKeyConsentScope;
+  /** 断るボタンの文言。省くと「キャンセル」 */
+  declineLabel?: string;
+  /** 断ったときに起きることの説明。ボタンの上に出す */
+  declineNote?: string;
   onConsent: () => void;
   onDecline: () => void;
 }
 
 export default function ApiKeyConsentModal({
   provider = "novelai",
-  textOnly = false,
+  scope = "all",
+  declineLabel,
+  declineNote,
   onConsent,
   onDecline,
 }: ApiKeyConsentModalProps) {
   const { t } = useTranslation();
   const nanogpt = provider === "nanogpt";
+  const nanogptScope: ApiKeyConsentScope = nanogpt ? scope : "all";
   // キーごとに違う文面(用途の説明など)は、NanoGPT 用の組から読む
   const own = (key: ProviderTextKey) =>
     nanogpt ? t(`apiKeyConsent.nanogpt.${key}`) : t(`apiKeyConsent.${key}`);
@@ -96,7 +111,7 @@ export default function ApiKeyConsentModal({
               </div>
             </div>
 
-            {!(nanogpt && textOnly) && (
+            {nanogptScope === "all" && (
               <div className="consent-modal__usage-item">
                 <span className="consent-modal__usage-icon">🎨</span>
                 <div className="consent-modal__usage-text">
@@ -111,9 +126,11 @@ export default function ApiKeyConsentModal({
               <div className="consent-modal__usage-text">
                 <strong>{t("apiKeyConsent.usageTextTitle")}</strong>
                 <span>
-                  {nanogpt && textOnly
-                    ? t("apiKeyConsent.nanogpt.usageTextOnlyDesc")
-                    : own("usageTextDesc")}
+                  {nanogptScope === "auxOnly"
+                    ? t("apiKeyConsent.nanogpt.usageAuxOnlyDesc")
+                    : nanogptScope === "textOnly"
+                      ? t("apiKeyConsent.nanogpt.usageTextOnlyDesc")
+                      : own("usageTextDesc")}
                 </span>
               </div>
             </div>
@@ -137,13 +154,17 @@ export default function ApiKeyConsentModal({
           </div>
         </div>
 
+        {declineNote && (
+          <p className="consent-modal__decline-note">{declineNote}</p>
+        )}
+
         <div className="consent-modal__actions">
           <button
             type="button"
             className="consent-modal__btn consent-modal__btn--decline"
             onClick={handleDecline}
           >
-            {t("apiKeyConsent.decline")}
+            {declineLabel ?? t("apiKeyConsent.decline")}
           </button>
           <button
             ref={consentButtonRef}

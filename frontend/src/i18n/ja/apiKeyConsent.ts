@@ -30,6 +30,12 @@ export const apiKeyConsent = {
       "心境テキスト、会話、物語、画像用プロンプトを生成します。画像用プロンプトを作るときに、いまの絵をNanoGPTへ送って読み取らせることがあります",
     usageTextOnlyDesc:
       "心境テキスト、会話、物語、画像用プロンプトを生成します。絵はNovelAIで生成します",
+    // 補助の文章生成の送り先にだけ NanoGPT を選んでいる構成
+    usageAuxOnlyDesc:
+      "本文以外の補助の文章生成（計画・判定・画像用のタグへの変換・要約など）に使用します。物語・心境・返答などの本文と絵はNanoGPTへ送りません",
+    declineAux: "NovelAI のままに戻す",
+    declineAuxNote:
+      "「NovelAI のままに戻す」を選ぶと、設定「補助の文章生成」の送り先を「NovelAI のまま」に戻して続けます。",
     safety:
       "本アプリはOSSであり、ご自身のパソコン環境（localhost）でお楽しみいただくことを想定しています。APIキーがブラウザに保存されたり、NanoGPT以外へ送信されたりすることはありません。",
     subscriptionOnly:

@@ -27,19 +27,24 @@ test.describe("新しい設定画面（検索とカテゴリ）", () => {
     await expect(page.locator(".settings-screen")).toBeVisible();
   });
 
-  test("トグルで切り替え、カテゴリと検索で項目を絞り込む", async ({ page }) => {
+  test("既定は新しい画面で、カテゴリと検索で項目を絞り込む", async ({
+    page,
+  }) => {
     const toggleLabel = page.locator("label.settings-screen__header-toggle");
     const toggle = toggleLabel.getByRole("checkbox", {
       name: /新しい設定画面を利用/,
     });
+    const deprecatedNotice = page.getByTestId("settings-classic-deprecated");
+    const deprecatedChip = page.locator(
+      ".settings-screen__header .feature-chip-deprecated",
+    );
 
-    // 既定は従来の画面
-    await expect(toggle).not.toBeChecked();
-    await expect(page.locator(".settings-v2")).toHaveCount(0);
-    await expect(page.getByTestId("settings-avatar-toggle")).toBeVisible();
-
-    await toggleLabel.click();
+    // 既定は新しい設定画面。非推奨の案内は従来の画面にだけ出す
     await expect(toggle).toBeChecked();
+    await expect(page.locator(".settings-v2")).toBeVisible();
+    await expect(page.getByTestId("settings-avatar-toggle")).toHaveCount(0);
+    await expect(deprecatedNotice).toHaveCount(0);
+    await expect(deprecatedChip).toHaveCount(0);
 
     const nav = page.getByRole("navigation", { name: "設定のカテゴリ" });
     const content = page.locator(".settings-v2__content");
@@ -50,8 +55,8 @@ test.describe("新しい設定画面（検索とカテゴリ）", () => {
     // カテゴリを切り替える
     await nav.getByRole("button", { name: "表示設定" }).click();
     await expect(sectionHeadings).toHaveText(["表示設定"]);
-    // 実験的機能から移した「画像とチャットを連動」を含めて3件
-    await expect(content.locator(".settings-screen__item")).toHaveCount(3);
+    // 実験的機能から移した「画像とチャットを連動」を含めて4件
+    await expect(content.locator(".settings-screen__item")).toHaveCount(4);
 
     // 開閉セクションは、v2 では開いた状態で出す
     await nav.getByRole("button", { name: /3Dモデル/ }).click();
@@ -75,11 +80,11 @@ test.describe("新しい設定画面（検索とカテゴリ）", () => {
     await search.press("Escape");
     await expect(search).toHaveValue("");
     await expect(sectionHeadings).toHaveText(["表示設定"]);
-    await expect(content.locator(".settings-screen__item")).toHaveCount(3);
+    await expect(content.locator(".settings-screen__item")).toHaveCount(4);
 
     // 一致しないときは案内を出し、そこから検索をクリアできる
     await search.fill("zzzz");
-    const empty = page.getByRole("status");
+    const empty = content.getByRole("status");
     await expect(empty).toContainText("「zzzz」に一致する設定はありません");
     await expect(sectionHeadings).toHaveCount(0);
     await empty.getByRole("button", { name: "検索をクリア" }).click();
@@ -91,17 +96,36 @@ test.describe("新しい設定画面（検索とカテゴリ）", () => {
     await expect(sectionHeadings).toHaveText(["表示設定"]);
     await expect(nav.getByRole("button", { name: "表示設定" })).toBeFocused();
 
-    // トグルを OFF にすると従来の画面に戻る
+    // トグルを OFF にすると従来の画面に戻り、非推奨の案内を出す
     await toggleLabel.click();
     await expect(toggle).not.toBeChecked();
     await expect(page.locator(".settings-v2")).toHaveCount(0);
     await expect(page.getByTestId("settings-avatar-toggle")).toBeVisible();
+    await expect(deprecatedChip).toHaveAttribute(
+      "data-removal-version",
+      "v0.14.0",
+    );
+    await expect(deprecatedNotice).toContainText(
+      "従来の設定画面は v0.14.0 で削除する予定です",
+    );
+
+    // 保存した OFF は、開き直しても書き換えない
+    await page.reload();
+    await expect(toggle).not.toBeChecked();
+    await expect(deprecatedNotice).toBeVisible();
+
+    // 案内のボタンで新しい画面へ切り替える
+    await deprecatedNotice
+      .getByRole("button", { name: "新しい設定画面に切り替える" })
+      .click();
+    await expect(toggle).toBeChecked();
+    await expect(page.locator(".settings-v2")).toBeVisible();
+    await expect(deprecatedNotice).toHaveCount(0);
   });
 
   test("項目の分け直し・セグメント型・ショートカット・ハイライト", async ({
     page,
   }) => {
-    await page.locator("label.settings-screen__header-toggle").click();
     const nav = page.getByRole("navigation", { name: "設定のカテゴリ" });
     const content = page.locator(".settings-v2__content");
     await expect(nav).toBeVisible();

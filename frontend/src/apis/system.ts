@@ -17,6 +17,19 @@ export function parseImageProvider(value: unknown): ImageProvider | null {
     : null;
 }
 
+/** 文章を生成するプロバイダー(サーバーの FEELING_PROVIDER)。指定できる値は画像と同じ */
+export type TextProvider = ImageProvider;
+
+/**
+ * /health の feeling_provider を文章のプロバイダーとして読む。
+ * サーバーは設定ファイルの値をそのまま返すので、前後の空白と大文字小文字をそろえる。
+ * 知らない値は null(画面では構成を表示しない)。
+ */
+export function parseTextProvider(value: unknown): TextProvider | null {
+  if (typeof value !== "string") return null;
+  return parseImageProvider(value.trim().toLowerCase());
+}
+
 /**
  * GET /health の応答。API_BASE の外（ルート直下）にある互換エンドポイントで、
  * 起動時にプロバイダー構成を知るためだけに使う。

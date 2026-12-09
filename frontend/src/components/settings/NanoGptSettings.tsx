@@ -36,6 +36,10 @@ export function NanoGptStatusItem() {
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const configured = state.nanogptConfigured;
   const inUse = state.nanogptInUse;
+  // 絵を NovelAI で描き、文章はまだ NanoGPT で作っていない構成。
+  // 文章をすべて NanoGPT で作る使い方(推奨)への切り替え方を案内する
+  const showCombinedSetup =
+    configured && state.imageProvider === "novelai" && !state.nanogptTextInUse;
   const usage = nanogpt.usage;
   const hasError = view.notices.some((notice) => notice.kind === "error");
   const variant = !configured || hasError ? "error" : inUse ? "ready" : "idle";
@@ -92,18 +96,21 @@ export function NanoGptStatusItem() {
                 : t("settings.nanogpt.usageUnknown")}
             </dd>
           </div>
-          <div>
-            <dt>{t("settings.nanogpt.usageImages")}</dt>
-            <dd>
-              {view.images
-                ? t("settings.nanogpt.usageImagesValue", {
-                    remaining: view.images.remaining ?? "-",
-                    limit: view.images.limit ?? "-",
-                    reset: view.images.reset ?? "-",
-                  })
-                : t("settings.nanogpt.usageUnknown")}
-            </dd>
-          </div>
+          {/* 絵を NanoGPT で描かない構成では、画像の枠は生成に関わらないので出さない */}
+          {view.imagesInUse && (
+            <div>
+              <dt>{t("settings.nanogpt.usageImages")}</dt>
+              <dd>
+                {view.images
+                  ? t("settings.nanogpt.usageImagesValue", {
+                      remaining: view.images.remaining ?? "-",
+                      limit: view.images.limit ?? "-",
+                      reset: view.images.reset ?? "-",
+                    })
+                  : t("settings.nanogpt.usageUnknown")}
+              </dd>
+            </div>
+          )}
           <div>
             <dt>{t("settings.nanogpt.usageCost")}</dt>
             <dd>
@@ -190,6 +197,30 @@ export function NanoGptStatusItem() {
           <li>{t("settings.configSetup.nanogpt.editStep")}</li>
           <li>{t("settings.nanogpt.restartStep")}</li>
         </ol>
+      )}
+
+      {showCombinedSetup && (
+        <fieldset
+          className="nanogpt-settings__combined"
+          data-testid="nanogpt-settings-combined"
+        >
+          <legend className="nanogpt-settings__combined-title">
+            {t("settings.nanogpt.combinedTitle")}
+          </legend>
+          <p className="settings-screen__choice-desc">
+            {t("settings.nanogpt.combinedIntro")}
+          </p>
+          <ol className="setup-section__steps">
+            <li>
+              {t("settings.configSetup.fileStep")}
+              <CommandLine command="FEELING_PROVIDER=nanogpt" />
+            </li>
+            <li>{t("settings.nanogpt.combinedRestartStep")}</li>
+          </ol>
+          <p className="settings-screen__choice-desc">
+            {t("settings.nanogpt.combinedNote")}
+          </p>
+        </fieldset>
       )}
 
       <p className="settings-screen__choice-desc">

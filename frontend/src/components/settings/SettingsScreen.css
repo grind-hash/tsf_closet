@@ -38,6 +38,81 @@
   color: var(--text-color, #eee);
 }
 
+/* 従来の画面の先頭に出す、削除予定の案内。色は Deprecated チップ(index.css)に合わせる */
+.settings-screen__deprecated-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-left: 3px solid rgba(248, 113, 113, 0.6);
+  border-radius: 4px;
+  background: rgba(248, 113, 113, 0.1);
+  color: #f87171;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.settings-screen__deprecated-notice .settings-screen__terms-read {
+  margin-top: 0;
+}
+
+/* いまの構成(文章と絵のプロバイダー)。ヘッダーのすぐ下に置き、本文の幅にそろえる。
+   枠は節(.settings-screen__section)、文字は NanoGPT の利用状況の表に合わせる */
+.settings-screen__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1.25rem;
+  max-width: 600px;
+  margin-bottom: 1rem;
+  padding: 0.6rem 1rem;
+  background-color: var(--card-bg, #16213e);
+  border: 1px solid var(--border-color, #333);
+  border-radius: 12px;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.settings-screen__summary-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted, #aaa);
+}
+
+.settings-screen__summary-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+}
+
+.settings-screen__summary-entry {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.settings-screen__summary-entry dt {
+  font-size: 0.78rem;
+  color: var(--text-muted, #aaa);
+}
+
+.settings-screen__summary-entry dd {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-color, #eee);
+}
+
+.settings-screen__summary-note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--text-muted, #aaa);
+  line-height: 1.5;
+}
+
 /* コンテンツ */
 .settings-screen__content {
   flex: 1;
@@ -192,6 +267,11 @@
   font-size: 0.8rem;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* 「NovelAI の利用」を開くボタンと同じ行に並ぶときは、間を空ける */
+.settings-screen__item > .novelai-settings-link + .settings-screen__terms-read {
+  margin-left: 0.75rem;
 }
 
 /* ラジオグループ */
@@ -405,16 +485,6 @@
   color: white;
 }
 
-/* 読み取り専用値 */
-.settings-screen__readonly-value {
-  padding: 0.75rem 1rem;
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-color, #333);
-  border-radius: 8px;
-  color: var(--text-muted, #888);
-  font-size: 0.95rem;
-}
-
 /* セレクトボックス */
 .settings-screen__select-wrapper {
   position: relative;
@@ -472,6 +542,7 @@
   }
 
   .settings-screen__header,
+  .settings-screen__summary,
   .settings-screen__content {
     max-width: none;
   }
@@ -529,7 +600,8 @@
 }
 
 /* 新しい設定画面: 左ナビ(検索欄＋カテゴリ一覧)と右ペイン */
-.settings-screen--v2 .settings-screen__header {
+.settings-screen--v2 .settings-screen__header,
+.settings-screen--v2 .settings-screen__summary {
   max-width: 984px;
 }
 
@@ -787,9 +859,7 @@
 
 .settings-screen--v2 .settings-screen__item:has(> .settings-screen__segmented),
 .settings-screen--v2
-  .settings-screen__item:has(> .settings-screen__select-wrapper),
-.settings-screen--v2
-  .settings-screen__item:has(> .settings-screen__readonly-value) {
+  .settings-screen__item:has(> .settings-screen__select-wrapper) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -812,11 +882,6 @@
   .settings-screen__select {
   width: auto;
   max-width: 100%;
-}
-
-.settings-screen--v2 .settings-screen__item > .settings-screen__readonly-value {
-  padding: 0.5rem 0.85rem;
-  font-size: 0.875rem;
 }
 
 .settings-screen--v2 .settings-screen__item > .settings-screen__choice-desc,
@@ -900,7 +965,8 @@
 
 /* 狭い画面: ナビを上に置き、カテゴリは横スクロールのチップにする */
 @media (max-width: 768px) {
-  .settings-screen--v2 .settings-screen__header {
+  .settings-screen--v2 .settings-screen__header,
+  .settings-screen--v2 .settings-screen__summary {
     max-width: none;
   }
 
@@ -944,9 +1010,7 @@
   .settings-screen--v2
   .settings-screen__item:has(> .settings-screen__segmented),
   .settings-screen--v2
-    .settings-screen__item:has(> .settings-screen__select-wrapper),
-  .settings-screen--v2
-    .settings-screen__item:has(> .settings-screen__readonly-value) {
+    .settings-screen__item:has(> .settings-screen__select-wrapper) {
     grid-template-columns: minmax(0, 1fr);
   }
 

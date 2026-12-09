@@ -9,27 +9,24 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
+import type { UserSettingsResponse } from "../../apis/settings";
+import { SettingsProvider, useSettings } from "../../contexts/SettingsContext";
 import i18n from "../../i18n";
 import AuxTextProviderSetting from "./AuxTextProviderSetting";
+import { SettingsViewContext, type SettingsViewState } from "./SettingsView";
 import type { SetupChoice } from "./SetupSection";
 
 const api = vi.hoisted(() => ({
   fetchUserSettings: vi.fn(),
   updateUserSettings: vi.fn(),
-  setShowCost: vi.fn(),
-  refreshNovelaiTextPolicy: vi.fn(),
 }));
 
-vi.mock("../../apis/settings", () => ({
+// 選んでいる送り先は SettingsProvider が持つので、本物の Provider で包み、
+// バックエンドのユーザー設定だけを代役にする(ほかの通信は失敗させる)
+vi.mock("../../apis/settings", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../apis/settings")>()),
   fetchUserSettings: api.fetchUserSettings,
   updateUserSettings: api.updateUserSettings,
-}));
-
-vi.mock("../../contexts/SettingsContext", () => ({
-  useSettings: () => ({
-    setShowCost: api.setShowCost,
-    refreshNovelaiTextPolicy: api.refreshNovelaiTextPolicy,
-  }),
 }));
 
 // 準備の部品は LmStudioSetup.test.tsx で確かめる。ここでは一覧の行と受け渡しだけを見る
@@ -58,16 +55,74 @@ vi.mock("./LmStudioSetup", async () => {
   };
 });
 
+/** 代役のサーバーが返すユーザー設定。保存すると書き換わる */
+let server: UserSettingsResponse;
+
+/** ユーザー設定の代役を用意する。保存した値は、次の読み込みから返る */
+function serve(settings: Partial<UserSettingsResponse>) {
+  server = {
+    nsfw_mode: false,
+    difficulty: "normal",
+    ...settings,
+  } as UserSettingsResponse;
+  api.fetchUserSettings.mockImplementation(async () => ({ ...server }));
+  api.updateUserSettings.mockImplementation(
+    async (update: Partial<UserSettingsResponse>) => {
+      server = { ...server, ...update };
+      return { ...server };
+    },
+  );
+}
+
+function CostProbe() {
+  const { state } = useSettings();
+  return <div data-testid="show-cost">{state.showCost ? "on" : "off"}</div>;
+}
+
+const CLASSIC_VIEW: SettingsViewState = {
+  mode: "classic",
+  activeCategory: "novelai",
+  matchedIds: null,
+  unavailableIds: new Set(),
+};
+
+function renderSetting(view: SettingsViewState = CLASSIC_VIEW) {
+  return render(
+    <SettingsProvider>
+      <SettingsViewContext.Provider value={view}>
+        <AuxTextProviderSetting />
+      </SettingsViewContext.Provider>
+      <CostProbe />
+    </SettingsProvider>,
+  );
+}
+
+function isChecked(name: string): boolean {
+  return (screen.getByRole("radio", { name }) as HTMLInputElement).checked;
+}
+
 beforeEach(async () => {
   await i18n.changeLanguage("ja");
+  window.localStorage.clear();
+  window.sessionStorage.clear();
   api.fetchUserSettings.mockReset();
   api.updateUserSettings.mockReset();
-  api.setShowCost.mockReset();
-  api.refreshNovelaiTextPolicy.mockReset();
   setup.props = null;
+  // ユーザー設定のほか(/health・自分自身モード・メモリなど)は読めないものとして扱う
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: false, status: 500 }) as Response),
+  );
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  // 同意の確認は「NanoGPT を選ぶ前に同意を確かめる」のテストで見る
+  window.localStorage.setItem("nanogpt_api_key_consent", "true");
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 /** 送り先の行を、準備の欄の見出しから探す */
 function section(title: string): HTMLElement {
@@ -95,17 +150,18 @@ function isOpen(row: HTMLElement): boolean {
 
 describe("AuxTextProviderSetting", () => {
   it("準備の前でもどの送り先も選べ、選ぶと保存して料金の表示を出す", async () => {
-    api.fetchUserSettings.mockResolvedValue({
+    serve({
       aux_text_provider: "default",
       aux_text_provider_options: [],
       novelai_text_in_use: true,
     });
-    api.updateUserSettings.mockResolvedValue(undefined);
-    render(<AuxTextProviderSetting />);
+    renderSetting();
 
     const openrouter = await screen.findByRole("radio", {
       name: "OpenRouter",
     });
+    expect(screen.getByTestId("show-cost").textContent).toBe("off");
+    const loads = api.fetchUserSettings.mock.calls.length;
     // 送り先は 1 つの一覧から選ぶ
     expect(
       within(
@@ -128,13 +184,7 @@ describe("AuxTextProviderSetting", () => {
       screen.getByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
     ).toBeTruthy();
     expect(screen.queryByText(/準備が済んでいない/)).toBeNull();
-    expect(
-      (
-        screen.getByRole("radio", {
-          name: "NovelAI のまま",
-        }) as HTMLInputElement
-      ).checked,
-    ).toBe(true);
+    expect(isChecked("NovelAI のまま")).toBe(true);
 
     fireEvent.click(openrouter);
     await waitFor(() =>
@@ -142,17 +192,23 @@ describe("AuxTextProviderSetting", () => {
         aux_text_provider: "openrouter",
       }),
     );
-    expect(api.setShowCost).toHaveBeenCalledWith(true);
+    // OpenRouter は従量課金なので、料金の表示を出す
+    await waitFor(() =>
+      expect(screen.getByTestId("show-cost").textContent).toBe("on"),
+    );
     // 止めるモードが変わるので、方針を読み直す
-    expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(api.fetchUserSettings.mock.calls.length).toBeGreaterThan(loads),
+    );
     // 準備が済むまでは NovelAI で行うと伝え、準備の欄へ案内する
     expect(
       screen.getByText(/OpenRouter の準備が済んでいないため/),
     ).toBeTruthy();
+    expect(isChecked("OpenRouter")).toBe(true);
   });
 
   it("選んでいる送り先の準備の欄だけを開き、ほかは状態つきで畳む", async () => {
-    api.fetchUserSettings.mockResolvedValue({
+    serve({
       aux_text_provider: "openrouter",
       aux_text_provider_options: ["openrouter"],
       aux_text_provider_details: {
@@ -161,8 +217,7 @@ describe("AuxTextProviderSetting", () => {
       },
       novelai_text_in_use: true,
     });
-    api.updateUserSettings.mockResolvedValue({});
-    render(<AuxTextProviderSetting />);
+    renderSetting();
 
     await screen.findByRole("radio", { name: "OpenRouter" });
     const openrouter = section("OpenRouter の準備");
@@ -197,12 +252,12 @@ describe("AuxTextProviderSetting", () => {
   });
 
   it("畳んだ行の準備の欄は、送り先を変えずに開け閉めできる", async () => {
-    api.fetchUserSettings.mockResolvedValue({
+    serve({
       aux_text_provider: "default",
       aux_text_provider_options: [],
       novelai_text_in_use: true,
     });
-    render(<AuxTextProviderSetting />);
+    renderSetting();
 
     await screen.findByRole("radio", { name: "OpenRouter" });
     const openrouter = section("OpenRouter の準備");
@@ -222,22 +277,16 @@ describe("AuxTextProviderSetting", () => {
     expect(body?.hidden).toBe(true);
     // 開け閉めでは送り先を保存しない
     expect(api.updateUserSettings).not.toHaveBeenCalled();
-    expect(
-      (
-        screen.getByRole("radio", {
-          name: "NovelAI のまま",
-        }) as HTMLInputElement
-      ).checked,
-    ).toBe(true);
+    expect(isChecked("NovelAI のまま")).toBe(true);
   });
 
   it("設定ファイルで準備する送り先は、書き足す内容と起動し直しを案内する", async () => {
-    api.fetchUserSettings.mockResolvedValue({
+    serve({
       aux_text_provider: "default",
       aux_text_provider_options: [],
       novelai_text_in_use: true,
     });
-    render(<AuxTextProviderSetting />);
+    renderSetting();
 
     await screen.findByRole("radio", { name: "OpenRouter" });
     const openrouter = section("OpenRouter の準備");
@@ -277,16 +326,16 @@ describe("AuxTextProviderSetting", () => {
   });
 
   it("NanoGPT は API キーの作り方と Subscription only を案内し、選んでも料金の表示は出さない", async () => {
-    api.fetchUserSettings.mockResolvedValue({
+    serve({
       aux_text_provider: "default",
       aux_text_provider_options: ["nanogpt"],
       aux_text_provider_details: { nanogpt: { models: ["GLM-5.4"] } },
       novelai_text_in_use: true,
     });
-    api.updateUserSettings.mockResolvedValue({});
-    render(<AuxTextProviderSetting />);
+    renderSetting();
 
     const nanogpt = await screen.findByRole("radio", { name: "NanoGPT" });
+    const loads = api.fetchUserSettings.mock.calls.length;
     const row = section("NanoGPT の準備");
     expect(row.querySelector("code")?.textContent).toBe("NANOGPT_API_KEY=");
     // 枠を超えた請求を避けられるキーの種類をすすめる
@@ -306,23 +355,72 @@ describe("AuxTextProviderSetting", () => {
         aux_text_provider: "nanogpt",
       }),
     );
-    // サブスクリプションの枠で生成するので、従量課金の料金の表示は出さない
-    expect(api.setShowCost).not.toHaveBeenCalled();
+    // 同意済みのブラウザでは、確かめ直さずに保存する
+    expect(screen.queryByTestId("api-key-consent-nanogpt")).toBeNull();
     // 利用状況の表示は、この読み直しで切り替わる
-    expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();
+    await waitFor(() =>
+      expect(api.fetchUserSettings.mock.calls.length).toBeGreaterThan(loads),
+    );
+    // サブスクリプションの枠で生成するので、従量課金の料金の表示は出さない
+    expect(screen.getByTestId("show-cost").textContent).toBe("off");
     expect(screen.queryByText(/準備が済んでいない/)).toBeNull();
+    expect(isChecked("NanoGPT")).toBe(true);
+  });
+
+  it("NanoGPT を選ぶ前に API キー利用の同意を確かめ、断ったら保存しない", async () => {
+    window.localStorage.removeItem("nanogpt_api_key_consent");
+    serve({
+      aux_text_provider: "default",
+      aux_text_provider_options: ["nanogpt"],
+      novelai_text_in_use: true,
+    });
+    renderSetting();
+
+    fireEvent.click(await screen.findByRole("radio", { name: "NanoGPT" }));
+    const dialog = screen.getByTestId("api-key-consent-nanogpt");
+    // 補助の生成にだけ使うことと、本文と絵は送らないことを伝える
+    expect(dialog.textContent).toContain("本文以外の補助の文章生成");
+    expect(dialog.textContent).toContain("本文と絵はNanoGPTへ送りません");
+    expect(dialog.textContent).not.toContain("立ち絵を生成します");
+    expect(api.updateUserSettings).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "キャンセル" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("api-key-consent-nanogpt")).toBeNull(),
+    );
+    // 断ったら送り先は元のまま(アプリは止めない)
+    expect(api.updateUserSettings).not.toHaveBeenCalled();
+    expect(isChecked("NovelAI のまま")).toBe(true);
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBeNull();
+
+    // 同意すると、同意を覚えてから保存する
+    fireEvent.click(screen.getByRole("radio", { name: "NanoGPT" }));
+    fireEvent.click(
+      within(screen.getByTestId("api-key-consent-nanogpt")).getByRole(
+        "button",
+        { name: "同意して続行" },
+      ),
+    );
+    await waitFor(() =>
+      expect(api.updateUserSettings).toHaveBeenCalledWith({
+        aux_text_provider: "nanogpt",
+      }),
+    );
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("true");
+    await waitFor(() => expect(isChecked("NanoGPT")).toBe(true));
+    expect(screen.queryByTestId("api-key-consent-nanogpt")).toBeNull();
   });
 
   it("LM Studio は設定が無くても選べ、準備が済むまでは NovelAI で行うと伝える", async () => {
-    api.fetchUserSettings.mockResolvedValue({
+    serve({
       aux_text_provider: "default",
       aux_text_provider_options: [],
       novelai_text_in_use: true,
     });
-    api.updateUserSettings.mockResolvedValue({});
-    render(<AuxTextProviderSetting />);
+    renderSetting();
 
     const lmstudio = await screen.findByRole("radio", { name: "LM Studio" });
+    const loads = api.fetchUserSettings.mock.calls.length;
     expect(screen.getByTestId("lmstudio-setup")).toBeTruthy();
     expect(setup.props?.choice.selected).toBe(false);
     expect(screen.queryByText(/準備が済んでいない/)).toBeNull();
@@ -335,67 +433,123 @@ describe("AuxTextProviderSetting", () => {
     );
     expect(screen.getByText(/準備が済んでいない/)).toBeTruthy();
     expect(setup.props?.choice.selected).toBe(true);
+    await waitFor(() =>
+      expect(api.fetchUserSettings.mock.calls.length).toBeGreaterThan(loads),
+    );
     // 無料なので料金の表示は出さない
-    expect(api.setShowCost).not.toHaveBeenCalled();
-    expect(api.refreshNovelaiTextPolicy).toHaveBeenCalled();
+    expect(screen.getByTestId("show-cost").textContent).toBe("off");
   });
 
   it("準備が済んだ知らせで設定を読み直し、注記を消す", async () => {
-    api.fetchUserSettings.mockResolvedValue({
+    serve({
       aux_text_provider: "lmstudio",
       aux_text_provider_options: [],
       novelai_text_in_use: true,
     });
-    render(<AuxTextProviderSetting />);
+    renderSetting();
     expect(await screen.findByText(/準備が済んでいない/)).toBeTruthy();
+    const loads = api.fetchUserSettings.mock.calls.length;
 
-    api.fetchUserSettings.mockResolvedValue({
-      aux_text_provider: "lmstudio",
-      aux_text_provider_options: ["lmstudio"],
-      novelai_text_in_use: true,
-    });
+    server = { ...server, aux_text_provider_options: ["lmstudio"] };
     act(() => setup.props?.onChanged());
 
     await waitFor(() =>
       expect(screen.queryByText(/準備が済んでいない/)).toBeNull(),
     );
-    expect(api.fetchUserSettings).toHaveBeenCalledTimes(2);
+    expect(api.fetchUserSettings.mock.calls.length).toBeGreaterThan(loads);
   });
 
   it("準備の済んでいない送り先を選んでいるときと、効かない構成のときは理由を出す", async () => {
-    api.fetchUserSettings.mockResolvedValue({
+    serve({
       aux_text_provider: "openrouter",
       aux_text_provider_options: [],
       novelai_text_in_use: false,
     });
-    render(<AuxTextProviderSetting />);
+    renderSetting();
 
     expect(
       await screen.findByText(/OpenRouter の準備が済んでいないため/),
     ).toBeTruthy();
-    expect(screen.getByText(/この設定は効きません/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "いまの構成では NovelAI で文章を生成していないため、この設定は効きません。",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("文章を NanoGPT で作る構成では、補助も NanoGPT で行うため効かないと伝える", async () => {
+    serve({
+      aux_text_provider: "default",
+      aux_text_provider_options: ["nanogpt"],
+      novelai_text_in_use: false,
+      nanogpt_text_in_use: true,
+      nanogpt_in_use: true,
+    });
+    renderSetting();
+
+    expect(
+      await screen.findByText(
+        /文章をすべて NanoGPT で作っているため、この設定は効きません/,
+      ),
+    ).toBeTruthy();
+    // 効かない構成でも、送り先の一覧は隠さない
+    expect(screen.getAllByRole("radio")).toHaveLength(5);
+  });
+
+  it("細かい動きの説明は折りたたみに入れ、検索しているあいだは開く", async () => {
+    serve({
+      aux_text_provider: "default",
+      aux_text_provider_options: [],
+      novelai_text_in_use: true,
+    });
+    const { unmount } = renderSetting();
+
+    await screen.findByRole("radio", { name: "OpenRouter" });
+    const summary = screen.getByText("NovelAI のままにしたときの動き");
+    const details = summary.closest("details");
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain("好みメモリの生成を止めています");
+    expect(details?.textContent).toContain(
+      "1回の操作で文章生成が1回になる流れ",
+    );
+    // 項目の説明そのものは短く保つ
+    const desc = screen.getByText(
+      /選んだ送り先で行います。本文は NovelAI のままです。$/,
+    );
+    expect(desc.textContent?.length).toBeLessThan(120);
+    unmount();
+
+    renderSetting({
+      mode: "v2",
+      activeCategory: "novelai",
+      matchedIds: new Set(["auxTextProvider"]),
+      unavailableIds: new Set(),
+    });
+    await screen.findByRole("radio", { name: "OpenRouter" });
+    expect(
+      screen.getByText("NovelAI のままにしたときの動き").closest("details")
+        ?.open,
+    ).toBe(true);
   });
 
   it("保存に失敗したら選択を元に戻す", async () => {
-    api.fetchUserSettings.mockResolvedValue({
-      aux_text_provider: "openrouter",
+    serve({
+      aux_text_provider: "selfhost",
       aux_text_provider_options: ["openrouter", "selfhost"],
       novelai_text_in_use: true,
     });
     api.updateUserSettings.mockRejectedValue(new Error("boom"));
     vi.spyOn(console, "error").mockImplementation(() => {});
-    render(<AuxTextProviderSetting />);
+    renderSetting();
 
-    fireEvent.click(
-      await screen.findByRole("radio", { name: "自分のサーバー（LiteLLM）" }),
-    );
+    fireEvent.click(await screen.findByRole("radio", { name: "OpenRouter" }));
+    await waitFor(() => expect(api.updateUserSettings).toHaveBeenCalled());
+    const loads = api.fetchUserSettings.mock.calls.length;
     await waitFor(() =>
-      expect(
-        (screen.getByRole("radio", { name: "OpenRouter" }) as HTMLInputElement)
-          .checked,
-      ).toBe(true),
+      expect(isChecked("自分のサーバー（LiteLLM）")).toBe(true),
     );
-    expect(api.setShowCost).not.toHaveBeenCalled();
-    expect(api.refreshNovelaiTextPolicy).not.toHaveBeenCalled();
+    // 保存できなかったので、料金の表示は出さず、方針も読み直さない
+    expect(screen.getByTestId("show-cost").textContent).toBe("off");
+    expect(api.fetchUserSettings.mock.calls.length).toBe(loads);
   });
 });

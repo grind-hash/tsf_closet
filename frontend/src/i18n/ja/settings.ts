@@ -4,6 +4,24 @@ export const settings = {
   novelaiSection: "NovelAI の利用",
   novelaiSectionNote:
     "NovelAI を使うときは、NovelAI の API 利用方針に合わせて、1回の操作につき絵は1枚・文章の生成は1回までにしています。補助の文章生成を NovelAI 以外へ回すと、文章の流れは以前に近い形で遊べます。",
+  novelaiSectionNoteImageOnly:
+    "いまの構成では、NovelAI へ送るのは絵の生成と Prompt Expander だけです（ほかの文章はすべて NanoGPT で作ります）。NovelAI の API 利用方針に合わせて、絵は1回の操作につき1枚までにしています。",
+  novelaiSectionNoteNotInUse:
+    "いまの構成では NovelAI を使っていません。この節の設定は、絵か文章を NovelAI で作る構成のときに使われます。",
+  providerSummary: {
+    title: "いまの構成",
+    text: "文章",
+    image: "絵",
+    withAux: "{{provider}}（補助は {{aux}}）",
+    note: "設定ファイル（.env。配布版は config.env）で決まります。",
+    names: {
+      novelai: "NovelAI",
+      nanogpt: "NanoGPT",
+      openrouter: "OpenRouter",
+      selfhost: "セルフホスト",
+      lmstudio: "LM Studio",
+    },
+  },
   novelaiPreviousBehaviorOn: "以前の動き ON",
   novelaiNotInUse:
     "いまの構成では NovelAI を使っていないため、この設定は効きません。",
@@ -41,11 +59,6 @@ export const settings = {
   en: "English",
   enDesc: "UIと会話を英語で表示",
   imageSection: "画像生成",
-  imageProvider: "画像プロバイダー",
-  providerReadonly: "(config.envで設定するため画面からは変更不可)",
-  selfhost: "セルフホスト (ローカルComfyUI)",
-  openrouter: "OpenRouter (クラウドAPI)",
-  novelai: "NovelAI (NovelAI API)",
   notifySection: "通知",
   achievementNotify: "実績通知",
   achievementNotifyDesc: "実績解除時にトースト通知を表示",
@@ -228,7 +241,6 @@ export const settings = {
   nanogptSection: "NanoGPT",
   nanogptSectionNote:
     "NanoGPT のサブスクリプション（文章は週ごとの入力トークン、画像は 1 日ごとの枚数の枠）で生成するための設定です。NanoGPT で文章か画像を生成する構成のとき、または「補助の文章生成」の送り先に NanoGPT を選んでいるときに使われます。",
-  nanogptProviderName: "NanoGPT (NanoGPT API)",
   nanogpt: {
     status: "接続と利用状況",
     statusDesc:
@@ -239,7 +251,14 @@ export const settings = {
     statusInUseDesc: "利用状況は、各画面の上端にも表示します。",
     statusNotInUse: "API キーは設定済みです",
     statusNotInUseDesc:
-      "いまの構成では NanoGPT で生成していません。「補助の文章生成」の送り先に NanoGPT を選ぶと、補助の生成に使われます。",
+      "いまの構成では NanoGPT で生成していません。下の手順で、文章をすべて NanoGPT で作る使い方（推奨）に切り替えられます。補助の生成だけを NanoGPT で行うときは、「補助の文章生成」の送り先に NanoGPT を選びます。",
+    combinedTitle: "文章をすべて NanoGPT で作る（推奨の使い方）",
+    combinedIntro:
+      "物語・心境・返答などの本文も補助の生成も NanoGPT で作り、絵は NovelAI で描く使い方です。NovelAI の文章生成の制限（1回の操作につき1回まで）がかからなくなります。絵は1回の操作につき1枚のままです。",
+    combinedRestartStep:
+      "TSF Closet を起動し直し、このページを読み込み直します。画面の上の「いまの構成」が「文章 NanoGPT」になれば切り替えは完了です。",
+    combinedNote:
+      "切り替えたあと最初に開いたときに、NanoGPT の API キー利用の同意を確かめます。この使い方では、「補助の文章生成」の送り先の設定は使われません。",
     usageTokens: "入力トークン（今週）",
     usageTokensValue: "{{used}} / {{limit}}（リセットは {{reset}}）",
     usageImages: "画像の残り（今日）",
@@ -282,7 +301,12 @@ export const settings = {
   },
   auxTextProvider: "補助の文章生成",
   auxTextProviderDesc:
-    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだプロバイダーで行います。本文は NovelAI のままです。NovelAI で文章を生成しているときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで好みメモリの生成を止めています。通常プレイ・キャラチャット・TSFシナリオ・サロン経営・箱庭は止めず、1回の操作で文章生成が1回になる流れ（心境や会話の要約をボタンで作る、TSFシナリオの絵は「絵を描く」の最初の1回で場面を読み取る、サロン経営の施術は「お客様に見せる」で反応を受け取る、箱庭の変身への反応は「反応を見る」で作る）に変わります。",
+    "本文（物語・心境・返答など）以外で NovelAI へ送っている文章生成（計画・判定・画像用のタグへの変換・要約・JSON の修復など）を、選んだ送り先で行います。本文は NovelAI のままです。",
+  auxTextProviderDetailsSummary: "NovelAI のままにしたときの動き",
+  auxTextProviderDetailsPolicy:
+    "NovelAI で文章を生成しているときは、NovelAI の API 利用方針に合わせ、ここで送り先を選ぶまで好みメモリの生成を止めています。",
+  auxTextProviderDetailsFlow:
+    "通常プレイ・キャラチャット・TSFシナリオ・サロン経営・箱庭は止めず、1回の操作で文章生成が1回になる流れ（心境や会話の要約をボタンで作る、TSFシナリオの絵は「絵を描く」の最初の1回で場面を読み取る、サロン経営の施術は「お客様に見せる」で反応を受け取る、箱庭の変身への反応は「反応を見る」で作る）に変わります。",
   auxTextProviderDefault: "NovelAI のまま",
   auxTextProviderDefaultDesc:
     "これまでどおり、補助の生成も NovelAI で行います。",
@@ -512,6 +536,8 @@ export const settings = {
   },
   auxTextProviderNotInUse:
     "いまの構成では NovelAI で文章を生成していないため、この設定は効きません。",
+  auxTextProviderNotInUseNanogpt:
+    "いまの構成では文章をすべて NanoGPT で作っているため、この設定は効きません（補助の生成も NanoGPT で行います）。",
   novelaiAutoGeneration: "NovelAI でも以前の動きを使う",
   novelaiAutoGenerationChip: "要注意",
   novelaiAutoGenerationCaution:
@@ -558,6 +584,8 @@ export const settings = {
   novelaiTextModel: "NovelAI テキストモデル",
   novelaiTextModelDesc:
     "テキスト生成（心境・プロンプト拡張・会話など）に使用するNovelAIモデルを選択します。Opusプラン限定です。",
+  novelaiTextModelPromptExpanderOnly:
+    "いまの構成では文章を NanoGPT で作っているため、このモデルは Prompt Expander にだけ使われます。",
   novelaiTextModelGlm: "GLM 4.6（デフォルト）",
   novelaiTextModelXialong: "Xialong v1（実験的）",
   novelaiImageModelNsfw: "画像生成モデル (NSFW)",
@@ -598,6 +626,9 @@ export const settings = {
   fontInterDesc: "モダンな英語用サンセリフ",
   fontRobotoMonoDesc: "等幅フォント（英語）",
   newSettingsScreen: "新しい設定画面を利用",
+  classicDeprecated:
+    "従来の設定画面は {{version}} で削除する予定です。検索とカテゴリのある新しい設定画面をお使いください。",
+  classicSwitchToNew: "新しい設定画面に切り替える",
   searchPlaceholder: "設定を検索…",
   searchAria: "設定項目を検索",
   searchClear: "検索をクリア",

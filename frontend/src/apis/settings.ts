@@ -140,6 +140,16 @@ export type AuxTextProvider =
   | "selfhost"
   | "nanogpt";
 
+export function isAuxTextProvider(value: unknown): value is AuxTextProvider {
+  return (
+    value === "default" ||
+    value === "openrouter" ||
+    value === "lmstudio" ||
+    value === "selfhost" ||
+    value === "nanogpt"
+  );
+}
+
 /** 設定ファイルで準備する送り先の、いまの設定(表示用。API キーは含まない) */
 export interface AuxTextProviderDetails {
   base_url?: string;

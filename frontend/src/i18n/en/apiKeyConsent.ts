@@ -29,6 +29,11 @@ export const apiKeyConsent = {
       "Generates mood text, dialogue, story text and image prompts. To write an image prompt, the current image may be sent to NanoGPT to be read",
     usageTextOnlyDesc:
       "Generates mood text, dialogue, story text and image prompts. Pictures are generated with NovelAI",
+    usageAuxOnlyDesc:
+      "Used for auxiliary text generation other than the main text (planning, judging, converting to image tags, summaries and so on). The main text (story, feelings, replies) and pictures are not sent to NanoGPT",
+    declineAux: "Switch back to NovelAI",
+    declineAuxNote:
+      'Choosing "Switch back to NovelAI" sets the provider in the "Auxiliary text generation" setting back to "Keep NovelAI" and continues.',
     safety:
       "This app is open-source and designed to run on your local machine (localhost). Your API key is never stored in the browser or sent anywhere other than NanoGPT.",
     subscriptionOnly:

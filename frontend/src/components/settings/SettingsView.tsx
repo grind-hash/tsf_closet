@@ -7,6 +7,7 @@
 
 import { createContext, type ReactNode, useContext } from "react";
 import {
+  getItemIdsIn,
   SETTINGS_ITEMS,
   type SettingsCategoryId,
   type SettingsItemId,
@@ -35,7 +36,12 @@ function isCategoryVisible(
   view: SettingsViewState,
   category: SettingsCategoryId,
 ): boolean {
-  if (view.mode === "classic") return true;
+  if (view.mode === "classic") {
+    // いまの構成で出せる項目が 1 つも無い節は、見出しだけを残さない
+    return getItemIdsIn(category, "classic").some(
+      (id) => !view.unavailableIds.has(id),
+    );
+  }
   const { matchedIds } = view;
   if (matchedIds === null) return category === view.activeCategory;
   return SETTINGS_ITEMS.some(

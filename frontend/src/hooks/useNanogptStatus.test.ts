@@ -166,9 +166,12 @@ describe("useNanogptStatus", () => {
     });
     expect(api.fetchNanogptUsage).not.toHaveBeenCalled();
 
+    expect(result.current.consentGiven).toBe(false);
+
     act(() => result.current.acceptConsent());
     await waitFor(() => expect(result.current.usage).not.toBeNull());
     expect(result.current.consentRequired).toBe(false);
+    expect(result.current.consentGiven).toBe(true);
     expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("true");
   });
 
@@ -184,11 +187,27 @@ describe("useNanogptStatus", () => {
     await waitFor(() => expect(second.result.current.usage).not.toBeNull());
   });
 
-  it("画像が NanoGPT でない構成(補助の送り先だけ)では、同意を確かめない", async () => {
+  it("補助の送り先だけ NanoGPT の構成でも、同意するまで利用状況を読まない", async () => {
+    // 画像は NovelAI。同意を確かめる構成かは SettingsProvider が決めて渡す
+    const { result } = renderHook(() =>
+      useNanogptStatus(true, "novelai", true),
+    );
+    await act(async () => {});
+    expect(result.current.consentRequired).toBe(true);
+    expect(api.fetchNanogptUsage).not.toHaveBeenCalled();
+
+    act(() => result.current.acceptConsent());
+    await waitFor(() => expect(result.current.usage).not.toBeNull());
+    expect(result.current.consentRequired).toBe(false);
+  });
+
+  it("同意を確かめる構成でなければ確かめず、同意済みかは構成によらず返す", async () => {
     const { result } = renderHook(() =>
       useNanogptStatus(true, "novelai", false),
     );
     expect(result.current.consentRequired).toBe(false);
+    // 設定で NanoGPT を選ぶ前に確かめるかは、この値で決める
+    expect(result.current.consentGiven).toBe(false);
     await waitFor(() => expect(result.current.usage).not.toBeNull());
   });
 });
