@@ -116,20 +116,22 @@ Choose a package for your OS and provider from [Releases](https://github.com/gri
 
 There are three ways to use NovelAI and NanoGPT. We recommend option 2.
 
-|              | 1. NovelAI only | 2. NovelAI + NanoGPT (recommended) | 3. NanoGPT only |
-| ------------ | --------------- | ---------------------------------- | --------------- |
+|              | 1. NovelAI only | 2. NovelAI + NanoGPT (recommended) | 3. NanoGPT only (experimental) |
+| ------------ | --------------- | ---------------------------------- | ------------------------------ |
 | Package | NovelAI package | NovelAI package (add a NanoGPT API key) | NanoGPT package |
 | Subscription | NovelAI (Opus recommended: $25 a month) | NovelAI (Opus recommended: $25 a month) and NanoGPT ($12 a month) | NanoGPT ($12 a month) |
 | Text | NovelAI | NanoGPT | NanoGPT |
 | Images | NovelAI | NovelAI | NanoGPT |
 | Pros | No extra subscription<br>Every image feature is available | Every image feature is available<br>Text is generated in sequence from a single action (the same flow as up to v0.11)<br>Better text quality | No NovelAI subscription needed<br>Text and images are generated in sequence from a single action<br>Up to 100 images a day within the subscription allowance |
-| Cons | Text is generated once per action (feelings and the like are generated when you press a button)<br>Pictures are drawn one per click<br>Preference memory generation is not available | The NanoGPT subscription costs an extra $12 a month<br>Pictures are drawn one per click | Inpainting, precise reference, scenery images, and Prompt Expander are not available |
+| Cons | Text is generated once per action (feelings and the like are generated when you press a button)<br>Pictures are drawn one per click<br>Preference memory generation is not available | The NanoGPT subscription costs an extra $12 a month<br>Pictures are drawn one per click | Inpainting, precise reference, scenery images, and Prompt Expander are not available<br>As a rule, not tested in a live environment for each release |
 
 Prices and allowances are as of December 2026. Option 2 can also keep the main prose on NovelAI and send only the other text generation to NanoGPT. For how to set up option 2 and the limits of option 3, see "Notes for NanoGPT" under [Image Generation Providers](#image-generation-providers).
 
 > **Support policy**
 >
-> From v0.13.0 onward, development and testing focus on the NovelAI and NanoGPT editions.
+> From v0.13.0 onward, development and testing focus on the NovelAI edition (including the setup that adds NanoGPT for text).
+>
+> The NanoGPT edition is experimental, offered from v0.13.0. Its image features are limited, and as a rule it is not tested in a live environment for each release.
 >
 > The Selfhost and OpenRouter editions remain available, but as a rule they are not tested in a live environment for each release.
 >

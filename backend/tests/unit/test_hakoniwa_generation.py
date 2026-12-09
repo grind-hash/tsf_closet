@@ -11,6 +11,7 @@ from gateway.services import hakoniwa_generation as gen
 from gateway.services import hakoniwa_logic as logic
 from gateway.services import lmstudio_config
 from gateway.services.hakoniwa_prompts import (
+    DayEventPlan,
     event_system_prompt,
     event_user_prompt,
     greeting_prompts,
@@ -130,6 +131,133 @@ async def test_unknown_speaker_falls_back_to_template(monkeypatch):
     assert event["source"] == "template"
     assert len(calls) == 2  # 1回目と修復の依頼
     assert set(event["participants"]) == {"aoi", "ren"}
+
+
+@pytest.mark.parametrize(
+    ("written", "allowed", "expected"),
+    [
+        # 実モデル(GLM 5.4)が書いた形
+        ("高瀬 葉子", ["苑田 蓮", "大島 珠子", "高瀬 葵"], "高瀬 葵"),
+        ("高瀬 葉", ["苑田 蓮", "高瀬 葵"], "高瀬 葵"),
+        ("Ren Sonuda", ["Aoi Takase", "Ren Sonoda", "Tamako Oshima"], "Ren Sonoda"),
+        # 姓だけ・名だけ、大文字と小文字の違い
+        ("葵", ["苑田 蓮", "高瀬 葵"], "高瀬 葵"),
+        ("高瀬", ["苑田 蓮", "高瀬 葵"], "高瀬 葵"),
+        ("ren sonoda", ["Aoi Takase", "Ren Sonoda"], "Ren Sonoda"),
+        # 空白の有無だけの違いは、これまでどおり一致として扱う
+        ("高瀬葵", ["苑田 蓮", "高瀬 葵"], "高瀬 葵"),
+    ],
+)
+def test_cast_name_reads_a_miswritten_name_as_the_only_close_resident(
+    written, allowed, expected
+):
+    assert gen._cast_name(written, allowed) == expected
+
+
+@pytest.mark.parametrize(
+    ("written", "allowed", "known"),
+    [
+        # 住民の誰にも似ていない名前
+        ("知らない人", ["高瀬 葵"], []),
+        ("苑田 蓮", ["高瀬 葵"], ["高瀬 葵", "苑田 蓮"]),
+        ("高瀬さんのお母さん", ["高瀬 葵"], []),
+        # 似た相手が 2 人いて決められない
+        ("高瀬 葉子", ["高瀬 葵", "高瀬 茜"], []),
+        # その場にいない別の住民・プレイヤーの名前そのもの
+        ("高瀬 茜", ["高瀬 葵"], ["高瀬 葵", "高瀬 茜"]),
+        ("葵", ["高瀬 葵"], ["高瀬 葵", "葵"]),
+        # 短い名前の 1 文字違いは別の名前として扱う
+        ("茜", ["葵"], []),
+    ],
+)
+def test_cast_name_leaves_other_people_alone(written, allowed, known):
+    assert gen._cast_name(written, allowed, known) is None
+
+
+@pytest.mark.asyncio
+async def test_miswritten_speaker_is_read_without_a_repair(monkeypatch):
+    state = logic.new_world_state(
+        [logic.preset_resident(key) for key in ("aoi", "tamako", "ren")]
+    )
+    find = lambda key: logic.find_resident(state, key)  # noqa: E731
+    # 実モデルの出力の形: 台詞の話し手だけが「高瀬 葉子」になり、参加者は正しい
+    raw = json.dumps(
+        {
+            "title": "庭先の白いエプロン",
+            "narration": "午後の庭で水やりをしていた蓮の姿が、一瞬でメイド服に変わっていた。",
+            "lines": [
+                {"speaker": "苑田 蓮", "text": "……これはどういう意味だ"},
+                {"speaker": "大島 珠子", "text": "あらあら、意外と似合ってるじゃない"},
+                {"speaker": "高瀬 葉子", "text": "似合いますよ！"},
+            ],
+            "participants": ["苑田 蓮", "大島 珠子", "高瀬 葵"],
+            "mood_delta": {"苑田 蓮": -4, "大島 珠子": 5, "高瀬 葵": 6},
+        },
+        ensure_ascii=False,
+    )
+    calls = _stub(monkeypatch, [raw])
+
+    event = await gen.generate_transform_reaction(
+        state,
+        find("ren"),
+        "メイド服姿にする",
+        [find("tamako"), find("aoi")],
+        "ja",
+        novelai_model=None,
+        nsfw=False,
+    )
+
+    assert event["source"] == "llm"
+    assert [line["speaker"] for line in event["lines"]] == ["ren", "tamako", "aoi"]
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_miswritten_participant_is_read_without_a_repair(monkeypatch):
+    calls = _stub(monkeypatch, [_event_json(participants=["高瀬 葉", "苑田 蓮"])])
+    state = _state()
+
+    event = await gen.generate_event(
+        state,
+        tuple(state["residents"]),
+        "ja",
+        random.Random(0),
+        novelai_model=None,
+        nsfw=False,
+    )
+
+    assert event["source"] == "llm"
+    assert len(calls) == 1
+
+
+def test_day_events_in_swapped_order_are_not_read_as_a_similar_name():
+    aoi = logic.preset_resident("aoi")
+    akane = {**logic.preset_resident("ren"), "id": "akane", "name": "高瀬 茜"}
+    state = logic.new_world_state([aoi, akane])
+    plans = [
+        DayEventPlan(group=(logic.find_resident(state, "aoi"),), area_id="living"),
+        DayEventPlan(group=(logic.find_resident(state, "akane"),), area_id="living"),
+    ]
+
+    def item(name):
+        return json.loads(
+            _event_json(
+                title=name,
+                lines=[{"speaker": name, "text": "おはよう"}],
+                participants=[name],
+                mood_delta={},
+            )
+        )
+
+    # 割り当てと逆の順で書かれた出来事。1 文字違いの名前でも、別の住民なら読み替えない
+    assigned = gen._assign_day_events(
+        [item("高瀬 茜"), item("高瀬 葵")], plans, "ja", state
+    )
+
+    assert {index: output.title for index, output in assigned.items()} == {
+        0: "高瀬 葵",
+        1: "高瀬 茜",
+    }
 
 
 @pytest.mark.asyncio

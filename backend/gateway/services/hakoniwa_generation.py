@@ -162,13 +162,93 @@ def _norm_name(name: str) -> str:
     return "".join(str(name or "").split())
 
 
+def _within_one_edit(written: str, name: str) -> bool:
+    """1 文字の置き換え・抜け・余りまでの違いか。"""
+    if abs(len(written) - len(name)) > 1:
+        return False
+    index = 0
+    while index < len(written) and index < len(name) and written[index] == name[index]:
+        index += 1
+    if len(written) == len(name):
+        return written[index + 1 :] == name[index + 1 :]
+    longer, shorter = (written, name) if len(written) > len(name) else (name, written)
+    return longer[index + 1 :] == shorter[index:]
+
+
+def _is_miswritten(written: str, name: str) -> bool:
+    """written が name の書き損じと見なせるか。
+
+    空白を除いて 1 文字違い(高瀬 葉 / 高瀬 葵)か、姓・名の片方が同じでもう片方だけが
+    違う・欠けている(高瀬 葉子 / 高瀬 葵、葵 / 高瀬 葵)ものを書き損じとする。
+    """
+    a = _norm_name(written).casefold()
+    b = _norm_name(name).casefold()
+    if not a or not b:
+        return False
+    if max(len(a), len(b)) >= 3 and _within_one_edit(a, b):
+        return True
+    tokens = [token.casefold() for token in str(name).split()]
+    if len(tokens) < 2:
+        return False
+    first, last = tokens[0], tokens[-1]
+    if a in (first, last):
+        return True
+    # 同じ姓(名)に続く部分の長さが大きく違うもの(高瀬さんのお母さん)は別人として扱う
+    if abs(len(a) - len(b)) > 1:
+        return False
+    return (len(first) >= 2 and a.startswith(first)) or (
+        len(last) >= 2 and a.endswith(last)
+    )
+
+
+def _cast_name(written: str, allowed: list[str], known: Any = None) -> str | None:
+    """生成が書いた名前を allowed の名前へ対応づける。対応づけられなければ None。
+
+    一致しない名前は、書き損じと見なせる相手が allowed に 1 人だけのときに、その名前として
+    読む(相手が 2 人以上なら決めない)。known にある別の人物の名前そのものは読み替えない
+    (その場にいない住民の台詞を、名前の似た住民のものにしないため)。
+    """
+    key = _norm_name(written)
+    for name in allowed:
+        if _norm_name(name) == key:
+            return name
+    others = {_norm_name(name) for name in known or [] if isinstance(name, str)}
+    if key in others:
+        return None
+    candidates = [name for name in allowed if _is_miswritten(written, name)]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _cast_context(
+    state: dict[str, Any],
+    language: str,
+    names: list[str],
+    *,
+    speakers: list[str] | None = None,
+) -> dict[str, Any]:
+    """EventOutput の検証へ渡す文脈。known は世界の住民とプレイヤーの名前(_cast_name 参照)。"""
+    known = [
+        resident_name(resident, language) for resident in state.get("residents") or []
+    ]
+    player = play.player_name(state)
+    if player:
+        known.append(player)
+    context: dict[str, Any] = {"names": names, "known": known}
+    if speakers:
+        context["speakers"] = speakers
+    return context
+
+
 class _Line(BaseModel):
     speaker: str
     text: str = Field(min_length=1)
 
 
 class EventOutput(BaseModel):
-    """生成された出来事。話者と参加者は context の names と一致しなければならない。"""
+    """生成された出来事。話者と参加者は context の names と一致しなければならない。
+
+    名前の書き損じは、相手が 1 人に決まるときだけ住民の名前として読む(_cast_name)。
+    """
 
     title: str = Field(min_length=1)
     narration: str = Field(min_length=10)
@@ -195,15 +275,20 @@ class EventOutput(BaseModel):
     def _speakers_in_cast(cls, lines: list[_Line], info: ValidationInfo) -> list[_Line]:
         # speakers があれば住民以外(誘いを受けたプレイヤー)の話し手も許す
         context = info.context or {}
-        names = {
-            _norm_name(name)
-            for name in context.get("speakers") or context.get("names") or []
-        }
+        allowed = list(context.get("speakers") or context.get("names") or [])
+        if not allowed:
+            return lines
+        names = {_norm_name(name) for name in allowed}
         for line in lines:
-            if names and _norm_name(line.speaker) not in names:
+            if _norm_name(line.speaker) in names:
+                continue
+            name = _cast_name(line.speaker, allowed, context.get("known"))
+            if name is None:
                 raise ValueError(
                     f"speaker '{line.speaker}' is not one of {sorted(names)}"
                 )
+            logger.info("Hakoniwa speaker '%s' read as '%s'", line.speaker, name)
+            line.speaker = name
         return lines
 
     @field_validator("participants")
@@ -211,12 +296,16 @@ class EventOutput(BaseModel):
     def _participants_match(
         cls, participants: list[str] | None, info: ValidationInfo
     ) -> list[str] | None:
-        names = {_norm_name(name) for name in (info.context or {}).get("names") or []}
-        if (
-            participants is not None
-            and names
-            and {_norm_name(item) for item in participants} != names
-        ):
+        context = info.context or {}
+        allowed = list(context.get("names") or [])
+        names = {_norm_name(name) for name in allowed}
+        if participants is None or not names:
+            return participants
+        written = {
+            _norm_name(_cast_name(item, allowed, context.get("known")) or item)
+            for item in participants
+        }
+        if written != names:
             raise ValueError(f"participants must be exactly {sorted(names)}")
         return participants
 
@@ -473,7 +562,7 @@ async def generate_event(
                 generate=generate,
                 system_prompt=system_prompt,
                 user_prompt=prompt,
-                context={"names": names},
+                context=_cast_context(state, language, names),
             )
             event = _event_from_output(output, group, language)
             if search:
@@ -495,7 +584,10 @@ DAY_EVENTS_MAX_TOKENS = 3600
 
 
 def _assign_day_events(
-    items: list[dict[str, Any]], plans: list[DayEventPlan], language: str
+    items: list[dict[str, Any]],
+    plans: list[DayEventPlan],
+    language: str,
+    state: dict[str, Any],
 ) -> dict[int, EventOutput]:
     """まとめて生成された出来事を、割り当て(主役の組)に対応づける。
 
@@ -513,7 +605,7 @@ def _assign_day_events(
                 continue
             try:
                 assigned[index] = EventOutput.model_validate(
-                    item, context={"names": names[index]}
+                    item, context=_cast_context(state, language, names[index])
                 )
             except ValidationError:
                 continue
@@ -580,7 +672,9 @@ async def generate_day_events(
             "Hakoniwa day generation failed: %s: %s", type(error).__name__, error
         )
         raw = ""
-    assigned = _assign_day_events(salvage_json_objects(raw, "events"), plans, language)
+    assigned = _assign_day_events(
+        salvage_json_objects(raw, "events"), plans, language, state
+    )
     if raw and len(assigned) < len(plans):
         logger.warning(
             "Hakoniwa day generation gave %d of %d events; the rest use templates",
@@ -661,7 +755,7 @@ async def generate_directed_event(
                 generate=generate,
                 system_prompt=system_prompt,
                 user_prompt=prompt,
-                context={"names": names},
+                context=_cast_context(state, language, names),
             )
         except Exception as error:
             logger.warning(
@@ -1448,7 +1542,7 @@ async def generate_transform_reaction(
             generate=generate,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            context={"names": names},
+            context=_cast_context(state, language, names),
         )
         event = _event_from_output(output, group, language, mood_range=10)
         event["affinity_delta"] = 0
@@ -1487,7 +1581,7 @@ async def generate_confrontation_event(
             generate=generate,
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            context={"names": names},
+            context=_cast_context(state, language, names),
         )
         event = _event_from_output(output, pair, language)
     except Exception as error:
@@ -2274,7 +2368,7 @@ async def generate_invite_event(
                 generate=generate,
                 system_prompt=system_prompt,
                 user_prompt=prompt,
-                context={"names": [name], "speakers": [name, player]},
+                context=_cast_context(state, language, [name], speakers=[name, player]),
             )
         except Exception as error:
             logger.warning(

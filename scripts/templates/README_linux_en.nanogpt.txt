@@ -221,7 +221,7 @@
       extra $12 a month
     - Pictures are drawn one per click
 
-  ── 3. NanoGPT only ──
+  ── 3. NanoGPT only (experimental) ──
      (this package)
 
     Subscription: NanoGPT ($12 a month)
@@ -239,6 +239,8 @@
     - Inpainting, precise reference,
       scenery images, and Prompt Expander
       are not available
+    - As a rule, not tested in a live
+      environment for each release
 
   * Prices and allowances are as of
     December 2026. Check the NovelAI and
@@ -369,7 +371,13 @@
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   From v0.13.0 onward, development and testing
-  focus on the NovelAI and NanoGPT editions.
+  focus on the NovelAI edition (including the
+  setup that adds NanoGPT for text).
+
+  The NanoGPT edition is experimental, offered
+  from v0.13.0. Its image features are limited,
+  and as a rule it is not tested in a live
+  environment for each release.
 
   The Selfhost and OpenRouter editions remain
   available, but as a rule they are not tested
