@@ -66,7 +66,7 @@ async def test_chat_sends_only_allowed_fields_and_raises_small_max_tokens(
     result = await nanogpt_client.chat(MESSAGES, max_tokens=256)
 
     assert result.content == "OK"
-    assert result.model == "z-ai/glm-5.4"
+    assert result.model == "z-ai/glm-5.3"
     assert (result.prompt_tokens, result.completion_tokens) == (1000, 500)
     body = fake.bodies(CHAT_PATH)[0]
     assert set(body) == {"model", "messages", "max_tokens", "usage"}
@@ -374,11 +374,11 @@ async def test_stream_error_before_content_is_classified(fake: FakeNanoGPT) -> N
 
 @pytest.mark.asyncio
 async def test_ledger_reference_cost_uses_model_prices(fake: FakeNanoGPT) -> None:
-    # glm-5.4: 入力 $1.4 / 出力 $4.4 (100 万トークンあたり)
+    # 既定の glm-5.3: 入力 $0.6 / 出力 $1.1 (100 万トークンあたり)
     await nanogpt_client.chat(MESSAGES)
 
     ledger = nanogpt_usage.ledger_snapshot()
-    assert ledger["reference_usd"] == pytest.approx((1000 * 1.4 + 500 * 4.4) / 1e6)
+    assert ledger["reference_usd"] == pytest.approx((1000 * 0.6 + 500 * 1.1) / 1e6)
     assert ledger["charged_usd"] == 0
     assert ledger["text_requests"] == 1
     assert "revision" not in ledger
@@ -699,12 +699,12 @@ async def test_usage_without_key_and_with_missing_counters(
 def test_config_falls_back_to_defaults_and_picks_the_vision_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert nanogpt_config.nanogpt_text_model().id == "z-ai/glm-5.4"
+    assert nanogpt_config.nanogpt_text_model().id == "z-ai/glm-5.3"
     assert nanogpt_config.nanogpt_image_model().id == "chroma"
     assert nanogpt_config.nanogpt_image_model_edits() is False
 
     nanogpt_config.set_nanogpt_config(text_model="bogus", image_model="qwen-image")
-    assert nanogpt_config.nanogpt_text_model().id == "z-ai/glm-5.4"
+    assert nanogpt_config.nanogpt_text_model().id == "z-ai/glm-5.3"
     assert nanogpt_config.nanogpt_image_model_edits() is True
 
     # 画像を読めない文章モデルのときは、絵を読むモデルを別に使う

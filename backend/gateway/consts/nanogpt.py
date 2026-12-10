@@ -97,7 +97,10 @@ NANOGPT_TEXT_MODELS: tuple[NanoGPTTextModel, ...] = (
     ),
     NanoGPTTextModel("google/gemma-4-31b-it", "Gemma 4 31B", 1, False, 0.11, 0.33),
 )
-NANOGPT_DEFAULT_TEXT_MODEL = "z-ai/glm-5.4"
+# 既定は GLM 5.3。GLM 5.4 は成人向けの本文を内容フィルターに途中で止められやすい
+# (同じ入力のストリーム 24 回で GLM 5.4 は 5 回、GLM 5.3 は 0 回。2026-12-10)。
+# JSON を書かせる生成を GLM 5.3 がどれだけ守るかは未計測
+NANOGPT_DEFAULT_TEXT_MODEL = "z-ai/glm-5.3"
 
 # 画像サイズのプリセット名(NovelAI・ComfyUI と同じ名前)
 NANOGPT_SIZE_PRESETS: tuple[str, ...] = ("portrait", "landscape", "square")

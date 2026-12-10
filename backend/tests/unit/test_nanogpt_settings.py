@@ -42,7 +42,7 @@ def novelai_text(monkeypatch: pytest.MonkeyPatch):
 
 async def test_models_persist_and_apply(isolated_db) -> None:
     current = await settings_service.get_user_settings()
-    assert current["nanogpt_text_model"] == "z-ai/glm-5.4"
+    assert current["nanogpt_text_model"] == "z-ai/glm-5.3"
     assert current["nanogpt_image_model"] == "chroma"
 
     updated = await settings_service.update_user_settings(
@@ -70,7 +70,7 @@ async def test_unknown_models_are_not_saved(isolated_db) -> None:
         await settings_service.update_user_settings(nanogpt_image_model="flux")
 
     current = await settings_service.get_user_settings()
-    assert current["nanogpt_text_model"] == "z-ai/glm-5.4"
+    assert current["nanogpt_text_model"] == "z-ai/glm-5.3"
     assert current["nanogpt_image_model"] == "hidream"
 
 
@@ -140,7 +140,7 @@ async def test_usage_api_returns_quota_and_ledger(
     assert body["weekly_input_tokens"]["limit"] == 60000000
     assert body["daily_images"]["remaining"] == 92
     assert body["ledger"]["text_requests"] == 1
-    assert body["ledger"]["reference_usd"] == pytest.approx(0.0036)
+    assert body["ledger"]["reference_usd"] == pytest.approx(0.00115)
     assert body["ledger"]["charged_usd"] == 0
     assert body["error"] is None
     assert fake.count(USAGE_PATH) == 1
@@ -179,7 +179,7 @@ def test_usage_api_without_a_key_does_not_call_nanogpt(
     assert [model["id"] for model in models["image_models"] if model["edit"]] == [
         "qwen-image"
     ]
-    assert models["default_text_model"] == "z-ai/glm-5.4"
+    assert models["default_text_model"] == "z-ai/glm-5.3"
     assert models["default_image_model"] == "chroma"
     assert models["vision_model"] == "z-ai/glm-5.4"
 

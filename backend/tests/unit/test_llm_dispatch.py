@@ -480,7 +480,7 @@ async def test_nanogpt_stream_carries_history_and_reports_the_charge(
     assert chunks == ["こん", "にちは"]
     assert charged == [0.0]
     body = nanogpt.bodies(NANOGPT_CHAT_PATH)[0]
-    assert body["model"] == "z-ai/glm-5.4"
+    assert body["model"] == "z-ai/glm-5.3"
     assert body["temperature"] == NANOGPT_TEXT_TEMPERATURE
     assert [message["role"] for message in body["messages"]] == [
         "system",
