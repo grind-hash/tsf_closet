@@ -15,6 +15,10 @@ import type {
 
 export interface UseSSEOptions {
   onText?: (chunk: string) => void;
+  /** 提供元の内容フィルターに途中で止められ、文章を最初から書き直す。届いた分を消す */
+  onTextReset?: () => void;
+  /** 書き直しても途中で止められた。届いた分はそのまま残る */
+  onTextFiltered?: (message: string) => void;
   onImage?: (imageBase64: string, historyId: string, seed?: number) => void;
   onSurroundingsImage?: (
     imageBase64: string,
@@ -82,6 +86,18 @@ export function useSSE(options: UseSSEOptions): UseSSEReturn {
           case "text":
             if (data.chunk && options.onText) {
               options.onText(data.chunk);
+            }
+            break;
+          case "text_reset":
+            if (options.onTextReset) {
+              options.onTextReset();
+            }
+            break;
+          case "text_filtered":
+            if (options.onTextFiltered) {
+              options.onTextFiltered(
+                typeof data.message === "string" ? data.message : "",
+              );
             }
             break;
           case "image":

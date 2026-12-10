@@ -4,6 +4,7 @@ export const gameplay = {
   maskConfigured: "✓ マスクが設定されています",
   chatFetchFailed: "(応答の取得に失敗しました)",
   chatNetworkError: "(通信エラーが発生しました)",
+  textFilteredTitle: "文章が途中で止まりました",
   imageAlt: "キャラクター画像",
   anlasTitle: "Anlas 追加消費の確認",
   anlasCancel: "キャンセル",

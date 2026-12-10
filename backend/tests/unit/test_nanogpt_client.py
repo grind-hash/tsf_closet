@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import logging
 from io import BytesIO
 
 import httpx
@@ -11,6 +12,7 @@ from PIL import Image
 
 from gateway.consts.nanogpt import (
     NANOGPT_MIN_MAX_TOKENS,
+    NANOGPT_TEXT_FILTER_RETRIES,
     NANOGPT_TEXT_MODELS,
     NANOGPT_THINKING_EXTRA_TOKENS,
     find_image_model,
@@ -259,6 +261,104 @@ async def test_stream_yields_content_and_reports_usage(fake: FakeNanoGPT) -> Non
     ledger = nanogpt_usage.ledger_snapshot()
     assert ledger["text_requests"] == 1
     assert ledger["charged_usd"] == pytest.approx(0.25)
+
+
+@pytest.mark.asyncio
+async def test_chat_retries_when_a_content_filter_stops_the_text(
+    fake: FakeNanoGPT,
+) -> None:
+    fake.chat_finish_reasons = ["content_filter"]
+    fake.chat_contents = ["途中まで書いたところで", "最後まで書けた。"]
+    fake.chat_usage = {"prompt_tokens": 100, "completion_tokens": 40, "cost": 0.5}
+
+    result = await nanogpt_client.chat(MESSAGES)
+
+    assert result.content == "最後まで書けた。"
+    assert fake.count(CHAT_PATH) == 2
+    # 止められた回のぶんも、使った量と料金に数える
+    assert result.prompt_tokens == 200
+    assert result.completion_tokens == 80
+    assert result.charged_usd == pytest.approx(1.0)
+    assert nanogpt_usage.ledger_snapshot()["text_requests"] == 2
+
+
+@pytest.mark.asyncio
+async def test_chat_gives_up_when_the_content_filter_keeps_stopping_it(
+    fake: FakeNanoGPT,
+) -> None:
+    attempts = 1 + NANOGPT_TEXT_FILTER_RETRIES
+    fake.chat_finish_reasons = ["content_filter"] * attempts
+    fake.chat_content = "途中まで書いたところで"
+
+    with pytest.raises(nanogpt_client.NanoGPTError) as excinfo:
+        await nanogpt_client.chat(MESSAGES)
+
+    # 途中までの文章は返さない
+    assert excinfo.value.kind == "text_filtered"
+    assert fake.count(CHAT_PATH) == attempts
+    assert "内容フィルター" in nanogpt_client.failure_message(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_chat_cut_at_max_tokens_is_returned_with_a_warning(
+    fake: FakeNanoGPT, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake.chat_finish_reasons = ["length"]
+    fake.chat_content = "上限まで書いた"
+
+    with caplog.at_level(logging.WARNING, logger=nanogpt_client.__name__):
+        result = await nanogpt_client.chat(MESSAGES)
+
+    assert result.content == "上限まで書いた"
+    assert fake.count(CHAT_PATH) == 1
+    assert "reached max_tokens" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_stream_stopped_by_a_content_filter_raises_after_its_pieces(
+    fake: FakeNanoGPT,
+) -> None:
+    fake.chat_finish_reasons = ["content_filter"]
+    fake.chat_usage = {"prompt_tokens": 200, "completion_tokens": 50, "cost": 0.25}
+    charged: list[float | None] = []
+    pieces: list[str] = []
+
+    with pytest.raises(nanogpt_client.NanoGPTError) as excinfo:
+        async for piece in nanogpt_client.chat_stream(
+            MESSAGES, on_usage=charged.append
+        ):
+            pieces.append(piece)
+
+    assert excinfo.value.kind == "text_filtered"
+    assert pieces == ["こん", "にちは"]
+    # 止められた回も使った量に数える。やり直すかどうかは受け側が決める
+    assert charged == [0.25]
+    assert fake.count(CHAT_PATH) == 1
+
+
+@pytest.mark.asyncio
+async def test_stream_without_a_terminal_marker_keeps_its_pieces(
+    fake: FakeNanoGPT, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake.chat_finish_reasons = [None]
+    fake.stream_done = False
+
+    with caplog.at_level(logging.WARNING, logger=nanogpt_client.__name__):
+        pieces = [piece async for piece in nanogpt_client.chat_stream(MESSAGES)]
+
+    assert pieces == ["こん", "にちは"]
+    assert "without a terminal marker" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_stream_that_ends_normally_logs_no_warning(
+    fake: FakeNanoGPT, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=nanogpt_client.__name__):
+        pieces = [piece async for piece in nanogpt_client.chat_stream(MESSAGES)]
+
+    assert pieces == ["こん", "にちは"]
+    assert caplog.text == ""
 
 
 @pytest.mark.asyncio

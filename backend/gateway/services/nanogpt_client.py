@@ -16,6 +16,10 @@ API キーと選んだモデルは呼ぶたびに nanogpt_config から読む(�
   人数タグの boy / girl で掛かるため、nanogpt_image_prompt が成人を表す語へ直して送る。
 - X-Provider・billing_mode・キャッシュ制御を送ると従量課金に切り替わり、サブスクリプション
   専用のキーでは断られる。送る項目はここで組み立てたものだけにする。
+- 内容フィルターが生成を途中で止めることがある(2026-12-10)。HTTP は 200 のまま
+  finish_reason が content_filter になり、そこまでの文章だけが返る(ストリームなしでは
+  isPartial・terminationReason も付く)。同じ入力でも回によって通る。
+  ストリームなしはやり直し、ストリームは受け側が選べるよう NanoGPTError(text_filtered) にする。
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ from ..consts.nanogpt import (
     NANOGPT_MIN_MAX_TOKENS,
     NANOGPT_RETRY_AFTER_MAX_SECONDS,
     NANOGPT_TEXT_CONCURRENCY,
+    NANOGPT_TEXT_FILTER_RETRIES,
     NANOGPT_THINKING_EXTRA_TOKENS,
     NANOGPT_VISION_MAX_SIDE,
     NanoGPTImageModel,
@@ -82,13 +87,17 @@ _QUOTA_WORDS = (
     "balance",
     "exhausted",
 )
+# 生成の終わり方(finish_reason)
+_FINISH_FILTERED = "content_filter"
+_FINISH_LENGTH = "length"
 
 
 class NanoGPTError(Exception):
     """NanoGPT との通信の失敗。
 
     kind: not_configured / unauthorized / quota_text / quota_image / rate_limited /
-          content_flagged / timeout / unreachable / http / invalid_response / empty
+          content_flagged / text_filtered / timeout / unreachable / http /
+          invalid_response / empty
     """
 
     def __init__(self, kind: str, message: str, *, status: int | None = None) -> None:
@@ -120,6 +129,10 @@ _FAILURE_HINTS: dict[str, str] = {
     "content_flagged": (
         "NanoGPT の内容フィルターが、この画像のプロンプトを受け付けませんでした。"
         "この生成では、枠も料金も使われていません。"
+    ),
+    "text_filtered": (
+        "NanoGPT の内容フィルターが、文章の生成を途中で止めました。"
+        "もう一度生成すると、最後まで書けることがあります。"
     ),
     "timeout": "NanoGPT の応答が時間内に返りませんでした。",
     "unreachable": "NanoGPT に接続できません。",
@@ -284,6 +297,12 @@ async def _request_json(
     raise NanoGPTError("rate_limited", "NanoGPT returned HTTP 429.", status=429)
 
 
+def _text_filtered_error() -> NanoGPTError:
+    return NanoGPTError(
+        "text_filtered", "NanoGPT stopped the text with a content filter."
+    )
+
+
 def _record_text_usage(model: str, usage: object) -> tuple[int, int, float]:
     """usage を台帳に積み、(入力トークン, 出力トークン, 請求額) を返す。"""
     data = usage if isinstance(usage, dict) else {}
@@ -304,6 +323,8 @@ async def chat(
     """文章を生成する(ストリームなし)。model を省くと設定画面で選んだモデル。
 
     temperature を省くと送らない(提供元の既定)。
+    内容フィルターに途中で止められたら NANOGPT_TEXT_FILTER_RETRIES 回までやり直し、
+    それでも止められたら NanoGPTError(text_filtered)。途中までの文章は返さない。
     """
     model_id = model or nanogpt_text_model().id
     payload: dict[str, Any] = {
@@ -314,33 +335,59 @@ async def chat(
     }
     if temperature is not None:
         payload["temperature"] = temperature
-    async with _slot("text"):
-        body = await _request_json(
-            "POST",
-            _CHAT_PATH,
-            payload=payload,
-            timeout=settings.nanogpt_text_timeout,
-            scope="text",
+    prompt_tokens = completion_tokens = 0
+    charged = 0.0
+    attempts = 1 + NANOGPT_TEXT_FILTER_RETRIES
+    for attempt in range(1, attempts + 1):
+        async with _slot("text"):
+            body = await _request_json(
+                "POST",
+                _CHAT_PATH,
+                payload=payload,
+                timeout=settings.nanogpt_text_timeout,
+                scope="text",
+            )
+        try:
+            choice = body["choices"][0]
+            raw_content = choice["message"]["content"]
+            finish_reason = choice.get("finish_reason")
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise NanoGPTError(
+                "invalid_response", "NanoGPT returned an unexpected response."
+            ) from exc
+        # 止められた回のぶんも使った量に数える
+        used = _record_text_usage(model_id, body.get("usage"))
+        prompt_tokens += used[0]
+        completion_tokens += used[1]
+        charged += used[2]
+        content = strip_reasoning(str(raw_content or ""))
+        if finish_reason == _FINISH_FILTERED:
+            logger.warning(
+                "NanoGPT text stopped by a content filter: model=%s attempt=%d/%d "
+                "chars=%d",
+                model_id,
+                attempt,
+                attempts,
+                len(content),
+            )
+            continue
+        if finish_reason == _FINISH_LENGTH:
+            logger.warning(
+                "NanoGPT text reached max_tokens: model=%s max_tokens=%s chars=%d",
+                model_id,
+                payload["max_tokens"],
+                len(content),
+            )
+        if not content:
+            raise NanoGPTError("empty", "NanoGPT returned an empty response.")
+        return NanoGPTChatResult(
+            content=content,
+            model=model_id,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            charged_usd=charged,
         )
-    try:
-        raw_content = body["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise NanoGPTError(
-            "invalid_response", "NanoGPT returned an unexpected response."
-        ) from exc
-    prompt_tokens, completion_tokens, charged = _record_text_usage(
-        model_id, body.get("usage")
-    )
-    content = strip_reasoning(str(raw_content or ""))
-    if not content:
-        raise NanoGPTError("empty", "NanoGPT returned an empty response.")
-    return NanoGPTChatResult(
-        content=content,
-        model=model_id,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-        charged_usd=charged,
-    )
+    raise _text_filtered_error()
 
 
 async def chat_stream(
@@ -355,6 +402,8 @@ async def chat_stream(
 
     429 のやり直しは、本文が届き始める前の 1 回だけ。
     temperature を省くと送らない(提供元の既定)。
+    内容フィルターに途中で止められたら、届いた分を流し終えてから
+    NanoGPTError(text_filtered) を送出する(やり直すかどうかは受け側が決める)。
     """
     model_id = model or nanogpt_text_model().id
     payload: dict[str, Any] = {
@@ -382,11 +431,14 @@ async def chat_stream(
                             await asyncio.sleep(wait)
                             continue
                         raise _http_error(resp.status_code, body, "text")
+                    finish_reason: object = None
+                    done = False
                     async for line in resp.aiter_lines():
                         if not line.startswith("data:"):
                             continue
                         data_str = line[5:].strip()
                         if data_str == "[DONE]":
+                            done = True
                             break
                         try:
                             data = json.loads(data_str)
@@ -399,10 +451,34 @@ async def chat_stream(
                             content = (choices[0].get("delta") or {}).get("content")
                             if content:
                                 yield content
+                            finish_reason = (
+                                choices[0].get("finish_reason") or finish_reason
+                            )
                         if data.get("usage"):
                             _, _, charged = _record_text_usage(model_id, data["usage"])
                             if on_usage is not None:
                                 on_usage(charged)
+                    # usage は finish_reason と同じか後のチャンクに載るので、読み終えてから判定する
+                    if finish_reason == _FINISH_FILTERED:
+                        logger.warning(
+                            "NanoGPT text stream stopped by a content filter: model=%s",
+                            model_id,
+                        )
+                        raise _text_filtered_error()
+                    if finish_reason == _FINISH_LENGTH:
+                        logger.warning(
+                            "NanoGPT text stream reached max_tokens: model=%s "
+                            "max_tokens=%s",
+                            model_id,
+                            payload["max_tokens"],
+                        )
+                    elif finish_reason is None and not done:
+                        # 途中で接続が切れたときの形。届いた分までを本文として扱う
+                        logger.warning(
+                            "NanoGPT text stream ended without a terminal marker: "
+                            "model=%s",
+                            model_id,
+                        )
                     return
             except httpx.RequestError as exc:
                 raise _transport_error(exc) from exc

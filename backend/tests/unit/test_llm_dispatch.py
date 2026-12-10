@@ -13,7 +13,13 @@ from PIL import Image
 from gateway.consts.lmstudio import LMSTUDIO_ADULT_CONTENT_NOTE
 from gateway.consts.nanogpt import NANOGPT_TEXT_TEMPERATURE
 from gateway.services import aux_text_routing, lmstudio_config, nanogpt_config
-from gateway.services.llm_service import LLMResult, LLMService, LLMServiceError
+from gateway.services.llm_service import (
+    LLMResult,
+    LLMService,
+    LLMServiceError,
+    LLMTextFilteredError,
+    filtered_text_raises,
+)
 from gateway.settings.config import settings
 from tests.support.lmstudio import GEMMA, FakeLMStudio
 from tests.support.nanogpt import API_KEY as NANOGPT_KEY
@@ -378,6 +384,49 @@ async def test_nanogpt_text_replaces_simplified_characters(service, nanogpt) -> 
     assert feeling.content == "鏡の中の自分に視線を向ける。皇后"
     assert text.content == feeling.content
     assert chunks == ["鏡の", "中"]
+
+
+async def test_nanogpt_stream_stopped_by_a_content_filter_ends_with_what_arrived(
+    service, nanogpt
+) -> None:
+    svc, _fakes = service
+    nanogpt.chat_finish_reasons = ["content_filter"]
+
+    # 作り直しの合図を画面へ送れない受け側では、届いた分までを本文にする
+    chunks = [chunk async for chunk in svc.generate_feeling_stream("sys", "user")]
+
+    assert chunks == ["こん", "にちは"]
+
+
+async def test_nanogpt_stream_stop_reaches_receivers_that_can_rewrite(
+    service, nanogpt
+) -> None:
+    svc, _fakes = service
+    nanogpt.chat_finish_reasons = ["content_filter"]
+    chunks: list[str] = []
+
+    with filtered_text_raises(), pytest.raises(LLMTextFilteredError) as excinfo:
+        async for chunk in svc.generate_feeling_stream("sys", "user"):
+            chunks.append(chunk)
+
+    # 届いた分を流し終えてから伝わる
+    assert chunks == ["こん", "にちは"]
+    assert "内容フィルター" in str(excinfo.value)
+
+
+async def test_nanogpt_text_that_keeps_being_stopped_fails_as_filtered(
+    service, nanogpt
+) -> None:
+    svc, _fakes = service
+    nanogpt.chat_finish_reasons = ["content_filter"] * 3
+
+    with pytest.raises(LLMTextFilteredError) as excinfo:
+        await svc.generate_feeling("sys", "user")
+
+    # 生成の受け側は、これまでどおり LLMServiceError として受けられる
+    assert isinstance(excinfo.value, LLMServiceError)
+    assert "内容フィルター" in str(excinfo.value)
+    assert nanogpt.count(NANOGPT_CHAT_PATH) == 3
 
 
 async def test_nanogpt_reads_images_with_the_vision_model(service, nanogpt) -> None:

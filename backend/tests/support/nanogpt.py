@@ -71,6 +71,11 @@ class FakeNanoGPT:
         self.chat_content: str | None = "OK"
         # 文章の応答を順に返す(尽きたら chat_content)
         self.chat_contents: list[str] = []
+        # 文章の応答の終わり方(finish_reason)を順に返す(尽きたら "stop")。
+        # None は、ストリームで終わりのチャンクを送らない(途中で切れた形)
+        self.chat_finish_reasons: list[str | None] = []
+        # ストリームの最後に [DONE] を送るか
+        self.stream_done = True
         self.chat_usage: dict[str, Any] = {
             "prompt_tokens": 1000,
             "completion_tokens": 500,
@@ -108,23 +113,35 @@ class FakeNanoGPT:
     def count(self, path: str) -> int:
         return sum(1 for request in self.requests if request.url.path == path)
 
+    def _next_finish_reason(self) -> str | None:
+        return self.chat_finish_reasons.pop(0) if self.chat_finish_reasons else "stop"
+
     def _stream_body(self) -> bytes:
-        lines = [
+        finish_reason = self._next_finish_reason()
+        lines: list[dict[str, Any]] = [
             {"choices": [{"index": 0, "delta": {"role": "assistant"}}]},
             *(
                 {"choices": [{"index": 0, "delta": {"content": piece}}]}
                 for piece in self.stream_pieces
             ),
-            # 実機と同じく、finish_reason の付いた最後のチャンクに usage が載る
-            {
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                "usage": self.chat_usage,
-            },
         ]
+        if finish_reason is not None:
+            # 実機と同じく、finish_reason の付いた最後のチャンクに usage が載る
+            # (内容フィルターに止められた回も同じ形)
+            lines.append(
+                {
+                    "choices": [
+                        {"index": 0, "delta": {}, "finish_reason": finish_reason}
+                    ],
+                    "usage": self.chat_usage,
+                }
+            )
         text = "".join(
             f"data: {json.dumps(line, ensure_ascii=False)}\n\n" for line in lines
         )
-        return (text + "data: [DONE]\n\n").encode()
+        if self.stream_done:
+            text += "data: [DONE]\n\n"
+        return text.encode()
 
     async def _handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -150,19 +167,22 @@ class FakeNanoGPT:
             content = (
                 self.chat_contents.pop(0) if self.chat_contents else self.chat_content
             )
-            return httpx.Response(
-                200,
-                json={
-                    "model": payload["model"],
-                    "choices": [
-                        {
-                            "message": {"role": "assistant", "content": content},
-                            "finish_reason": "stop",
-                        }
-                    ],
-                    "usage": self.chat_usage,
-                },
-            )
+            finish_reason = self._next_finish_reason()
+            chat_body: dict[str, Any] = {
+                "model": payload["model"],
+                "choices": [
+                    {
+                        "message": {"role": "assistant", "content": content},
+                        "finish_reason": finish_reason,
+                    }
+                ],
+                "usage": self.chat_usage,
+            }
+            if finish_reason == "content_filter":
+                # 実機(2026-12-10)は HTTP 200 のまま、そこまでの文章にこの印を付けて返す
+                chat_body["isPartial"] = True
+                chat_body["terminationReason"] = "content_filter"
+            return httpx.Response(200, json=chat_body)
         if path == IMAGE_PATH:
             item = self.image_item or {
                 "b64_json": base64.b64encode(jpeg_bytes()).decode()

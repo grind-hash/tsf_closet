@@ -29,6 +29,17 @@ export function useGameSSE() {
     onText: (chunk) => {
       game.appendFeelingText(chunk);
     },
+    onTextReset: () => {
+      game.clearFeelingText();
+    },
+    onTextFiltered: (message) => {
+      showNotification(
+        "warning",
+        t("gameplay.textFilteredTitle"),
+        message || undefined,
+        8000,
+      );
+    },
     onImage: async (_image, historyId, seed) => {
       const tempToken = resolvePendingToken();
       if (tempToken) {

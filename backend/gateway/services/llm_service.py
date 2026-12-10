@@ -12,7 +12,9 @@ from __future__ import annotations
 import base64
 import json
 import logging
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -47,6 +49,34 @@ logger = logging.getLogger(__name__)
 
 class LLMServiceError(RuntimeError):
     """LLMサービスエラー"""
+
+
+class LLMTextFilteredError(LLMServiceError):
+    """提供元の内容フィルターが、文章の生成を途中で止めた。
+
+    ストリームでは、届いた分を流し終えたあとに送出される。同じ入力でも回によって
+    通るので、受け側は届いた分を捨てて作り直せる。
+    """
+
+
+# ストリームの受け側が、内容フィルターによる中断を例外で受け取るか。
+# 既定(False)では、届いた分までを本文として終える(作り直しの合図を画面へ送れない受け側のため)
+_filtered_text_raises: ContextVar[bool] = ContextVar(
+    "filtered_text_raises", default=False
+)
+
+
+@contextmanager
+def filtered_text_raises() -> Iterator[None]:
+    """この中のストリーム生成は、内容フィルターに止められたら LLMTextFilteredError を送出する。
+
+    届いた文章を捨てて作り直せる受け側が使う。
+    """
+    token = _filtered_text_raises.set(True)
+    try:
+        yield
+    finally:
+        _filtered_text_raises.reset(token)
 
 
 @dataclass
@@ -733,6 +763,17 @@ _NANOGPT_NO_RETRY_KINDS = frozenset(
 )
 
 
+def _nanogpt_llm_error(exc: Exception) -> LLMServiceError:
+    """NanoGPT の失敗を、生成の受け側がそろって受けられる型にする。"""
+    from . import nanogpt_client
+
+    assert isinstance(exc, nanogpt_client.NanoGPTError)
+    message = nanogpt_client.failure_message(exc)
+    if exc.kind == "text_filtered":
+        return LLMTextFilteredError(message)
+    return LLMServiceError(message)
+
+
 class _NanoGPTTextClient:
     """NanoGPT。用途によらず設定画面で選んだ文章モデルを使う。
 
@@ -758,8 +799,7 @@ class _NanoGPTTextClient:
                 messages, model=model, max_tokens=max_tokens, temperature=temperature
             )
         except nanogpt_client.NanoGPTError as exc:
-            # 生成の受け側がそろって受けられる型にする
-            raise LLMServiceError(nanogpt_client.failure_message(exc)) from exc
+            raise _nanogpt_llm_error(exc) from exc
         return LLMResult(
             content=result.content,
             provider="nanogpt",
@@ -825,7 +865,7 @@ class _NanoGPTTextClient:
                 # 置き換えは 1 字ずつなので、届いた断片ごとに掛けてよい
                 yield normalize_japanese(piece)
         except nanogpt_client.NanoGPTError as exc:
-            raise LLMServiceError(nanogpt_client.failure_message(exc)) from exc
+            raise _nanogpt_llm_error(exc) from exc
 
     async def image_edit_prompt(
         self,
@@ -978,17 +1018,27 @@ class LLMService:
 
         Yields:
             テキストチャンク
+
+        Raises:
+            LLMTextFilteredError: filtered_text_raises の中で、提供元の内容フィルターに
+                途中で止められたとき(届いた分は流し終えている)
         """
         provider = resolve_text_provider(provider_override)
-        async for chunk in self._client_for(provider).stream(
-            system_prompt,
-            user_prompt,
-            model_override=novelai_model_override,
-            max_tokens=max_tokens,
-            usage_callback=usage_callback,
-            history=history,
-        ):
-            yield chunk
+        try:
+            async for chunk in self._client_for(provider).stream(
+                system_prompt,
+                user_prompt,
+                model_override=novelai_model_override,
+                max_tokens=max_tokens,
+                usage_callback=usage_callback,
+                history=history,
+            ):
+                yield chunk
+        except LLMTextFilteredError:
+            # 作り直せる受け側(filtered_text_raises)にだけ伝える。
+            # ほかの受け側では、届いた分までを本文として終える
+            if _filtered_text_raises.get():
+                raise
 
     async def generate_text(
         self,

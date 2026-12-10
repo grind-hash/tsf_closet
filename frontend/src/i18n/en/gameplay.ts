@@ -4,6 +4,7 @@ export const gameplay = {
   maskConfigured: "✓ Mask is configured",
   chatFetchFailed: "(Failed to fetch response)",
   chatNetworkError: "(A network error occurred)",
+  textFilteredTitle: "The text stopped partway",
   imageAlt: "Character image",
   anlasTitle: "Confirm additional Anlas usage",
   anlasCancel: "Cancel",

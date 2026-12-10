@@ -152,7 +152,12 @@ from .image_only_prompts import (
 from .image_paths import resolve_stored_image_path
 from .litellm_client import LiteLLMClientError
 from .llm_json import strip_code_fence
-from .llm_service import LLMServiceError, llm_service
+from .llm_service import (
+    LLMServiceError,
+    LLMTextFilteredError,
+    filtered_text_raises,
+    llm_service,
+)
 from .lmstudio_config import lmstudio_adult_note_scope
 from .memory_prompts import build_memory_priority_instruction
 from .preset_sessions import (
@@ -807,6 +812,8 @@ class _RequestTurnState:
     """心境ストリームの前に行った依頼評価の結果を、履歴保存まで運ぶ入れ物。"""
 
     evaluation: dict | None = None
+    # 評価を済ませたか(失敗も含む)。心境を作り直すときに評価をやり直さない
+    evaluated: bool = False
 
 
 @dataclass(frozen=True)
@@ -833,6 +840,9 @@ class _FeelingPrompt:
 
 # 心境の本文の長さの上限(本文を別の操作で書くときも同じ値にする)
 _FEELING_MAX_TOKENS = 1024
+# 提供元の内容フィルターに途中で止められた本文を書く回数(最初の 1 回を含む)。
+# 画面に出した文章を消して書き直すので、作り直しは 1 回だけにする
+_FILTERED_TEXT_ATTEMPTS = 2
 
 
 async def _no_text() -> AsyncGenerator[str, None]:
@@ -1746,6 +1756,9 @@ class GameService:
                 usage_callback=record_cost,
             ):
                 yield chunk
+        except LLMTextFilteredError:
+            # 内容フィルターによる中断は、作り直す受け側(_stream_parallel_turn)へ伝える
+            raise
         except (LLMServiceError, LiteLLMClientError) as e:
             logger.error(f"{error_context}: {e}")
             if language == "en":
@@ -2579,7 +2592,7 @@ class GameService:
 
     async def _stream_parallel_turn(
         self,
-        text_stream: AsyncIterator[str],
+        make_text_stream: Callable[[], AsyncIterator[str]],
         generate_image: Callable[[], Awaitable[tuple[bytes, float | None, int | None]]],
         result: _ParallelTurnResult,
         *,
@@ -2590,14 +2603,42 @@ class GameService:
 
         画像の結果（bytes / 料金 / seed / エラー）は `result` に入れる。
         `text_fallback` があれば LLM エラー時にその文言を 1 チャンクとして送る。
+
+        `make_text_stream` は呼ぶたびに新しいストリームを返す。提供元の内容フィルターに
+        途中で止められたら、`text_reset` を送って届いた分を捨て、1 回だけ作り直す。
+        作り直しも止められたら、届いた分を残して `text_filtered` を送る。
         """
         queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
 
         async def text_producer() -> None:
             try:
-                async for chunk in text_stream:
-                    result.text_chunks.append(chunk)
-                    await queue.put(StreamEvent(type="text", data={"chunk": chunk}))
+                with filtered_text_raises():
+                    for attempt in range(1, _FILTERED_TEXT_ATTEMPTS + 1):
+                        try:
+                            async for chunk in make_text_stream():
+                                result.text_chunks.append(chunk)
+                                await queue.put(
+                                    StreamEvent(type="text", data={"chunk": chunk})
+                                )
+                            break
+                        except LLMTextFilteredError as e:
+                            logger.warning(
+                                "%s text stopped by a content filter: attempt=%d/%d "
+                                "chars=%d",
+                                log_label,
+                                attempt,
+                                _FILTERED_TEXT_ATTEMPTS,
+                                len(result.text),
+                            )
+                            if attempt < _FILTERED_TEXT_ATTEMPTS:
+                                result.text_chunks.clear()
+                                await queue.put(StreamEvent(type="text_reset", data={}))
+                                continue
+                            await queue.put(
+                                StreamEvent(
+                                    type="text_filtered", data={"message": str(e)}
+                                )
+                            )
             except Exception as e:
                 logger.error(f"{log_label} text streaming error: {e}")
                 if text_fallback and isinstance(
@@ -2643,7 +2684,7 @@ class GameService:
             event = await queue.get()
             if event is None:
                 break
-            if event.type == "text":
+            if event.type in ("text", "text_reset", "text_filtered"):
                 yield event
             elif event.type == "_text_done":
                 text_done = True
@@ -3041,14 +3082,18 @@ class GameService:
 
         # テキストと画像を並列生成
         result = _ParallelTurnResult()
-        async for event in self._stream_parallel_turn(
-            _no_text()
-            if pending_text is not None
-            else llm_service.generate_feeling_stream(
+
+        def make_text_stream() -> AsyncIterator[str]:
+            if pending_text is not None:
+                return _no_text()
+            return llm_service.generate_feeling_stream(
                 system_prompt=act_system,
                 user_prompt=act_user,
                 novelai_model_override=ctx.novelai_text_model,
-            ),
+            )
+
+        async for event in self._stream_parallel_turn(
+            make_text_stream,
             generate_scene_image,
             result,
             text_fallback="(行動テキスト生成に失敗しました)",
@@ -3478,22 +3523,24 @@ class GameService:
                     "instruction": ctx.original_instruction,
                     **self._request_look_args(ctx, feeling_kwargs),
                 }
-            text_stream = _no_text()
-        elif session_request is not None:
-            text_stream = self._request_feeling_stream(
-                ctx,
-                session_request,
-                request_turn,
-                current_look=after_desc,
-                feeling_kwargs=feeling_kwargs,
-            )
-        else:
-            text_stream = self._transformation_feeling_stream(ctx, **feeling_kwargs)
+
+        def make_text_stream() -> AsyncIterator[str]:
+            if pending_text is not None:
+                return _no_text()
+            if session_request is not None:
+                return self._request_feeling_stream(
+                    ctx,
+                    session_request,
+                    request_turn,
+                    current_look=after_desc,
+                    feeling_kwargs=feeling_kwargs,
+                )
+            return self._transformation_feeling_stream(ctx, **feeling_kwargs)
 
         # 4. 真の並列処理: テキストは到着順に送り、画像は完了を待つ
         result = _ParallelTurnResult()
         async for event in self._stream_parallel_turn(
-            text_stream,
+            make_text_stream,
             generate_after_image,
             result,
             text_fallback=None,
@@ -4070,14 +4117,16 @@ class GameService:
                 error,
             )
             previous = None
-        state.evaluation = await session_request_service.evaluate_turn(
-            session_request,
-            current_look=current_look,
-            instruction=ctx.original_instruction,
-            language=ctx.language,
-            novelai_model=ctx.novelai_text_model,
-            **self._request_look_args(ctx, feeling_kwargs),
-        )
+        if not state.evaluated:
+            state.evaluation = await session_request_service.evaluate_turn(
+                session_request,
+                current_look=current_look,
+                instruction=ctx.original_instruction,
+                language=ctx.language,
+                novelai_model=ctx.novelai_text_model,
+                **self._request_look_args(ctx, feeling_kwargs),
+            )
+            state.evaluated = True
         async for chunk in self._transformation_feeling_stream(
             ctx,
             **feeling_kwargs,

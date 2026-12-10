@@ -21,10 +21,11 @@ import pytest
 from gateway.models import SessionStats
 from gateway.services import aux_text_routing, nanogpt_config
 from gateway.services import game_service as gs_module
+from gateway.services import llm_service as llm_module
 from gateway.services import novelai_generation_guard as novelai_guard
 from gateway.services.achievements import AchievementStats
 from gateway.services.game_service import GameService
-from gateway.services.llm_service import LLMServiceError
+from gateway.services.llm_service import LLMServiceError, LLMTextFilteredError
 from gateway.settings.config import settings
 
 SESSION_ID = "session-char"
@@ -1455,3 +1456,121 @@ async def test_salon_experience_action_turn_is_framed_as_the_salon_dream(
     assert (
         "keeps the outfit of their current look" in repr(harness.text_calls)
     ) is framed
+
+
+# ---------------------------------------------------------------------------
+# 提供元の内容フィルターに途中で止められた本文の書き直し
+# ---------------------------------------------------------------------------
+
+
+def _filtered_feeling(monkeypatch, harness: Harness, attempts: list[list[str]]):
+    """心境のストリームを、内容フィルターに止められる回のある偽物に差し替える。
+
+    attempts の各要素がその回に届く断片。最後の要素以外の回は、断片を流したあと止められる。
+    止める回数を attempts と同じにしたいときは、末尾に None を置く。
+    """
+    opted_in: list[bool] = []
+    plan = list(attempts)
+
+    async def fake_feeling_stream(**kwargs: Any):
+        harness.feeling_calls.append(kwargs)
+        opted_in.append(llm_module._filtered_text_raises.get())
+        chunks = plan.pop(0)
+        for chunk in chunks:
+            yield chunk
+        if plan:
+            raise LLMTextFilteredError("NanoGPT の内容フィルターが止めました。")
+
+    monkeypatch.setattr(
+        gs_module.llm_service, "generate_feeling_stream", fake_feeling_stream
+    )
+    return opted_in
+
+
+@pytest.mark.asyncio
+async def test_dress_up_rewrites_feeling_stopped_by_a_content_filter(
+    monkeypatch,
+) -> None:
+    store = FakeSessionStore()
+    harness = _build(monkeypatch, store=store)
+    opted_in = _filtered_feeling(
+        monkeypatch, harness, [["途中まで"], ["書き直した", "心境"]]
+    )
+
+    events = await _run(harness)
+
+    # 届いた分を消す合図を挟んで、最初から流し直す
+    assert _types(events)[:4] == ["text", "text_reset", "text", "text"]
+    assert "text_filtered" not in _types(events)
+    assert "error" not in _types(events)
+    assert _one(events, "complete").data["feeling_text"] == "書き直した心境"
+    assert store.calls_of("add_history")[0]["feeling_text"] == "書き直した心境"
+    # 中断を例外で受け取ると伝えたうえで、2 回だけ生成する
+    assert opted_in == [True, True]
+
+
+@pytest.mark.asyncio
+async def test_dress_up_keeps_what_arrived_when_the_rewrite_is_stopped_too(
+    monkeypatch,
+) -> None:
+    store = FakeSessionStore()
+    harness = _build(monkeypatch, store=store)
+    _filtered_feeling(monkeypatch, harness, [["途中まで"], ["また途中"], []])
+
+    events = await _run(harness)
+
+    assert _types(events)[:4] == ["text", "text_reset", "text", "text_filtered"]
+    assert "内容フィルター" in _one(events, "text_filtered").data["message"]
+    # 作り直しは 1 回だけ。2 回目に届いた分を本文として残し、手番は成立させる
+    assert len(harness.feeling_calls) == 2
+    assert "error" not in _types(events)
+    assert _one(events, "complete").data["feeling_text"] == "また途中"
+    assert store.calls_of("add_history")[0]["feeling_text"] == "また途中"
+
+
+@pytest.mark.asyncio
+async def test_request_mode_rewrite_does_not_evaluate_the_turn_twice(
+    monkeypatch,
+) -> None:
+    store = FakeSessionStore(session_request=_SESSION_REQUEST)
+    harness = _build(monkeypatch, store=store)
+    evaluation = {
+        "satisfaction": 60,
+        "fit": "partial",
+        "met_preference_ids": ["p1"],
+        "hint": "",
+    }
+    evaluate = AsyncMock(return_value=evaluation)
+    monkeypatch.setattr(gs_module.session_request_service, "evaluate_turn", evaluate)
+    monkeypatch.setattr(
+        gs_module.session_request_service,
+        "get_request_view",
+        AsyncMock(return_value={"wish": _SESSION_REQUEST["wish"]}),
+    )
+    _filtered_feeling(monkeypatch, harness, [["途中まで"], ["書き直した心境"]])
+
+    events = await _run(harness)
+
+    assert _types(events)[:3] == ["text", "text_reset", "text"]
+    assert evaluate.await_count == 1
+    assert store.calls_of("add_history")[0]["feeling_text"] == "書き直した心境"
+    assert store.calls_of("add_history")[0]["request_evaluation"] == evaluation
+
+
+@pytest.mark.asyncio
+async def test_action_turn_rewrites_text_stopped_by_a_content_filter(
+    monkeypatch,
+) -> None:
+    store = FakeSessionStore(
+        latest_history=SimpleNamespace(
+            after_description="current look", feeling_text="", instruction="x"
+        ),
+    )
+    harness = _build(monkeypatch, store=store)
+    _filtered_feeling(monkeypatch, harness, [["途中まで"], ["書き直した行動"]])
+
+    events = await _run(harness, instruction="街を歩く", instruction_type="action")
+
+    assert _types(events)[:3] == ["text", "text_reset", "text"]
+    assert "error" not in _types(events)
+    assert store.calls_of("add_history")[0]["feeling_text"] == "書き直した行動"
