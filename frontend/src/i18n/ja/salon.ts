@@ -346,7 +346,7 @@ export const salon = {
     sharedNote:
       "通常プレイの右パネルと同じ設定です。ここで変えると通常プレイにも反映されます。次の施術から効きます。",
     otherProviderNote:
-      "画像の生成元が NovelAI ではないため、画像の設定は効きません。生成元は設定画面で変えられます。",
+      "画像の生成元が NovelAI ではないため、画像の設定は効きません。生成元は設定ファイル（config.env）で決まります。",
     modelSfwInUse:
       "このお客様は全年齢で描くため、「{{label}}」のモデルを使います。",
     modelNsfwInUse:

@@ -15,24 +15,24 @@ export interface NanogptSettingsData {
   textModel: string | null;
   /** 選んでいる画像モデルの ID。取得前は null */
   imageModel: string | null;
-  /** 保存している最中 */
-  saving: boolean;
+  /** 保存している最中のモデルの種類。保存していなければ null */
+  saving: NanogptModelKind | null;
   /** 直近の保存が失敗した */
   saveFailed: boolean;
   selectTextModel: (id: string) => void;
   selectImageModel: (id: string) => void;
 }
 
-type ModelKind = "text" | "image";
+export type NanogptModelKind = "text" | "image";
 
 export function useNanogptSettings(): NanogptSettingsData {
   const { state, syncNanogptStatus, nanogpt } = useSettings();
   const [models, setModels] = useState<NanogptModels | null>(null);
   // 保存の応答が返るまでのあいだ、選んだ値を先に見せる
-  const [pending, setPending] = useState<Partial<Record<ModelKind, string>>>(
-    {},
-  );
-  const [saving, setSaving] = useState(false);
+  const [pending, setPending] = useState<
+    Partial<Record<NanogptModelKind, string>>
+  >({});
+  const [saving, setSaving] = useState<NanogptModelKind | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
   // 同意が要るかは、バックエンドの設定を読み込むまで分からない
   const canLoadModels = state.userSettingsLoaded && !nanogpt.consentRequired;
@@ -61,9 +61,9 @@ export function useNanogptSettings(): NanogptSettingsData {
   }, [canLoadModels, loadModels]);
 
   const select = useCallback(
-    async (kind: ModelKind, id: string) => {
+    async (kind: NanogptModelKind, id: string) => {
       setPending((current) => ({ ...current, [kind]: id }));
-      setSaving(true);
+      setSaving(kind);
       setSaveFailed(false);
       try {
         const saved = await updateUserSettings(
@@ -84,7 +84,7 @@ export function useNanogptSettings(): NanogptSettingsData {
           setPending((current) =>
             current[kind] === id ? { ...current, [kind]: undefined } : current,
           );
-          setSaving(false);
+          setSaving((current) => (current === kind ? null : current));
         }
       }
     },

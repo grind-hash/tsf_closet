@@ -233,10 +233,17 @@ export const settings = {
       "API キーは、設定ファイル（config.env）の NANOGPT_API_KEY に書きます。",
     statusUnset: "API キーが未設定です",
     statusUnsetDesc: "下の手順を済ませると使えるようになります。",
+    statusNotUsed: "NanoGPT は使っていません",
+    statusNotUsedDesc:
+      "API キーは未設定です。使うときは、下の手順で準備します。",
+    statusProblem: "NanoGPT で生成できない状態です",
+    statusProblemDesc: "理由は下に表示しています。",
     statusInUse: "NanoGPT で生成しています",
     statusInUseDesc: "利用状況は、各画面の上端にも表示します。",
     statusNotInUse: "API キーは設定済みです",
     statusNotInUseDesc:
+      "いまの構成では NanoGPT で生成していません。補助の生成だけを NanoGPT で行うときは、「補助の文章生成」の送り先に NanoGPT を選びます。",
+    statusNotInUseCombinedDesc:
       "いまの構成では NanoGPT で生成していません。下の手順で、文章をすべて NanoGPT で作る使い方（推奨）に切り替えられます。補助の生成だけを NanoGPT で行うときは、「補助の文章生成」の送り先に NanoGPT を選びます。",
     combinedTitle: "文章をすべて NanoGPT で作る（推奨の使い方）",
     combinedIntro:
@@ -252,6 +259,7 @@ export const settings = {
     usageCost: "料金",
     usageCostValue: "従量課金なら約 {{reference}}／請求 {{charged}}",
     usageUnknown: "読めていません",
+    usageLoading: "読み込み中…",
     keyKind: "API キーの種類",
     keySubscriptionOnly:
       "Subscription only（枠を使い切っても残高から支払われません）",
@@ -259,6 +267,9 @@ export const settings = {
     keyOverflowWarning:
       "この API キーは、サブスクリプションの枠を使い切ると NanoGPT の残高から支払われます。枠を超えた請求を避けたいときは、NanoGPT で「Subscription only」の API キーを作り直し、NANOGPT_API_KEY を書き換えてください。",
     refresh: "利用状況を読み直す",
+    refreshing: "読み直しています…",
+    refreshDone: "{{time}} 時点の数字です。",
+    refreshFailed: "読み直せませんでした。少し待ってからお試しください。",
     restartStep:
       "TSF Closet を起動し直し、このページを読み込み直します。上の表示が「API キーは設定済みです」か「NanoGPT で生成しています」になれば準備は完了です。",
     textModel: "文章モデル",
@@ -284,6 +295,7 @@ export const settings = {
     imageNotInUse:
       "いまの構成では NanoGPT で画像を生成していないため、この設定は効きません。",
     saveFailed: "保存できませんでした。もう一度選び直してください。",
+    saving: "保存しています…",
   },
   auxTextProvider: "補助の文章生成",
   auxTextProviderDesc:
@@ -562,7 +574,7 @@ export const settings = {
     "画像生成時に複数のキャラクターを表示できるようにします。ONにすると、指示に基づいてLLMが人数を自動判断します。",
   historyLookbackCount: "履歴遡及件数",
   historyLookbackCountDesc:
-    "プロンプト生成時に参照する直近の履歴件数（5〜20）。多いほど一貫性が増しますが、トークン消費が増えます。",
+    "プロンプト生成時に参照する直近の履歴件数（5〜40、既定 15）。多いほど一貫性が増しますが、トークン消費が増えます。",
   historyLookbackTargets: "履歴遡及を利用する対象",
   historyLookbackTargetsDesc:
     "選択した操作のプロンプトに、指定件数の直近の指示・発言を反映します。",

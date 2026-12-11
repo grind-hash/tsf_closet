@@ -192,6 +192,7 @@ from .identity_signature import (
 )
 from .image_generation import image_service
 from .image_paths import resolve_stored_image_path
+from .litellm_client import LiteLLMClientError
 from .llm_json import (
     SECTION_MARKER,
     JsonSectionStream,
@@ -202,7 +203,7 @@ from .llm_json import (
     salvage_json_objects,
     validate_optional_json,
 )
-from .llm_service import llm_service
+from .llm_service import LLMServiceError, llm_service
 from .lmstudio_config import lmstudio_adult_note_scope
 from .nanogpt_config import nanogpt_image_model, nanogpt_image_model_edits
 from .nanogpt_image_prompt import build_nanogpt_image_prompt
@@ -504,6 +505,13 @@ class AdventureError(RuntimeError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
+
+
+def _narrative_failed_message(language: str) -> str:
+    """本文の生成に失敗し、利用者向けの理由が無いときの文。"""
+    if language == "en":
+        return "Could not generate the story text. Please try again."
+    return "本文を生成できませんでした。もう一度お試しください。"
 
 
 _StructuredOutputT = TypeVar("_StructuredOutputT", bound=BaseModel)
@@ -5833,7 +5841,7 @@ The objective must name a concrete target and an observable end condition that c
             if single_call
             else ""
         )
-        async for chunk in llm_service.generate_feeling_stream(
+        stream = llm_service.generate_feeling_stream(
             self._narrative_system_prompt(
                 run.language,
                 narration_voice=contexts.narration_voice,
@@ -5850,15 +5858,25 @@ The objective must name a concrete target and an observable end condition that c
             provider_override=resolve_text_provider(),
             novelai_model_override=run.text_model,
             usage_callback=record_cost,
-        ):
-            if not chunk:
-                continue
-            if sections is not None:
-                chunk = sections.feed(chunk)
+        )
+        try:
+            async for chunk in stream:
                 if not chunk:
                     continue
-            narrative += chunk
-            yield {"event": "narrative_chunk", "data": {"chunk": chunk}}
+                if sections is not None:
+                    chunk = sections.feed(chunk)
+                    if not chunk:
+                        continue
+                narrative += chunk
+                yield {"event": "narrative_chunk", "data": {"chunk": chunk}}
+        except (LLMServiceError, LiteLLMClientError) as error:
+            # 受け側(ルーター)が画面へ出せるのは AdventureError だけ
+            logger.error("Adventure narrative stream failed: %s", error)
+            raise AdventureError(
+                "narrative_failed",
+                getattr(error, "user_message", None)
+                or _narrative_failed_message(run.language),
+            ) from error
         if sections is not None:
             held = sections.flush()
             if held:

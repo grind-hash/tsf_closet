@@ -139,6 +139,10 @@ describe("NanoGptSettingsSection", () => {
       "いまの絵を元に描き変えられるのは Qwen Image だけです。",
     );
     expect(section.textContent).toContain("次の生成から使います");
+    // NovelAI 画像設定の欄が出ない理由を添える
+    expect(
+      screen.getByTestId("right-panel-novelai-unavailable").textContent,
+    ).toContain("NovelAI で絵を描く構成で使えます");
   });
 
   it("画像モデルを選ぶと保存し、保存後の設定を SettingsContext へ映す", async () => {
@@ -214,6 +218,7 @@ describe("NanoGptSettingsSection", () => {
     expect(section.textContent).not.toContain("描き変えられるのは");
     expect(section.textContent).not.toContain("絵を読");
     expect(section.textContent).toContain("次の生成から使います");
+    expect(screen.queryByTestId("right-panel-novelai-unavailable")).toBeNull();
   });
 
   it("バックエンドの設定を読み込むまで、モデルの一覧を読まない", async () => {

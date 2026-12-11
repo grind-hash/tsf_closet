@@ -40,6 +40,9 @@ export function useGameSSE() {
         8000,
       );
     },
+    onTextError: (message) => {
+      showNotification("warning", t("gameplay.textErrorTitle"), message, 8000);
+    },
     onImage: async (_image, historyId, seed) => {
       const tempToken = resolvePendingToken();
       if (tempToken) {

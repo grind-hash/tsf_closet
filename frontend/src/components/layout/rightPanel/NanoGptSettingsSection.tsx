@@ -12,8 +12,15 @@ import {
  * NanoGPT のモデルの選択(文章か画像を NanoGPT で生成する構成で出す)。
  * 設定画面「NanoGPT」と同じ値を編集し、選んだモデルは次の生成から使う。
  * 画像モデルの欄は、画像を NanoGPT で描く構成のときだけ出す(絵だけ NovelAI で描く構成では出さない)。
+ * 画像を NanoGPT で描く構成では「NovelAI 画像設定」の欄が出ないので、その理由も添える。
+ * サロンの ⚙ でも使う(サロンは NovelAI の設定が効かないことを自前で伝えるので novelaiNote を切る)。
  */
-export default function NanoGptSettingsSection() {
+export default function NanoGptSettingsSection({
+  novelaiNote = true,
+}: {
+  /** 画像を NanoGPT で描く構成で、NovelAI 画像設定が使えないことを添えるか */
+  novelaiNote?: boolean;
+}) {
   const { t } = useTranslation();
   const { state } = useSettings();
   const data = useNanogptSettings();
@@ -69,6 +76,14 @@ export default function NanoGptSettingsSection() {
       <small className="right-panel__hint">
         {t("rightPanel.nanogptModelsHint")}
       </small>
+      {drawsImages && novelaiNote && (
+        <small
+          className="right-panel__hint"
+          data-testid="right-panel-novelai-unavailable"
+        >
+          {t("rightPanel.novelaiSettingsUnavailable")}
+        </small>
+      )}
     </section>
   );
 }

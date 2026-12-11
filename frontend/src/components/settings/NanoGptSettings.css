@@ -36,6 +36,12 @@
   color: #ef8a8a;
 }
 
+.nanogpt-settings__saving {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 /* 項目の中は gap で間隔を取るので、注記の上の余白は重ねない */
 .nanogpt-settings > .settings-screen__item-note {
   margin: 0;

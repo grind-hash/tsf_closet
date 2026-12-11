@@ -48,7 +48,21 @@ logger = logging.getLogger(__name__)
 
 
 class LLMServiceError(RuntimeError):
-    """LLMサービスエラー"""
+    """LLMサービスエラー
+
+    user_message: 画面にそのまま出せる失敗の理由(利用者向けに書いた文だけ)。
+    retryable: やり直すと結果が変わりうるか(キーの誤りや枠切れは False)。
+    """
+
+    def __init__(
+        self,
+        *args: object,
+        user_message: str | None = None,
+        retryable: bool = True,
+    ) -> None:
+        super().__init__(*args)
+        self.user_message = user_message
+        self.retryable = retryable
 
 
 class LLMTextFilteredError(LLMServiceError):
@@ -77,6 +91,37 @@ def filtered_text_raises() -> Iterator[None]:
         yield
     finally:
         _filtered_text_raises.reset(token)
+
+
+# 本文の生成の失敗を定型文に置き換えたときの、利用者向けの理由の控え
+_text_failure_notices: ContextVar[list[str] | None] = ContextVar(
+    "text_failure_notices", default=None
+)
+
+
+@contextmanager
+def collect_text_failures() -> Iterator[list[str]]:
+    """この中で本文を定型文に置き換えた失敗の、利用者向けの理由を集める。
+
+    定型文の本文とは別に、理由を画面へ知らせる受け側が使う。
+    """
+    notices: list[str] = []
+    token = _text_failure_notices.set(notices)
+    try:
+        yield notices
+    finally:
+        _text_failure_notices.reset(token)
+
+
+def note_text_failure(error: BaseException) -> None:
+    """本文を定型文に置き換えた失敗のうち、利用者向けの理由があるものを控える。
+
+    collect_text_failures の外では何もしない。
+    """
+    notices = _text_failure_notices.get()
+    message = getattr(error, "user_message", None)
+    if notices is not None and message and message not in notices:
+        notices.append(message)
 
 
 @dataclass
@@ -770,8 +815,12 @@ def _nanogpt_llm_error(exc: Exception) -> LLMServiceError:
     assert isinstance(exc, nanogpt_client.NanoGPTError)
     message = nanogpt_client.failure_message(exc)
     if exc.kind == "text_filtered":
-        return LLMTextFilteredError(message)
-    return LLMServiceError(message)
+        return LLMTextFilteredError(message, user_message=message)
+    return LLMServiceError(
+        message,
+        user_message=message,
+        retryable=exc.kind not in _NANOGPT_NO_RETRY_KINDS,
+    )
 
 
 class _NanoGPTTextClient:
@@ -1245,7 +1294,7 @@ class LLMService:
                     logger.warning("NanoGPT prompt image unreadable: %s", exc)
             result = await nanogpt_client.chat(build_chat_messages(system, user_prompt))
         except nanogpt_client.NanoGPTError as exc:
-            raise LLMServiceError(nanogpt_client.failure_message(exc)) from exc
+            raise _nanogpt_llm_error(exc) from exc
         record_cost(result.charged_usd)
         return result.content.strip()
 

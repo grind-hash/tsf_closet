@@ -76,9 +76,9 @@ class User(Base):
     tts_output_format: Mapped[str] = mapped_column(
         String, default="wav", nullable=False, server_default="wav"
     )
-    # プロンプト生成時に参照する履歴件数（5..20）
+    # プロンプト生成時に参照する履歴件数（5..40）
     history_lookback_count: Mapped[int] = mapped_column(
-        Integer, default=10, nullable=False, server_default="10"
+        Integer, default=15, nullable=False, server_default="15"
     )
     # NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか。既定の 0 は
     # 1 回の操作で 1 枚(services/novelai_generation_guard を参照)

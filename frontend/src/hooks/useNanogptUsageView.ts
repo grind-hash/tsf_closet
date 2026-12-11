@@ -93,6 +93,14 @@ export function useNanogptUsageView(): NanogptUsageView {
       notices.push({ kind: "error", text: t("gameplay.nanogptInactive") });
     } else if (usage && usage.fetched_at === null && usage.error) {
       notices.push({ kind: "warning", text: t("gameplay.nanogptUnavailable") });
+    } else if (usage && usage.fetched_at !== null && usage.error) {
+      // 読み直しに失敗し、前に読めた数字を出している
+      notices.push({
+        kind: "warning",
+        text: t("gameplay.nanogptStale", {
+          time: formatNanogptResetTime(usage.fetched_at * 1000),
+        }),
+      });
     }
     // 残高からも支払えるキーでは、枠を使い切ったあとも生成が続き、料金がかかる
     const overflow = usage?.subscription_only === false;

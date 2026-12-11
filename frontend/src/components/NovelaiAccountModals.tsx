@@ -45,7 +45,7 @@ export default function NovelaiAccountModals({
   check: NovelaiAccountCheck;
 }) {
   const { t } = useTranslation();
-  const { state: settingsState } = useSettings();
+  const { state: settingsState, nanogpt } = useSettings();
 
   return (
     <>
@@ -67,9 +67,12 @@ export default function NovelaiAccountModals({
         />
       )}
 
-      {/* NovelAI APIキー利用同意モーダル */}
-      {check.showConsent && (
+      {/* NovelAI APIキー利用同意モーダル。NanoGPT の同意と重ねると、下に隠れた方へ
+          キー操作が届くので、NanoGPT の同意が済んでから出す */}
+      {check.showConsent && !nanogpt.consentRequired && (
         <ApiKeyConsentModal
+          // 文章を NanoGPT で生成する構成では、NovelAI のキーは絵にだけ使う
+          scope={settingsState.nanogptTextInUse ? "imageOnly" : "all"}
           onConsent={check.acceptConsent}
           onDecline={check.declineConsent}
         />

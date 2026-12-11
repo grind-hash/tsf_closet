@@ -7,6 +7,9 @@ export const apiKeyConsent = {
     "Used to determine your Opus plan status and display the current Anlas balance",
   usageImageTitle: "Image Generation",
   usageImageDesc: "Generates transformation images of your character",
+  // 文章を NanoGPT で生成し、NovelAI では絵だけを描く構成
+  usageImageOnlyDesc:
+    "Generates transformation images of your character. Text is generated with NanoGPT, so the key is not used for NovelAI text generation",
   usageTextTitle: "Text Generation",
   usageTextDesc:
     "Generates mood text, dialogue, self-mode character personality text, and image prompts",

@@ -28,6 +28,8 @@ export const rightPanel = {
   nanogptModels: "NanoGPT Models",
   nanogptModelsHint:
     "The selected models are used from the next generation. This is the same setting as “NanoGPT” on the settings screen, which has the details.",
+  novelaiSettingsUnavailable:
+    "NovelAI image settings such as the direct prompt, the negative prompt and precise reference images are available when NovelAI draws the images.",
   nanogptImageModelHint:
     "Only {{model}} can redraw from the current image. The other models read the current image to write the prompt for the next one. How adult content is handled depends on the model.",
   directPrompt: "Direct Prompt:",

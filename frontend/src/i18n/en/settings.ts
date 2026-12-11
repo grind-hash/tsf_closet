@@ -235,10 +235,17 @@ export const settings = {
       "The API key goes in NANOGPT_API_KEY in the config file (config.env).",
     statusUnset: "The API key is not set",
     statusUnsetDesc: "It becomes available once you finish the steps below.",
+    statusNotUsed: "NanoGPT is not in use",
+    statusNotUsedDesc:
+      "The API key is not set. To use NanoGPT, follow the steps below.",
+    statusProblem: "NanoGPT cannot generate right now",
+    statusProblemDesc: "The reason is shown below.",
     statusInUse: "Generating with NanoGPT",
     statusInUseDesc: "Usage is also shown at the top of each screen.",
     statusNotInUse: "The API key is set",
     statusNotInUseDesc:
+      'The current setup does not generate with NanoGPT. To use NanoGPT for auxiliary generation only, choose NanoGPT as the provider under "Auxiliary text generation".',
+    statusNotInUseCombinedDesc:
       'The current setup does not generate with NanoGPT. The steps below switch to the recommended setup, where NanoGPT generates all text. To use NanoGPT for auxiliary generation only, choose NanoGPT as the provider under "Auxiliary text generation".',
     combinedTitle: "Generate all text with NanoGPT (recommended setup)",
     combinedIntro:
@@ -254,6 +261,7 @@ export const settings = {
     usageCost: "Cost",
     usageCostValue: "Pay-as-you-go: about {{reference}} / Charged {{charged}}",
     usageUnknown: "Not available",
+    usageLoading: "Loading…",
     keyKind: "API key type",
     keySubscriptionOnly:
       "Subscription only (nothing is paid from your balance even after the allowance runs out)",
@@ -261,6 +269,9 @@ export const settings = {
     keyOverflowWarning:
       "With this API key, generation is paid from your NanoGPT balance once the subscription allowance runs out. To avoid charges beyond the allowance, create a “Subscription only” API key on NanoGPT and replace NANOGPT_API_KEY.",
     refresh: "Reload usage",
+    refreshing: "Reloading…",
+    refreshDone: "Numbers as of {{time}}.",
+    refreshFailed: "Could not reload. Please wait a moment and try again.",
     restartStep:
       "Restart TSF Closet and reload this page. Setup is finished when the status above says “The API key is set” or “Generating with NanoGPT”.",
     textModel: "Text model",
@@ -285,6 +296,7 @@ export const settings = {
     imageNotInUse:
       "The current setup does not generate images with NanoGPT, so this setting has no effect.",
     saveFailed: "Could not save. Please choose again.",
+    saving: "Saving…",
   },
   auxTextProvider: "Auxiliary text generation",
   auxTextProviderDesc:
@@ -567,7 +579,7 @@ export const settings = {
     "Allow multiple characters in generated images. When enabled, the LLM determines the number of characters based on your instructions.",
   historyLookbackCount: "History Lookback Count",
   historyLookbackCountDesc:
-    "Number of recent history entries referenced when building prompts (5-20). Higher values improve consistency but consume more tokens.",
+    "Number of recent history entries referenced when building prompts (5-40, default 15). Higher values improve consistency but consume more tokens.",
   historyLookbackTargets: "Use History Lookback For",
   historyLookbackTargetsDesc:
     "Include the configured number of recent instructions and messages in prompts for the selected operations.",

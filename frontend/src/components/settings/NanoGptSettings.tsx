@@ -9,8 +9,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../contexts/SettingsContext";
-import type { NanogptSettingsData } from "../../hooks/useNanogptSettings";
+import type {
+  NanogptModelKind,
+  NanogptSettingsData,
+} from "../../hooks/useNanogptSettings";
 import { useNanogptUsageView } from "../../hooks/useNanogptUsageView";
+import { formatNanogptResetTime } from "../../utils/nanogptUsage";
 import {
   NanoGptImageModelSelect,
   NanoGptTextModelSelect,
@@ -29,11 +33,74 @@ interface NanoGptItemProps {
   data: NanogptSettingsData;
 }
 
+/** 「利用状況を読み直す」の状態 */
+type RefreshState = "idle" | "busy" | "failed";
+
+type StatusText =
+  | "statusNotUsed"
+  | "statusNotUsedDesc"
+  | "statusNotInUse"
+  | "statusNotInUseDesc"
+  | "statusNotInUseCombinedDesc"
+  | "statusUnset"
+  | "statusUnsetDesc"
+  | "statusProblem"
+  | "statusProblemDesc"
+  | "statusInUse"
+  | "statusInUseDesc";
+type StatusKey = `settings.nanogpt.${StatusText}`;
+
+/** 帯の色・見出し・説明。赤は「使う構成なのに生成できない」ときだけ */
+function statusBanner(
+  configured: boolean,
+  inUse: boolean,
+  hasError: boolean,
+  showCombinedSetup: boolean,
+): { variant: "error" | "ready" | "idle"; title: StatusKey; sub: StatusKey } {
+  if (!inUse) {
+    if (!configured) {
+      return {
+        variant: "idle",
+        title: "settings.nanogpt.statusNotUsed",
+        sub: "settings.nanogpt.statusNotUsedDesc",
+      };
+    }
+    return {
+      variant: "idle",
+      title: "settings.nanogpt.statusNotInUse",
+      // 切り替えの手順は、絵を NovelAI で描く構成のときだけ出す
+      sub: showCombinedSetup
+        ? "settings.nanogpt.statusNotInUseCombinedDesc"
+        : "settings.nanogpt.statusNotInUseDesc",
+    };
+  }
+  if (!configured) {
+    return {
+      variant: "error",
+      title: "settings.nanogpt.statusUnset",
+      sub: "settings.nanogpt.statusUnsetDesc",
+    };
+  }
+  if (hasError) {
+    return {
+      variant: "error",
+      title: "settings.nanogpt.statusProblem",
+      sub: "settings.nanogpt.statusProblemDesc",
+    };
+  }
+  return {
+    variant: "ready",
+    title: "settings.nanogpt.statusInUse",
+    sub: "settings.nanogpt.statusInUseDesc",
+  };
+}
+
 export function NanoGptStatusItem() {
   const { t } = useTranslation();
   const { state, nanogpt } = useSettings();
   const view = useNanogptUsageView();
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [refreshState, setRefreshState] = useState<RefreshState>("idle");
   const configured = state.nanogptConfigured;
   const inUse = state.nanogptInUse;
   // 絵を NovelAI で描き、文章はまだ NanoGPT で作っていない構成。
@@ -42,17 +109,27 @@ export function NanoGptStatusItem() {
     configured && state.imageProvider === "novelai" && !state.nanogptTextInUse;
   const usage = nanogpt.usage;
   const hasError = view.notices.some((notice) => notice.kind === "error");
-  const variant = !configured || hasError ? "error" : inUse ? "ready" : "idle";
-  const title = !configured
-    ? t("settings.nanogpt.statusUnset")
-    : inUse
-      ? t("settings.nanogpt.statusInUse")
-      : t("settings.nanogpt.statusNotInUse");
-  const sub = !configured
-    ? t("settings.nanogpt.statusUnsetDesc")
-    : inUse
-      ? t("settings.nanogpt.statusInUseDesc")
-      : t("settings.nanogpt.statusNotInUseDesc");
+  const banner = statusBanner(configured, inUse, hasError, showCombinedSetup);
+  const usageText = (value: string | null) =>
+    value ??
+    (view.loading
+      ? t("settings.nanogpt.usageLoading")
+      : t("settings.nanogpt.usageUnknown"));
+
+  // 数字を読んだ時刻。読み直しに失敗しているときは注意の文が時刻を伝える
+  const fetchedAt =
+    usage && usage.fetched_at !== null && !usage.error
+      ? formatNanogptResetTime(usage.fetched_at * 1000)
+      : null;
+
+  const refreshUsage = async () => {
+    setRefreshState("busy");
+    const result = await nanogpt.refresh(true);
+    // 読み直しに失敗したときは、前に読めた数字に error が付いて返る
+    setRefreshState(
+      result && result.fetched_at !== null && !result.error ? "idle" : "failed",
+    );
+  };
 
   return (
     <div className="settings-screen__item nanogpt-settings">
@@ -66,7 +143,7 @@ export function NanoGptStatusItem() {
       </div>
 
       <div
-        className={`speech-settings__banner speech-settings__banner--${variant}`}
+        className={`speech-settings__banner speech-settings__banner--${banner.variant}`}
         role="status"
         data-testid="nanogpt-settings-status"
       >
@@ -74,8 +151,10 @@ export function NanoGptStatusItem() {
           <span className="speech-settings__banner-dot" />
         </span>
         <span className="speech-settings__banner-body">
-          <span className="speech-settings__banner-title">{title}</span>
-          <span className="speech-settings__banner-sub">{sub}</span>
+          <span className="speech-settings__banner-title">
+            {t(banner.title)}
+          </span>
+          <span className="speech-settings__banner-sub">{t(banner.sub)}</span>
         </span>
       </div>
 
@@ -87,13 +166,14 @@ export function NanoGptStatusItem() {
           <div>
             <dt>{t("settings.nanogpt.usageTokens")}</dt>
             <dd>
-              {view.tokens
-                ? t("settings.nanogpt.usageTokensValue", {
+              {usageText(
+                view.tokens &&
+                  t("settings.nanogpt.usageTokensValue", {
                     used: view.tokens.used,
                     limit: view.tokens.limit ?? "-",
                     reset: view.tokens.reset ?? "-",
-                  })
-                : t("settings.nanogpt.usageUnknown")}
+                  }),
+              )}
             </dd>
           </div>
           {/* 絵を NanoGPT で描かない構成では、画像の枠は生成に関わらないので出さない */}
@@ -101,13 +181,14 @@ export function NanoGptStatusItem() {
             <div>
               <dt>{t("settings.nanogpt.usageImages")}</dt>
               <dd>
-                {view.images
-                  ? t("settings.nanogpt.usageImagesValue", {
+                {usageText(
+                  view.images &&
+                    t("settings.nanogpt.usageImagesValue", {
                       remaining: view.images.remaining ?? "-",
                       limit: view.images.limit ?? "-",
                       reset: view.images.reset ?? "-",
-                    })
-                  : t("settings.nanogpt.usageUnknown")}
+                    }),
+                )}
               </dd>
             </div>
           )}
@@ -123,11 +204,13 @@ export function NanoGptStatusItem() {
           <div>
             <dt>{t("settings.nanogpt.keyKind")}</dt>
             <dd>
-              {usage?.subscription_only === true
-                ? t("settings.nanogpt.keySubscriptionOnly")
-                : usage?.subscription_only === false
-                  ? t("settings.nanogpt.keyOverflow")
-                  : t("settings.nanogpt.usageUnknown")}
+              {usageText(
+                usage?.subscription_only === true
+                  ? t("settings.nanogpt.keySubscriptionOnly")
+                  : usage?.subscription_only === false
+                    ? t("settings.nanogpt.keyOverflow")
+                    : null,
+              )}
             </dd>
           </div>
         </dl>
@@ -156,9 +239,22 @@ export function NanoGptStatusItem() {
             <button
               type="button"
               className="speech-settings__button"
-              onClick={() => void nanogpt.refresh(true)}
+              onClick={() => void refreshUsage()}
+              disabled={refreshState === "busy"}
+              aria-busy={refreshState === "busy"}
+              data-testid="nanogpt-settings-refresh"
             >
-              {t("settings.nanogpt.refresh")}
+              {refreshState === "busy" && (
+                <span
+                  className="speech-settings__spinner speech-settings__spinner--sm"
+                  aria-hidden="true"
+                />
+              )}
+              {t(
+                refreshState === "busy"
+                  ? "settings.nanogpt.refreshing"
+                  : "settings.nanogpt.refresh",
+              )}
             </button>
             <button
               type="button"
@@ -168,6 +264,27 @@ export function NanoGptStatusItem() {
               {t("gameplay.nanogptResetCost")}
             </button>
           </div>
+          {/* 読み直せなかったときは注意として、読めているときはいつの数字かを添える。
+              注意の文(notices)が出ているときは、そちらが理由を伝えるので重ねない */}
+          {refreshState === "failed" && view.notices.length === 0 ? (
+            <p
+              className="settings-screen__item-note nanogpt-settings__warning"
+              role="status"
+              data-testid="nanogpt-settings-refresh-result"
+            >
+              {t("settings.nanogpt.refreshFailed")}
+            </p>
+          ) : (
+            fetchedAt && (
+              <p
+                className="settings-screen__choice-desc"
+                role="status"
+                data-testid="nanogpt-settings-refresh-result"
+              >
+                {t("settings.nanogpt.refreshDone", { time: fetchedAt })}
+              </p>
+            )
+          )}
           <NanoGptResetCostConfirm
             open={resetConfirmOpen}
             onClose={() => setResetConfirmOpen(false)}
@@ -230,6 +347,34 @@ export function NanoGptStatusItem() {
   );
 }
 
+/** モデルを選んだあと、保存が終わるまでの表示と、保存に失敗したときの注意 */
+function ModelSaveState({
+  data,
+  kind,
+}: NanoGptItemProps & { kind: NanogptModelKind }) {
+  const { t } = useTranslation();
+  if (data.saving === kind) {
+    return (
+      <p
+        className="settings-screen__item-note nanogpt-settings__saving"
+        role="status"
+      >
+        <span
+          className="speech-settings__spinner speech-settings__spinner--sm"
+          aria-hidden="true"
+        />
+        {t("settings.nanogpt.saving")}
+      </p>
+    );
+  }
+  if (!data.saveFailed) return null;
+  return (
+    <p className="settings-screen__item-note nanogpt-settings__error">
+      {t("settings.nanogpt.saveFailed")}
+    </p>
+  );
+}
+
 export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
   const { t } = useTranslation();
   const { state } = useSettings();
@@ -258,11 +403,7 @@ export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
           {t("settings.nanogpt.notInUse")}
         </p>
       )}
-      {data.saveFailed && (
-        <p className="settings-screen__item-note nanogpt-settings__error">
-          {t("settings.nanogpt.saveFailed")}
-        </p>
-      )}
+      <ModelSaveState data={data} kind="text" />
     </div>
   );
 }
@@ -298,11 +439,7 @@ export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
           {t("settings.nanogpt.imageNotInUse")}
         </p>
       )}
-      {data.saveFailed && (
-        <p className="settings-screen__item-note nanogpt-settings__error">
-          {t("settings.nanogpt.saveFailed")}
-        </p>
-      )}
+      <ModelSaveState data={data} kind="image" />
     </div>
   );
 }

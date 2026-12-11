@@ -32,6 +32,7 @@ import {
   HakoniwaOpeningSetting,
   HakoniwaWebSearchSetting,
 } from "./HakoniwaSettings";
+import HistoryLookbackCountInput from "./HistoryLookbackCountInput";
 import Live2dSettings, { type Live2dCoreStatus } from "./Live2dSettings";
 import MemorySettings from "./MemorySettings";
 import {
@@ -150,7 +151,6 @@ export default function SettingsScreen() {
     setNovelaiImageModel,
     setNovelaiCuratedImageModel,
     isNovelaiV5Active,
-    setHistoryLookbackCount,
     setNovelaiAutoGeneration,
     setHistoryLookbackTarget,
     setNewSettingsScreenEnabled,
@@ -992,21 +992,7 @@ export default function SettingsScreen() {
               {t("settings.historyLookbackCountDesc")}
             </span>
           </div>
-          <input
-            type="number"
-            min={5}
-            max={20}
-            step={1}
-            value={state.historyLookbackCount}
-            onChange={(e) => {
-              const v = Number.parseInt(e.target.value, 10);
-              if (!Number.isNaN(v)) {
-                setHistoryLookbackCount(v);
-              }
-            }}
-            className="settings-screen__number-input"
-            aria-label={t("settings.historyLookbackCount")}
-          />
+          <HistoryLookbackCountInput />
         </label>
       </div>
     ),

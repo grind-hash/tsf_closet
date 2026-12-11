@@ -17,6 +17,7 @@ from pathlib import Path
 from sqlalchemy import and_, delete, desc, exists, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
+from ..consts.history_lookback import HISTORY_PLACEHOLDER_INSTRUCTIONS
 from ..databases.base import async_session_factory
 from ..databases.character_repo import fetch_protagonist_session_character
 from ..databases.models import (
@@ -1383,6 +1384,7 @@ class DatabaseSessionStore:
         session_id: str,
         instruction_types: list[str] | None = None,
         limit: int = 30,
+        exclude_placeholders: bool = False,
     ) -> list[tuple[str, str]]:
         """history + conversation から直近の指示を取得する（種類フィルタ対応）。
 
@@ -1394,6 +1396,8 @@ class DatabaseSessionStore:
             session_id: セッションID
             instruction_types: 指定時はこの集合の instruction_type のみを対象にする
             limit: 取得件数上限
+            exclude_placeholders: True なら「初期状態」「画質改善」など指示ではない履歴を
+                除いてから limit 件を数える(履歴遡及で件数を無駄にしない)
 
         Returns:
             (instruction_type, instruction_text) のタプルリスト。古い順に最大 limit 件。
@@ -1423,6 +1427,12 @@ class DatabaseSessionStore:
         if instruction_types:
             type_set = set(instruction_types)
             merged = [m for m in merged if m[0] in type_set]
+        if exclude_placeholders:
+            merged = [
+                m
+                for m in merged
+                if (m[1] or "").strip() not in HISTORY_PLACEHOLDER_INSTRUCTIONS
+            ]
 
         # created_at 降順で直近 limit 件を取り、古い順に戻す
         merged.sort(key=lambda x: x[2], reverse=True)

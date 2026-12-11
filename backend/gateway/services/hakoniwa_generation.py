@@ -129,7 +129,7 @@ from .llm_json import (
     salvage_json_objects,
     split_prose_and_json,
 )
-from .llm_service import llm_service
+from .llm_service import LLMServiceError, llm_service
 from .lmstudio_config import lmstudio_adult_note_scope
 from .providers import novelai_aux_text_limited, text_attempts
 
@@ -745,6 +745,7 @@ async def generate_directed_event(
     async def generate(system: str, user: str) -> str:
         return await _generate_text(system, user, novelai_model=novelai_model)
 
+    provider_message: str | None = None
     for attempt in range(text_attempts(2)):
         prompt = (
             user_prompt if attempt == 0 else user_prompt + DIRECTED_EVENT_RETRY_NOTE
@@ -763,6 +764,13 @@ async def generate_directed_event(
                 type(error).__name__,
                 error,
             )
+            # 提供元の失敗(枠切れ・混雑など)は、指示の文を変えても直らないので理由を出す
+            if isinstance(error, LLMServiceError) and error.user_message:
+                provider_message = error.user_message
+                if not error.retryable:
+                    break
+            else:
+                provider_message = None
             continue
         event = _event_from_output(output, group, language)
         return settle_event_location(
@@ -770,7 +778,8 @@ async def generate_directed_event(
         )
     raise HakoniwaError(
         "event_generation_failed",
-        "出来事を生成できませんでした。指示の文を変えてお試しください",
+        provider_message
+        or "出来事を生成できませんでした。指示の文を変えてお試しください",
     )
 
 

@@ -62,7 +62,9 @@ import type {
 } from "../types";
 import { DEFAULT_INPAINT_MASK_STATE, DEFAULT_INPAINT_SETTINGS } from "../types";
 import {
+  clampHistoryLookbackCount,
   DEFAULT_HISTORY_LOOKBACK_TARGETS,
+  HISTORY_LOOKBACK_DEFAULT,
   type HistoryLookbackTarget,
   type HistoryLookbackTargets,
   normalizeHistoryLookbackTargets,
@@ -275,7 +277,7 @@ export interface SettingsState {
   ttsStyleId: string | null;
   ttsOutputFormat: "wav";
 
-  // spec 004 (US4): プロンプト生成時に参照する履歴遡及件数 (5..20, default 10)
+  // spec 004 (US4): プロンプト生成時に参照する履歴遡及件数 (5..40, default 15)
   historyLookbackCount: number;
   historyLookbackTargets: HistoryLookbackTargets;
 
@@ -493,7 +495,7 @@ export const defaultState: SettingsState = {
   ttsSpeakerId: null,
   ttsStyleId: null,
   ttsOutputFormat: "wav",
-  historyLookbackCount: 10,
+  historyLookbackCount: HISTORY_LOOKBACK_DEFAULT,
   historyLookbackTargets: { ...DEFAULT_HISTORY_LOOKBACK_TARGETS },
   novelaiAutoGeneration: false,
   novelaiAutoGenerationAvailable: false,
@@ -749,7 +751,7 @@ function settingsReducer(
     case "SET_HISTORY_LOOKBACK_COUNT":
       return {
         ...state,
-        historyLookbackCount: Math.max(5, Math.min(20, action.payload)),
+        historyLookbackCount: clampHistoryLookbackCount(action.payload),
       };
     case "SET_HISTORY_LOOKBACK_TARGET":
       return {
@@ -1076,7 +1078,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             ttsSpeakerId: data.tts_speaker_id ?? null,
             ttsStyleId: data.tts_style_id ?? null,
             ttsOutputFormat: data.tts_output_format ?? "wav",
-            historyLookbackCount: data.history_lookback_count ?? 10,
+            historyLookbackCount:
+              data.history_lookback_count ?? HISTORY_LOOKBACK_DEFAULT,
             novelaiAutoGeneration: data.novelai_auto_generation ?? false,
             novelaiAutoGenerationAvailable:
               data.novelai_auto_generation_available ?? false,
@@ -1690,7 +1693,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const setHistoryLookbackCount = useCallback(
     (count: number) => {
-      const clamped = Math.max(5, Math.min(20, Math.trunc(count)));
+      const clamped = clampHistoryLookbackCount(count);
       return saveSetting(
         "history_lookback_count",
         { history_lookback_count: clamped },

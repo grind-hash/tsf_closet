@@ -128,19 +128,35 @@ def test_action_prompt_recent_actions_truncated_to_five() -> None:
     assert "action_0" not in user
 
 
-def test_action_prompt_recent_actions_default_lookback_ten() -> None:
-    """spec 004 (US4): lookback_count 未指定時はデフォルト 10 件まで含む。"""
-    actions = [f"act_{i}" for i in range(15)]
+def test_action_prompt_recent_actions_default_lookback_fifteen() -> None:
+    """spec 004 (US4): lookback_count 未指定時はデフォルト 15 件まで含む。"""
+    actions = [f"act_{i}" for i in range(20)]
     _, user = build_action_prompt(
         instruction="next",
         current_description="outfit",
         recent_actions=actions,
         transformation_count=1,
     )
-    # Default lookback = HISTORY_LOOKBACK_DEFAULT (10)
-    assert "act_5" in user  # 末尾 10 件に含まれる
-    assert "act_14" in user
+    # Default lookback = HISTORY_LOOKBACK_DEFAULT (15)
+    assert "act_5" in user  # 末尾 15 件に含まれる
+    assert "act_19" in user
     assert "act_4" not in user  # 範囲外
+
+
+def test_action_prompt_recent_actions_capped_by_characters() -> None:
+    """件数の範囲内でも、履歴の欄が文字数の上限を超えたら古い方から落とす。"""
+    # 1 行 1414 字。上限 6000 字には新しい 4 行(5659 字)まで入る
+    actions = [("action", f"act_{i:02d} " + "あ" * 1400) for i in range(10)]
+    _, user = build_action_prompt(
+        instruction="next",
+        current_description="outfit",
+        recent_actions=actions,
+        transformation_count=1,
+        lookback_count=10,
+    )
+    assert "act_09" in user
+    assert "act_06" in user
+    assert "act_05" not in user
 
 
 def test_action_prompt_empty_description_fallback() -> None:

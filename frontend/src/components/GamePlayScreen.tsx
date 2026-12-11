@@ -567,7 +567,6 @@ export default function GamePlayScreen({
                 <ChatMessageList
                   messages={chatState.messages}
                   highlightedMessageId={chatState.highlightedMessageId}
-                  scrollToMessageId={chatState.scrollToMessageId}
                   isTyping={isTransforming}
                   onSurroundingsImageClick={(url) =>
                     setSurroundingsOverlayUrl(url)

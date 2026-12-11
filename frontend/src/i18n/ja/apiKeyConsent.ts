@@ -7,6 +7,9 @@ export const apiKeyConsent = {
     "Opusプランかどうかの判断、および現在のAnlas残高の表示に使用します",
   usageImageTitle: "画像生成",
   usageImageDesc: "キャラクターの変身画像を生成します",
+  // 文章を NanoGPT で生成し、NovelAI では絵だけを描く構成
+  usageImageOnlyDesc:
+    "キャラクターの変身画像を生成します。文章はNanoGPTで生成するため、NovelAIのテキスト生成には使用しません",
   usageTextTitle: "テキスト生成",
   usageTextDesc:
     "心境テキスト、会話、自分自身モードのキャラ性格テキスト、画像用プロンプトを生成します",

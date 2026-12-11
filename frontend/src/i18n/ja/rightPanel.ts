@@ -28,6 +28,8 @@ export const rightPanel = {
   nanogptModels: "NanoGPT のモデル",
   nanogptModelsHint:
     "選んだモデルは次の生成から使います。設定画面の「NanoGPT」と同じ設定で、くわしい説明はそちらにあります。",
+  novelaiSettingsUnavailable:
+    "直接プロンプト・ネガティブプロンプト・精密参照画像などの「NovelAI 画像設定」は、NovelAI で絵を描く構成で使えます。",
   nanogptImageModelHint:
     "いまの絵を元に描き変えられるのは {{model}} だけです。ほかのモデルは、いまの絵を読んで次の絵のプロンプトを作ります。成人向けの扱いはモデルによって違います。",
   directPrompt: "直接プロンプト:",

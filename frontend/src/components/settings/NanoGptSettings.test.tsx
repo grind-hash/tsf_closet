@@ -1,4 +1,11 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import type { NanogptUsage } from "../../apis/nanogpt";
@@ -133,23 +140,104 @@ describe("NanoGptStatusItem", () => {
     expect(usage.textContent).toContain("92 / 100 枚");
   });
 
-  it("キーが未設定のあいだは、キーの準備の手順だけを出す", () => {
+  it("使っていない構成でキーが無ければ、赤くせずにキーの準備の手順だけを出す", () => {
     settings.value.state.nanogptConfigured = false;
     render(<NanoGptStatusItem />);
 
-    expect(screen.getByTestId("nanogpt-settings-status").textContent).toContain(
-      "API キーが未設定です",
-    );
+    const status = screen.getByTestId("nanogpt-settings-status");
+    expect(status.className).toContain("speech-settings__banner--idle");
+    expect(status.textContent).toContain("NanoGPT は使っていません");
+    expect(status.textContent).toContain("API キーは未設定です");
     expect(screen.queryByTestId("nanogpt-settings-combined")).toBeNull();
     expect(document.querySelector("code")?.textContent).toBe(
       "NANOGPT_API_KEY=",
     );
   });
 
-  it("絵を NovelAI で描かない構成には、切り替えの手順を出さない", () => {
+  it("使う構成なのにキーが無ければ、赤い帯で知らせる", () => {
+    Object.assign(settings.value.state, {
+      nanogptConfigured: false,
+      nanogptInUse: true,
+      nanogptTextInUse: true,
+    });
+    render(<NanoGptStatusItem />);
+
+    const status = screen.getByTestId("nanogpt-settings-status");
+    expect(status.className).toContain("speech-settings__banner--error");
+    expect(status.textContent).toContain("API キーが未設定です");
+  });
+
+  it("生成できない状態では、見出しも生成できないことを伝える", () => {
+    useNanogpt({ nanogptTextInUse: true });
+    settings.value.nanogpt.usage = { ...USAGE, error: "unauthorized" };
+    render(<NanoGptStatusItem />);
+
+    const status = screen.getByTestId("nanogpt-settings-status");
+    expect(status.className).toContain("speech-settings__banner--error");
+    expect(status.textContent).toContain("NanoGPT で生成できない状態です");
+    expect(status.textContent).not.toContain("NanoGPT で生成しています");
+  });
+
+  it("絵を NovelAI で描かない構成には、切り替えの手順を出さず、手順の案内も書かない", () => {
     settings.value.state.imageProvider = "openrouter";
     render(<NanoGptStatusItem />);
 
     expect(screen.queryByTestId("nanogpt-settings-combined")).toBeNull();
+    expect(
+      screen.getByTestId("nanogpt-settings-status").textContent,
+    ).not.toContain("下の手順");
+  });
+
+  it("利用状況を読み込むまでは「読み込み中」と出す", () => {
+    useNanogpt({ nanogptTextInUse: true });
+    settings.value.nanogpt.usage = null;
+    render(<NanoGptStatusItem />);
+
+    const usage = screen.getByTestId("nanogpt-settings-usage");
+    expect(usage.textContent).toContain("読み込み中…");
+    expect(usage.textContent).not.toContain("読めていません");
+  });
+
+  it("前の数字のまま読み直せていなければ、いつの数字かを知らせる", () => {
+    useNanogpt({ nanogptTextInUse: true });
+    const fetched = new Date();
+    fetched.setHours(9, 5, 0, 0);
+    settings.value.nanogpt.usage = {
+      ...USAGE,
+      fetched_at: fetched.getTime() / 1000,
+      error: "timeout",
+    };
+    render(<NanoGptStatusItem />);
+
+    expect(
+      screen.getByText("09:05 時点の数字です（読み直せませんでした）。"),
+    ).toBeTruthy();
+  });
+
+  it("読み直しているあいだはボタンを止め、読み直せなければ知らせる", async () => {
+    useNanogpt({ nanogptTextInUse: true });
+    let finish: (value: NanogptUsage) => void = () => {};
+    settings.value.nanogpt.refresh = vi.fn(
+      () =>
+        new Promise<NanogptUsage>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(<NanoGptStatusItem />);
+
+    const button = screen.getByTestId("nanogpt-settings-refresh");
+    fireEvent.click(button);
+    expect(settings.value.nanogpt.refresh).toHaveBeenCalledWith(true);
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(button.textContent).toContain("読み直しています…");
+
+    await act(async () => {
+      finish({ ...USAGE, error: "unreachable" });
+    });
+
+    expect(button.hasAttribute("disabled")).toBe(false);
+    expect(
+      screen.getByTestId("nanogpt-settings-refresh-result").textContent,
+    ).toBe("読み直せませんでした。少し待ってからお試しください。");
   });
 });

@@ -87,7 +87,7 @@ class FakeSessionStore:
     async def get_or_create_session_stats(self, session_id):
         return copy.deepcopy(self.stats)
 
-    async def get_recent_instructions(self, session_id, limit=20):
+    async def get_recent_instructions(self, session_id, limit=20, **_kwargs):
         return []
 
     async def get_session_timeline(self, session_id, limit=30):
@@ -399,6 +399,32 @@ async def test_dress_up_event_sequence_and_persistence(monkeypatch) -> None:
     # 心境ストリームは 1 回、feeling プロンプトに現在の説明が入る
     assert len(harness.feeling_calls) == 1
     assert "described image" in harness.feeling_calls[0]["user_prompt"]
+
+
+@pytest.mark.asyncio
+async def test_dress_up_congruence_reads_the_latest_history(monkeypatch) -> None:
+    """性別適合の判定には、直近の指示を古い順で渡す(セッションの最初の 12 件ではない)。"""
+    store = FakeSessionStore()
+    recent = [("dress_up", f"指示{i}") for i in range(30)]
+    lookups: list[dict[str, Any]] = []
+
+    async def get_recent_instructions(session_id, limit=20, **kwargs):
+        lookups.append({"limit": limit, **kwargs})
+        return recent[-limit:]
+
+    store.get_recent_instructions = get_recent_instructions
+    harness = _build(monkeypatch, store=store)
+    captured: list[Any] = []
+
+    async def capture_congruence(ctx, **kwargs):
+        captured.append(kwargs["timeline"])
+        return None
+
+    harness.service._evaluate_turn_congruence = capture_congruence
+    await _run(harness)
+
+    assert captured == [recent]
+    assert {"limit": 30, "exclude_placeholders": True} in lookups
 
 
 @pytest.mark.asyncio

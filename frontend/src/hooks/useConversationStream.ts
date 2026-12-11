@@ -103,6 +103,15 @@ export function useConversationStream() {
                 fullResponse = data.fallback;
                 updateMessage(charMsgId, fullResponse);
                 setMessageStreaming(charMsgId, false);
+                // 利用者向けの理由があれば知らせる(NanoGPT の枠切れなど)
+                if (typeof data.message === "string" && data.message) {
+                  showNotification(
+                    "warning",
+                    t("gameplay.textErrorTitle"),
+                    data.message,
+                    8000,
+                  );
+                }
                 if (data.user_conversation_id) {
                   userConversationId = data.user_conversation_id;
                 }

@@ -21,17 +21,18 @@ type ProviderTextKey =
   | "safety";
 
 /**
- * NanoGPT の API キーを使う範囲。
- * - all: 文章も絵も NanoGPT で生成する
- * - textOnly: 文章だけを NanoGPT で生成する(絵は NovelAI で描く)。画像生成の用途を出さない
- * - auxOnly: 補助の文章生成の送り先にだけ選んでいる。本文と絵は送らないことを伝える
+ * API キーを使う範囲。
+ * - all: 文章も絵もそのキーで生成する
+ * - textOnly: NanoGPT で文章だけを生成する(絵は NovelAI で描く)。画像生成の用途を出さない
+ * - auxOnly: NanoGPT を補助の文章生成の送り先にだけ選んでいる。本文と絵は送らないことを伝える
+ * - imageOnly: NovelAI で絵だけを描く(文章は NanoGPT で生成する)。テキスト生成の用途を出さない
  */
-export type ApiKeyConsentScope = "all" | "textOnly" | "auxOnly";
+export type ApiKeyConsentScope = "all" | "textOnly" | "auxOnly" | "imageOnly";
 
 interface ApiKeyConsentModalProps {
   /** どの API キーについての同意か(既定は NovelAI) */
   provider?: ApiKeyConsentProvider;
-  /** NanoGPT の API キーを使う範囲(既定は all)。NovelAI では使わない */
+  /** API キーを使う範囲(既定は all)。NovelAI で選べるのは all / imageOnly */
   scope?: ApiKeyConsentScope;
   /** 断るボタンの文言。省くと「キャンセル」 */
   declineLabel?: string;
@@ -52,6 +53,7 @@ export default function ApiKeyConsentModal({
   const { t } = useTranslation();
   const nanogpt = provider === "nanogpt";
   const nanogptScope: ApiKeyConsentScope = nanogpt ? scope : "all";
+  const imageOnly = !nanogpt && scope === "imageOnly";
   // キーごとに違う文面(用途の説明など)は、NanoGPT 用の組から読む
   const own = (key: ProviderTextKey) =>
     nanogpt ? t(`apiKeyConsent.nanogpt.${key}`) : t(`apiKeyConsent.${key}`);
@@ -116,24 +118,30 @@ export default function ApiKeyConsentModal({
                 <span className="consent-modal__usage-icon">🎨</span>
                 <div className="consent-modal__usage-text">
                   <strong>{t("apiKeyConsent.usageImageTitle")}</strong>
-                  <span>{own("usageImageDesc")}</span>
+                  <span>
+                    {imageOnly
+                      ? t("apiKeyConsent.usageImageOnlyDesc")
+                      : own("usageImageDesc")}
+                  </span>
                 </div>
               </div>
             )}
 
-            <div className="consent-modal__usage-item">
-              <span className="consent-modal__usage-icon">💬</span>
-              <div className="consent-modal__usage-text">
-                <strong>{t("apiKeyConsent.usageTextTitle")}</strong>
-                <span>
-                  {nanogptScope === "auxOnly"
-                    ? t("apiKeyConsent.nanogpt.usageAuxOnlyDesc")
-                    : nanogptScope === "textOnly"
-                      ? t("apiKeyConsent.nanogpt.usageTextOnlyDesc")
-                      : own("usageTextDesc")}
-                </span>
+            {!imageOnly && (
+              <div className="consent-modal__usage-item">
+                <span className="consent-modal__usage-icon">💬</span>
+                <div className="consent-modal__usage-text">
+                  <strong>{t("apiKeyConsent.usageTextTitle")}</strong>
+                  <span>
+                    {nanogptScope === "auxOnly"
+                      ? t("apiKeyConsent.nanogpt.usageAuxOnlyDesc")
+                      : nanogptScope === "textOnly"
+                        ? t("apiKeyConsent.nanogpt.usageTextOnlyDesc")
+                        : own("usageTextDesc")}
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
           <div className="consent-modal__safety">

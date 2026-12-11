@@ -5,6 +5,7 @@ export const gameplay = {
   chatFetchFailed: "(Failed to fetch response)",
   chatNetworkError: "(A network error occurred)",
   textFilteredTitle: "The text stopped partway",
+  textErrorTitle: "Could not generate the text",
   imageAlt: "Character image",
   anlasTitle: "Confirm additional Anlas usage",
   anlasCancel: "Cancel",
@@ -54,7 +55,6 @@ export const gameplay = {
   nanogptTokensTitle:
     "Input tokens used this week on your NanoGPT subscription. Resets at {{reset}}.",
   nanogptImages: "Images left: {{remaining}}",
-  nanogptImagesUnit: "{{remaining}}",
   nanogptImagesTitle:
     "Images left today ({{limit}} per day). Resets at {{reset}}.",
   nanogptReference: "Pay-as-you-go: about {{amount}}",
@@ -78,6 +78,7 @@ export const gameplay = {
   nanogptInactive:
     "The NanoGPT subscription is not active. Check your subscription on NanoGPT.",
   nanogptUnavailable: "Could not read the NanoGPT usage.",
+  nanogptStale: "Numbers as of {{time}} (could not reload).",
   nanogptImagesExhausted:
     "The daily image allowance is used up (resets at {{reset}}). Text generation still works.",
   nanogptImagesExhaustedOverflow:

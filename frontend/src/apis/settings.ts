@@ -83,7 +83,7 @@ export interface UserSettingsResponse {
   tts_speaker_id?: string | null;
   tts_style_id?: string | null;
   tts_output_format?: "wav";
-  /** プロンプト生成時の履歴遡及件数 (5..20, default 10) */
+  /** プロンプト生成時の履歴遡及件数 (5..40, default 15) */
   history_lookback_count?: number;
   /** NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか(default false) */
   novelai_auto_generation?: boolean;

@@ -19,6 +19,8 @@ export interface UseSSEOptions {
   onTextReset?: () => void;
   /** 書き直しても途中で止められた。届いた分はそのまま残る */
   onTextFiltered?: (message: string) => void;
+  /** 本文の生成に失敗し、定型文に置き換えた。message は利用者向けの理由 */
+  onTextError?: (message: string) => void;
   onImage?: (imageBase64: string, historyId: string, seed?: number) => void;
   onSurroundingsImage?: (
     imageBase64: string,
@@ -98,6 +100,11 @@ export function useSSE(options: UseSSEOptions): UseSSEReturn {
               options.onTextFiltered(
                 typeof data.message === "string" ? data.message : "",
               );
+            }
+            break;
+          case "text_error":
+            if (options.onTextError && typeof data.message === "string") {
+              options.onTextError(data.message);
             }
             break;
           case "image":

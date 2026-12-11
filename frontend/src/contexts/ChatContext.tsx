@@ -42,6 +42,8 @@ interface ChatState {
   isStreaming: boolean;
   highlightedMessageId: string | null;
   scrollToMessageId: string | null;
+  /** scrollToMessageId へ寄せるときの位置。nearest は見えていれば動かさない */
+  scrollToMessageBlock: ScrollLogicalPosition;
 }
 
 // アクション型
@@ -70,7 +72,10 @@ type ChatAction =
     }
   | { type: "SET_STREAMING"; payload: boolean }
   | { type: "SET_HIGHLIGHTED_MESSAGE"; payload: string | null }
-  | { type: "SET_SCROLL_TO_MESSAGE"; payload: string | null }
+  | {
+      type: "SET_SCROLL_TO_MESSAGE";
+      payload: { id: string | null; block: ScrollLogicalPosition };
+    }
   | { type: "UPSERT_PENDING_IDENTITY"; payload: PendingMessageIdentity }
   | {
       type: "ATTACH_FEELING_MESSAGE";
@@ -181,6 +186,7 @@ const defaultState: ChatState = {
   isStreaming: false,
   highlightedMessageId: null,
   scrollToMessageId: null,
+  scrollToMessageBlock: "center",
 };
 
 // Reducer
@@ -238,7 +244,11 @@ function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "SET_HIGHLIGHTED_MESSAGE":
       return { ...state, highlightedMessageId: action.payload };
     case "SET_SCROLL_TO_MESSAGE":
-      return { ...state, scrollToMessageId: action.payload };
+      return {
+        ...state,
+        scrollToMessageId: action.payload.id,
+        scrollToMessageBlock: action.payload.block,
+      };
     case "UPSERT_PENDING_IDENTITY": {
       const existingIndex = state.pendingIdentities.findIndex(
         (identity) => identity.tempToken === action.payload.tempToken,
@@ -432,7 +442,11 @@ interface ChatContextType {
   getMessageHistoryId: (messageId: string) => string | null;
   getLatestPendingIdentity: () => PendingMessageIdentity | null;
   highlightMessage: (messageId: string | null, duration?: number) => void;
-  scrollToMessage: (messageId: string | null) => void;
+  /** メッセージへ寄せる。block を省くと中央へ、nearest なら見えていないときだけ動かす */
+  scrollToMessage: (
+    messageId: string | null,
+    block?: ScrollLogicalPosition,
+  ) => void;
   clearInput: () => void;
   clearMessages: () => void;
   messageListRef: React.RefObject<HTMLDivElement | null>;
@@ -799,15 +813,24 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const scrollToMessage = useCallback((messageId: string | null) => {
-    dispatch({ type: "SET_SCROLL_TO_MESSAGE", payload: messageId });
-    // スクロール後にクリア
-    if (messageId) {
-      setTimeout(() => {
-        dispatch({ type: "SET_SCROLL_TO_MESSAGE", payload: null });
-      }, 500);
-    }
-  }, []);
+  const scrollToMessage = useCallback(
+    (messageId: string | null, block: ScrollLogicalPosition = "center") => {
+      dispatch({
+        type: "SET_SCROLL_TO_MESSAGE",
+        payload: { id: messageId, block },
+      });
+      // スクロール後にクリア
+      if (messageId) {
+        setTimeout(() => {
+          dispatch({
+            type: "SET_SCROLL_TO_MESSAGE",
+            payload: { id: null, block: "center" },
+          });
+        }, 500);
+      }
+    },
+    [],
+  );
 
   const clearInput = useCallback(() => {
     dispatch({ type: "CLEAR_INPUT" });

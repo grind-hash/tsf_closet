@@ -354,7 +354,7 @@ export const salon = {
     sharedNote:
       "These are the same settings as the right panel in normal play. Changes here also apply to normal play, starting with the next styling.",
     otherProviderNote:
-      "The image settings have no effect because the image provider is not NovelAI. You can change the provider on the Settings screen.",
+      "The image settings have no effect because the image provider is not NovelAI. The provider is set in the config file (config.env).",
     modelSfwInUse:
       'This customer is drawn as all-ages, so the "{{label}}" model is used.',
     modelNsfwInUse:

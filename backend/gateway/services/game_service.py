@@ -155,8 +155,10 @@ from .llm_json import strip_code_fence
 from .llm_service import (
     LLMServiceError,
     LLMTextFilteredError,
+    collect_text_failures,
     filtered_text_raises,
     llm_service,
+    note_text_failure,
 )
 from .lmstudio_config import lmstudio_adult_note_scope
 from .memory_prompts import build_memory_priority_instruction
@@ -1761,6 +1763,7 @@ class GameService:
             raise
         except (LLMServiceError, LiteLLMClientError) as e:
             logger.error(f"{error_context}: {e}")
+            note_text_failure(e)
             if language == "en":
                 yield "(Failed to generate inner monologue)"
             else:
@@ -2607,12 +2610,15 @@ class GameService:
         `make_text_stream` は呼ぶたびに新しいストリームを返す。提供元の内容フィルターに
         途中で止められたら、`text_reset` を送って届いた分を捨て、1 回だけ作り直す。
         作り直しも止められたら、届いた分を残して `text_filtered` を送る。
+
+        本文を定型文に置き換えた失敗に利用者向けの理由があれば、`text_error` で知らせる。
         """
         queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
 
         async def text_producer() -> None:
+            failures: list[str] = []
             try:
-                with filtered_text_raises():
+                with collect_text_failures() as failures, filtered_text_raises():
                     for attempt in range(1, _FILTERED_TEXT_ATTEMPTS + 1):
                         try:
                             async for chunk in make_text_stream():
@@ -2644,11 +2650,18 @@ class GameService:
                 if text_fallback and isinstance(
                     e, (LLMServiceError, LiteLLMClientError)
                 ):
+                    message = getattr(e, "user_message", None)
+                    if message and message not in failures:
+                        failures.append(message)
                     result.text_chunks.append(text_fallback)
                     await queue.put(
                         StreamEvent(type="text", data={"chunk": text_fallback})
                     )
             finally:
+                if failures:
+                    await queue.put(
+                        StreamEvent(type="text_error", data={"message": failures[0]})
+                    )
                 await queue.put(StreamEvent(type="_text_done", data={}))
 
         async def image_producer() -> None:
@@ -2684,7 +2697,7 @@ class GameService:
             event = await queue.get()
             if event is None:
                 break
-            if event.type in ("text", "text_reset", "text_filtered"):
+            if event.type in ("text", "text_reset", "text_filtered", "text_error"):
                 yield event
             elif event.type == "_text_done":
                 text_done = True
@@ -2941,7 +2954,9 @@ class GameService:
         if ctx.history_lookback_enabled:
             try:
                 recent_actions = await session_store.get_recent_instructions(
-                    ctx.session.id, limit=ctx.history_lookback_count
+                    ctx.session.id,
+                    limit=ctx.history_lookback_count,
+                    exclude_placeholders=True,
                 )
             except Exception:
                 logger.debug("セッションタイムラインの取得に失敗")
@@ -3390,7 +3405,9 @@ class GameService:
         if ctx.history_lookback_enabled:
             try:
                 recent_history = await session_store.get_recent_instructions(
-                    ctx.session.id, limit=ctx.history_lookback_count
+                    ctx.session.id,
+                    limit=ctx.history_lookback_count,
+                    exclude_placeholders=True,
                 )
                 history_context = build_history_context(recent_history)
             except Exception:
@@ -3419,10 +3436,10 @@ class GameService:
         if not is_reality:
             timeline: list[tuple[str, str]] = []
             try:
-                timeline_raw = await session_store.get_session_timeline(
-                    ctx.session.id, limit=30
+                # 直近 30 件を古い順で受け取る(判定側は末尾の 12 件を直近として読む)
+                timeline = await session_store.get_recent_instructions(
+                    ctx.session.id, limit=30, exclude_placeholders=True
                 )
-                timeline = list(reversed(timeline_raw))
             except Exception:
                 logger.debug("congruence timeline fetch skipped")
             congruence = await self._evaluate_turn_congruence(
@@ -4255,6 +4272,7 @@ class GameService:
                 yield chunk
         except (LLMServiceError, LiteLLMClientError) as error:
             logger.error("依頼モードの採点と反応の生成エラー: %s", error)
+            note_text_failure(error)
             if ctx.language == "en":
                 yield "(Failed to generate inner monologue)"
             else:
@@ -5161,7 +5179,9 @@ class GameService:
                         try:
                             recent_history = (
                                 await session_store.get_recent_instructions(
-                                    session_id, limit=history_lookback_count
+                                    session_id,
+                                    limit=history_lookback_count,
+                                    exclude_placeholders=True,
                                 )
                             )
                             if instruction_type == "action":

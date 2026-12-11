@@ -259,14 +259,14 @@ export const adventure = {
   imageModelPlayHint:
     "Applies from the next image generation. Curated models are for non-NSFW content. Precise references are unavailable in V5 Full economy mode.",
   imageModelOtherProviderHint:
-    "This option only applies to the NovelAI image provider. With your current provider (OpenRouter / self-hosted) it has no effect.",
+    "This option only applies when NovelAI draws the images. In the current setup it has no effect.",
   preciseReference: "Use precise character reference",
   preciseReferenceHint:
     "Off by default. When on, the starting image is used as a NovelAI character reference and costs 5 extra Anlas per reference, while face consistency improves.",
   preciseReferencePlayHint:
     "Applies from the next image generation. When on, each reference costs 5 extra Anlas.",
   preciseReferenceOtherProviderHint:
-    "This option only applies to the NovelAI image provider. Your current provider (OpenRouter / self-hosted) always uses reference images at no extra cost, so toggling this has no effect and consumes no Anlas.",
+    "This option only applies when NovelAI draws the images. In the current setup, toggling it has no effect and consumes no Anlas.",
   preciseReferenceEconomyHint:
     "Precise references are not available in V5 Full economy mode. Use a V4.5 model or a V5 model other than economy mode.",
   v5UsageExhaustedBody:

@@ -5,6 +5,7 @@ export const gameplay = {
   chatFetchFailed: "(応答の取得に失敗しました)",
   chatNetworkError: "(通信エラーが発生しました)",
   textFilteredTitle: "文章が途中で止まりました",
+  textErrorTitle: "本文を生成できませんでした",
   imageAlt: "キャラクター画像",
   anlasTitle: "Anlas 追加消費の確認",
   anlasCancel: "キャンセル",
@@ -54,7 +55,6 @@ export const gameplay = {
   nanogptTokensTitle:
     "NanoGPT のサブスクリプションの、今週の入力トークンです。リセットは {{reset}} です。",
   nanogptImages: "画像 残り {{remaining}} 枚",
-  nanogptImagesUnit: "{{remaining}} 枚",
   nanogptImagesTitle:
     "今日の画像の残りです（1 日 {{limit}} 枚）。リセットは {{reset}} です。",
   nanogptReference: "従量課金なら約 {{amount}}",
@@ -78,6 +78,7 @@ export const gameplay = {
   nanogptInactive:
     "NanoGPT のサブスクリプションが有効ではありません。NanoGPT の契約の状態を確かめてください。",
   nanogptUnavailable: "NanoGPT の利用状況を読めませんでした。",
+  nanogptStale: "{{time}} 時点の数字です（読み直せませんでした）。",
   nanogptImagesExhausted:
     "今日の画像の枠を使い切りました（リセットは {{reset}}）。文章の生成は続けられます。",
   nanogptImagesExhaustedOverflow:

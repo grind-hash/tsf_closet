@@ -41,7 +41,7 @@ function dataWith(textModel: string): NanogptSettingsData {
     },
     textModel,
     imageModel: "chroma",
-    saving: false,
+    saving: null,
     saveFailed: false,
     selectTextModel: vi.fn(),
     selectImageModel: vi.fn(),
