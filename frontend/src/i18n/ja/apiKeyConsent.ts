@@ -20,6 +20,9 @@ export const apiKeyConsent = {
   noticeEnd: "を推奨いたします。",
   decline: "キャンセル",
   consent: "同意して続行",
+  // 前に同意した範囲より広く使う構成に変わったとき
+  reconfirm:
+    "前回の同意より広い用途でこのAPIキーを使う構成に変わったため、あらためて確認します。",
   // NanoGPT 版で出す文面。ここに無い項目(見出し・ボタンなど)は上の文面を共用する
   nanogpt: {
     intro:

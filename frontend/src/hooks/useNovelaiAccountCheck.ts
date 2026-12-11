@@ -1,6 +1,11 @@
 import { useCallback, useState } from "react";
 import { fetchAnlasBalance } from "../apis/anlas";
-import { hasApiKeyConsent } from "../components/apiKeyConsentStorage";
+import {
+  type ApiKeyConsentScope,
+  consentCovers,
+  hasApiKeyConsent,
+  readApiKeyConsentScope,
+} from "../components/apiKeyConsentStorage";
 import { useSettings } from "../contexts/SettingsContext";
 import type { NovelAISubscriptionResponse } from "../types";
 import { readStorageFlag, writeStorageFlag } from "../utils/storage";
@@ -13,6 +18,10 @@ export interface NovelaiAccountCheck {
   startCheck: () => Promise<void>;
   checking: boolean;
   showConsent: boolean;
+  /** いまの構成で同意が要る範囲(文章を NanoGPT で生成する構成では絵だけ) */
+  consentScope: ApiKeyConsentScope;
+  /** 絵だけに同意したあとで NovelAI で文章も生成する構成に変わり、同意を取り直している */
+  consentReconfirm: boolean;
   consentDeclined: boolean;
   showWarning: boolean;
   acceptConsent: () => Promise<void>;
@@ -25,11 +34,27 @@ export interface NovelaiAccountCheck {
  * NovelAI 利用時の確認(API キー利用の同意 → Anlas 残高とプランの取得、非 Opus の警告)。
  * 結果は SettingsContext の anlasBalance / novelaiTier に入る。
  * ダイアログは NovelaiAccountModals で描く。
+ * 同意は範囲つきで覚え、絵だけに同意したあとで NovelAI で文章も生成する構成に変わったら、
+ * 構成を読み込んだ時点でもう一度確かめる。
  */
 export function useNovelaiAccountCheck(): NovelaiAccountCheck {
-  const { setAnlasBalance, setNovelaiTier } = useSettings();
+  const { state, setAnlasBalance, setNovelaiTier } = useSettings();
   const [checking, setChecking] = useState(false);
   const [showConsent, setShowConsent] = useState(false);
+  const [started, setStarted] = useState(false);
+  const [grantedScope, setGrantedScope] = useState(() =>
+    readApiKeyConsentScope("novelai"),
+  );
+  // 文章を NanoGPT で生成する構成では、NovelAI のキーは絵にだけ使う
+  const consentScope: ApiKeyConsentScope = state.nanogptTextInUse
+    ? "imageOnly"
+    : "all";
+  // 構成(バックエンドのユーザー設定)を読み込む前は、範囲を判定しない
+  const consentReconfirm =
+    started &&
+    state.userSettingsLoaded &&
+    grantedScope !== null &&
+    !consentCovers(grantedScope, consentScope);
   const [consentDeclined, setConsentDeclined] = useState(false);
   const [showWarning, setShowWarning] = useState(false);
 
@@ -64,7 +89,8 @@ export function useNovelaiAccountCheck(): NovelaiAccountCheck {
   }, [setAnlasBalance, setNovelaiTier]);
 
   const startCheck = useCallback(async () => {
-    if (!hasApiKeyConsent()) {
+    setStarted(true);
+    if (!hasApiKeyConsent("novelai")) {
       setShowConsent(true);
       return;
     }
@@ -72,9 +98,13 @@ export function useNovelaiAccountCheck(): NovelaiAccountCheck {
   }, [checkSubscription]);
 
   const acceptConsent = useCallback(async () => {
+    // 同意の画面が保存した範囲を読み直す
+    setGrantedScope(readApiKeyConsentScope("novelai"));
+    // 範囲の取り直しだけのときは、プランはもう確かめてある
+    if (!showConsent) return;
     setShowConsent(false);
     await checkSubscription();
-  }, [checkSubscription]);
+  }, [checkSubscription, showConsent]);
 
   const declineConsent = useCallback(() => {
     setShowConsent(false);
@@ -92,7 +122,9 @@ export function useNovelaiAccountCheck(): NovelaiAccountCheck {
   return {
     startCheck,
     checking,
-    showConsent,
+    showConsent: (showConsent || consentReconfirm) && !consentDeclined,
+    consentScope,
+    consentReconfirm: consentReconfirm && !showConsent,
     consentDeclined,
     showWarning,
     acceptConsent,

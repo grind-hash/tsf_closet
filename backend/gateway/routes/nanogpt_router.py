@@ -25,9 +25,14 @@ async def get_usage(force: bool = False) -> NanoGPTUsageResponse:
 
 
 @router.get("/models", response_model=NanoGPTModelsResponse)
-async def get_models() -> NanoGPTModelsResponse:
-    """設定画面で選べるモデル。単価と倍率は NanoGPT の一覧から読めた値を使う。"""
-    await nanogpt_usage.refresh_catalog()
+async def get_models(catalog: bool = True) -> NanoGPTModelsResponse:
+    """設定画面で選べるモデル。単価と倍率は NanoGPT の一覧から読めた値を使う。
+
+    catalog=false では NanoGPT へ問い合わせず、前に読めた値(無ければ定数)で返す。
+    一覧の読み直しは API キーを使うので、画面は同意の前に false を渡す。
+    """
+    if catalog:
+        await nanogpt_usage.refresh_catalog()
     return NanoGPTModelsResponse(
         text_models=nanogpt_usage.text_model_entries(),
         image_models=nanogpt_usage.image_model_entries(),

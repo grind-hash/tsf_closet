@@ -17,6 +17,7 @@ import { useNanogptUsageView } from "../../hooks/useNanogptUsageView";
 import { formatNanogptResetTime } from "../../utils/nanogptUsage";
 import {
   NanoGptImageModelSelect,
+  NanoGptModelsLoadError,
   NanoGptTextModelSelect,
   nanogptEditModelLabel,
   useNanogptTextModelNote,
@@ -118,17 +119,14 @@ export function NanoGptStatusItem() {
 
   // 数字を読んだ時刻。読み直しに失敗しているときは注意の文が時刻を伝える
   const fetchedAt =
-    usage && usage.fetched_at !== null && !usage.error
+    usage && usage.fetched_at !== null && !usage.error && !nanogpt.fetchFailed
       ? formatNanogptResetTime(usage.fetched_at * 1000)
       : null;
 
   const refreshUsage = async () => {
     setRefreshState("busy");
     const result = await nanogpt.refresh(true);
-    // 読み直しに失敗したときは、前に読めた数字に error が付いて返る
-    setRefreshState(
-      result && result.fetched_at !== null && !result.error ? "idle" : "failed",
-    );
+    setRefreshState(result.fresh ? "idle" : "failed");
   };
 
   return (
@@ -397,6 +395,12 @@ export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
           testId="nanogpt-text-model"
         />
       </div>
+      <NanoGptModelsLoadError
+        data={data}
+        className="settings-screen__item-note nanogpt-settings__error nanogpt-settings__models-error"
+        buttonClassName="speech-settings__button"
+        testId="nanogpt-text-model-load-error"
+      />
       <p className="settings-screen__choice-desc">{note}</p>
       {!state.nanogptInUse && (
         <p className="settings-screen__item-note">
@@ -429,6 +433,12 @@ export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
           testId="nanogpt-image-model"
         />
       </div>
+      <NanoGptModelsLoadError
+        data={data}
+        className="settings-screen__item-note nanogpt-settings__error nanogpt-settings__models-error"
+        buttonClassName="speech-settings__button"
+        testId="nanogpt-image-model-load-error"
+      />
       <p className="settings-screen__choice-desc">
         {t("settings.nanogpt.imageModelNote", {
           model: nanogptEditModelLabel(data),

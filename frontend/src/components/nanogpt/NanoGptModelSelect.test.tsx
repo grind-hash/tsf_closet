@@ -1,9 +1,20 @@
-import { cleanup, renderHook } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../i18n";
 import type { NanogptSettingsData } from "../../hooks/useNanogptSettings";
 import i18n from "../../i18n";
-import { useNanogptTextModelNote } from "./NanoGptModelSelect";
+import {
+  NanoGptImageModelSelect,
+  NanoGptModelsLoadError,
+  NanoGptTextModelSelect,
+  useNanogptTextModelNote,
+} from "./NanoGptModelSelect";
 
 const settings = vi.hoisted(() => ({
   value: { state: { imageProvider: "nanogpt" } },
@@ -39,6 +50,9 @@ function dataWith(textModel: string): NanogptSettingsData {
       default_image_model: "chroma",
       vision_model: "z-ai/glm-5.4",
     },
+    modelsFailed: false,
+    modelsLoading: false,
+    reloadModels: vi.fn(),
     textModel,
     imageModel: "chroma",
     saving: null,
@@ -81,5 +95,61 @@ describe("useNanogptTextModelNote", () => {
     );
     expect(result.current).toContain("GLM 5.4 は入力トークンを 2 倍で数える");
     expect(result.current).not.toContain("絵を読");
+  });
+});
+
+describe("NanoGPT のモデルの選択欄", () => {
+  it("どちらかを保存しているあいだは、文章・画像の両方の欄を選べない", () => {
+    const data: NanogptSettingsData = {
+      ...dataWith("z-ai/glm-4.6"),
+      saving: "text",
+    };
+    data.models?.image_models.push({
+      id: "chroma",
+      label: "Chroma",
+      usd_per_image: 0,
+      edit: false,
+    });
+    render(
+      <>
+        <NanoGptTextModelSelect data={data} className="" testId="text" />
+        <NanoGptImageModelSelect data={data} className="" testId="image" />
+      </>,
+    );
+    expect(screen.getByTestId("text").hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("image").hasAttribute("disabled")).toBe(true);
+  });
+
+  it("一覧を読めなかったときは知らせ、ボタンで読み直せる", () => {
+    const data: NanogptSettingsData = {
+      ...dataWith("z-ai/glm-4.6"),
+      models: null,
+      modelsFailed: true,
+    };
+    render(
+      <NanoGptModelsLoadError
+        data={data}
+        className=""
+        buttonClassName=""
+        testId="models-error"
+      />,
+    );
+    expect(screen.getByTestId("models-error").textContent).toContain(
+      "モデルの一覧を読み込めませんでした。",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "一覧を読み直す" }));
+    expect(data.reloadModels).toHaveBeenCalledTimes(1);
+  });
+
+  it("一覧を読めていれば何も出さない", () => {
+    const { container } = render(
+      <NanoGptModelsLoadError
+        data={dataWith("z-ai/glm-4.6")}
+        className=""
+        buttonClassName=""
+        testId="models-error"
+      />,
+    );
+    expect(container.textContent).toBe("");
   });
 });

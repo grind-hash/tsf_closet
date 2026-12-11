@@ -29,7 +29,9 @@ export function NanoGptTextModelSelect({
       className={className}
       value={data.textModel ?? ""}
       onChange={(event) => data.selectTextModel(event.target.value)}
-      disabled={data.textModel === null || models.length === 0}
+      disabled={
+        data.saving !== null || data.textModel === null || models.length === 0
+      }
       aria-label={t("settings.nanogpt.textModel")}
       data-testid={testId}
     >
@@ -73,7 +75,9 @@ export function NanoGptImageModelSelect({
       className={className}
       value={data.imageModel ?? ""}
       onChange={(event) => data.selectImageModel(event.target.value)}
-      disabled={data.imageModel === null || models.length === 0}
+      disabled={
+        data.saving !== null || data.imageModel === null || models.length === 0
+      }
       aria-label={t("settings.nanogpt.imageModel")}
       data-testid={testId}
     >
@@ -94,6 +98,44 @@ export function NanoGptImageModelSelect({
         </option>
       ))}
     </select>
+  );
+}
+
+/**
+ * モデルの一覧を読めなかったときの知らせと、読み直すボタン(読めていれば何も描画しない)。
+ * 一覧が無いと選択欄を操作できないので、選択欄のそばに置く。
+ */
+export function NanoGptModelsLoadError({
+  data,
+  className,
+  buttonClassName,
+  testId,
+}: {
+  data: NanogptSettingsData;
+  className: string;
+  buttonClassName: string;
+  testId: string;
+}) {
+  const { t } = useTranslation();
+  if (!data.modelsFailed) return null;
+  return (
+    <div className={className} role="alert" data-testid={testId}>
+      <span>{t("settings.nanogpt.modelsLoadFailed")}</span>
+      <button
+        type="button"
+        className={buttonClassName}
+        onClick={data.reloadModels}
+        disabled={data.modelsLoading}
+        aria-busy={data.modelsLoading}
+        data-testid={`${testId}-reload`}
+      >
+        {t(
+          data.modelsLoading
+            ? "settings.nanogpt.modelsReloading"
+            : "settings.nanogpt.modelsReload",
+        )}
+      </button>
+    </div>
   );
 }
 

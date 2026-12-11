@@ -45,24 +45,28 @@ export function accumulateNanogptCost(
   ledger: NanogptLedger,
 ): NanogptCostTotals {
   const sameBoot = totals.bootId === ledger.boot_id;
-  const reference = finiteOrZero(ledger.reference_usd);
-  const charged = finiteOrZero(ledger.charged_usd);
-  if (
-    sameBoot &&
-    reference === totals.seenReferenceUsd &&
-    charged === totals.seenChargedUsd
-  ) {
-    return totals;
-  }
   // 起動し直したあとは 0 から数え直しているので、台帳の値がそのまま増分になる
   const baseReference = sameBoot ? totals.seenReferenceUsd : 0;
   const baseCharged = sameBoot ? totals.seenChargedUsd : 0;
+  // 同じ起動の台帳は増えるだけなので、遅れて届いた古い値(別のタブの応答など)で基準を下げない
+  const seenReference = Math.max(
+    baseReference,
+    finiteOrZero(ledger.reference_usd),
+  );
+  const seenCharged = Math.max(baseCharged, finiteOrZero(ledger.charged_usd));
+  if (
+    sameBoot &&
+    seenReference === totals.seenReferenceUsd &&
+    seenCharged === totals.seenChargedUsd
+  ) {
+    return totals;
+  }
   return {
     bootId: ledger.boot_id,
-    referenceUsd: totals.referenceUsd + Math.max(0, reference - baseReference),
-    chargedUsd: totals.chargedUsd + Math.max(0, charged - baseCharged),
-    seenReferenceUsd: reference,
-    seenChargedUsd: charged,
+    referenceUsd: totals.referenceUsd + (seenReference - baseReference),
+    chargedUsd: totals.chargedUsd + (seenCharged - baseCharged),
+    seenReferenceUsd: seenReference,
+    seenChargedUsd: seenCharged,
   };
 }
 

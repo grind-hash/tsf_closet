@@ -72,7 +72,8 @@ export default function NovelaiAccountModals({
       {check.showConsent && !nanogpt.consentRequired && (
         <ApiKeyConsentModal
           // 文章を NanoGPT で生成する構成では、NovelAI のキーは絵にだけ使う
-          scope={settingsState.nanogptTextInUse ? "imageOnly" : "all"}
+          scope={check.consentScope}
+          reconfirm={check.consentReconfirm}
           onConsent={check.acceptConsent}
           onDecline={check.declineConsent}
         />

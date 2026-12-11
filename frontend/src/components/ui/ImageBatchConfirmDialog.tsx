@@ -20,7 +20,7 @@ interface ImageBatchConfirmDialogProps {
 
 /**
  * 1 回の操作で画像を何枚も生成する前の確認(NanoGPT)。
- * 枚数が今日の残りを超えるときは毎回出すので、抑止のチェック欄を出さない。
+ * 枚数が今日の残りを超えるとき・残りを読めなかったときは毎回出すので、抑止のチェック欄を出さない。
  */
 export default function ImageBatchConfirmDialog({
   open,
@@ -32,7 +32,7 @@ export default function ImageBatchConfirmDialog({
   onCancel,
 }: ImageBatchConfirmDialogProps) {
   const { t } = useTranslation();
-  const exceeds = remaining !== null && count > remaining;
+  const withinRemaining = remaining !== null && count <= remaining;
   return (
     <ConfirmDialog
       open={open}
@@ -42,7 +42,7 @@ export default function ImageBatchConfirmDialog({
       confirmLabel={t("gameplay.imageBatchProceed")}
       cancelLabel={t("gameplay.imageBatchCancel")}
       doNotShowAgainLabel={
-        exceeds ? undefined : t("gameplay.imageBatchDoNotShowAgain")
+        withinRemaining ? t("gameplay.imageBatchDoNotShowAgain") : undefined
       }
       onConfirm={({ doNotShowAgain }) => onConfirm(doNotShowAgain)}
       onCancel={onCancel}
@@ -56,6 +56,7 @@ export default function ImageBatchConfirmDialog({
         count={count}
         remaining={remaining}
         overflowToBalance={overflowToBalance}
+        showUnknown
         testId="image-batch-confirm-remaining"
       />
     </ConfirmDialog>

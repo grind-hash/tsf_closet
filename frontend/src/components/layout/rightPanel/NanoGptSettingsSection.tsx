@@ -3,6 +3,7 @@ import { useSettings } from "../../../contexts/SettingsContext";
 import { useNanogptSettings } from "../../../hooks/useNanogptSettings";
 import {
   NanoGptImageModelSelect,
+  NanoGptModelsLoadError,
   NanoGptTextModelSelect,
   nanogptEditModelLabel,
   useNanogptTextModelNote,
@@ -64,6 +65,12 @@ export default function NanoGptSettingsSection({
         </div>
       )}
 
+      <NanoGptModelsLoadError
+        data={data}
+        className="right-panel__hint right-panel__nanogpt-models-error"
+        buttonClassName="right-panel__btn-secondary"
+        testId="right-panel-nanogpt-models-error"
+      />
       {data.saveFailed && (
         <small
           className="right-panel__hint"

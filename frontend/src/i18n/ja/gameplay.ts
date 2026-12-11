@@ -91,6 +91,9 @@ export const gameplay = {
   imageBatchBody: "{{count}} 枚の画像を生成します。よろしいですか。",
   imageBatchBodyUpTo: "最大 {{count}} 枚の画像を生成します。よろしいですか。",
   imageBatchRemaining: "今日の残りは {{remaining}} 枚です。",
+  imageBatchRemainingUnknown: "今日の残りの枚数を読めませんでした。",
+  imageBatchRemainingUnknownOverflow:
+    "今日の残りの枚数を読めませんでした。残りを超えた分は残高から支払われます。",
   imageBatchExceeds: "今日の残りを超えるため、途中から生成できなくなります。",
   imageBatchExceedsOverflow:
     "今日の残りを超えるため、超えた分は残高から支払われます。",

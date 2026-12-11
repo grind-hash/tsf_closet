@@ -155,7 +155,7 @@ describe("useNanogptStatus", () => {
 
   it("NanoGPT 版では、API キー利用に同意するまで利用状況を読まない", async () => {
     const { result } = renderHook(() =>
-      useNanogptStatus(true, "nanogpt", true),
+      useNanogptStatus(true, "nanogpt", "all"),
     );
     await act(async () => {});
     expect(result.current.consentRequired).toBe(true);
@@ -172,25 +172,65 @@ describe("useNanogptStatus", () => {
     await waitFor(() => expect(result.current.usage).not.toBeNull());
     expect(result.current.consentRequired).toBe(false);
     expect(result.current.consentGiven).toBe(true);
-    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("true");
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("all");
   });
 
   it("同意済みなら確かめ直さず、NovelAI への同意は NanoGPT の同意に数えない", async () => {
     window.localStorage.setItem("novelai_api_key_consent", "true");
-    const first = renderHook(() => useNanogptStatus(true, "nanogpt", true));
+    const first = renderHook(() => useNanogptStatus(true, "nanogpt", "all"));
     expect(first.result.current.consentRequired).toBe(true);
     first.unmount();
 
-    window.localStorage.setItem("nanogpt_api_key_consent", "true");
-    const second = renderHook(() => useNanogptStatus(true, "nanogpt", true));
+    window.localStorage.setItem("nanogpt_api_key_consent", "all");
+    const second = renderHook(() => useNanogptStatus(true, "nanogpt", "all"));
     expect(second.result.current.consentRequired).toBe(false);
     await waitFor(() => expect(second.result.current.usage).not.toBeNull());
+  });
+
+  it("補助だけに同意したあと、文章も NanoGPT で生成する構成では同意を取り直す", async () => {
+    window.localStorage.setItem("nanogpt_api_key_consent", "auxOnly");
+    const { result, rerender } = renderHook(
+      ({ scope }: { scope: "auxOnly" | "textOnly" | "all" }) =>
+        useNanogptStatus(true, "novelai", scope),
+      { initialProps: { scope: "auxOnly" } },
+    );
+    expect(result.current.consentRequired).toBe(false);
+
+    rerender({ scope: "textOnly" });
+    expect(result.current.consentRequired).toBe(true);
+    expect(result.current.consentReconfirm).toBe(true);
+    expect(result.current.consentGiven).toBe(true);
+
+    act(() => result.current.acceptConsent());
+    expect(result.current.consentRequired).toBe(false);
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe(
+      "textOnly",
+    );
+    // 絵も NanoGPT で描く構成では、もう一度確かめる
+    rerender({ scope: "all" });
+    expect(result.current.consentRequired).toBe(true);
+    // 狭い構成へ戻しても、広い範囲の同意は残す
+    act(() => result.current.acceptConsent());
+    rerender({ scope: "auxOnly" });
+    expect(result.current.consentRequired).toBe(false);
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("all");
+  });
+
+  it("範囲を覚える前の同意は、補助だけの同意として読む", () => {
+    window.localStorage.setItem("nanogpt_api_key_consent", "true");
+    const aux = renderHook(() => useNanogptStatus(true, "novelai", "auxOnly"));
+    expect(aux.result.current.consentRequired).toBe(false);
+    const text = renderHook(() =>
+      useNanogptStatus(true, "novelai", "textOnly"),
+    );
+    expect(text.result.current.consentRequired).toBe(true);
+    expect(text.result.current.consentReconfirm).toBe(true);
   });
 
   it("補助の送り先だけ NanoGPT の構成でも、同意するまで利用状況を読まない", async () => {
     // 画像は NovelAI。同意を確かめる構成かは SettingsProvider が決めて渡す
     const { result } = renderHook(() =>
-      useNanogptStatus(true, "novelai", true),
+      useNanogptStatus(true, "novelai", "auxOnly"),
     );
     await act(async () => {});
     expect(result.current.consentRequired).toBe(true);
@@ -203,11 +243,113 @@ describe("useNanogptStatus", () => {
 
   it("同意を確かめる構成でなければ確かめず、同意済みかは構成によらず返す", async () => {
     const { result } = renderHook(() =>
-      useNanogptStatus(true, "novelai", false),
+      useNanogptStatus(true, "novelai", null),
     );
     expect(result.current.consentRequired).toBe(false);
     // 設定で NanoGPT を選ぶ前に確かめるかは、この値で決める
     expect(result.current.consentGiven).toBe(false);
     await waitFor(() => expect(result.current.usage).not.toBeNull());
+  });
+  it("バックエンドから読めなかったときは、前の数字を残して失敗を伝える", async () => {
+    const { result } = renderHook(() => useNanogptStatus(true, "nanogpt"));
+    await waitFor(() => expect(result.current.usage).not.toBeNull());
+    expect(result.current.fetchFailed).toBe(false);
+
+    api.fetchNanogptUsage.mockRejectedValue(new Error("503"));
+    let outcome: Awaited<ReturnType<typeof result.current.refresh>> | null =
+      null;
+    await act(async () => {
+      outcome = await result.current.refresh(true);
+    });
+    expect(outcome).toEqual({ usage: usage(92), fresh: false });
+    expect(result.current.fetchFailed).toBe(true);
+    expect(result.current.usage?.daily_images?.remaining).toBe(92);
+
+    api.fetchNanogptUsage.mockResolvedValue(usage(90));
+    await act(async () => {
+      outcome = await result.current.refresh(true);
+    });
+    expect(outcome).toEqual({ usage: usage(90), fresh: true });
+    expect(result.current.fetchFailed).toBe(false);
+  });
+
+  it("前後して届いた古い応答で、表示と料金を戻さない", async () => {
+    api.fetchNanogptUsage.mockResolvedValue(
+      usage(92, { reference: 1, charged: 1 }),
+    );
+    const { result } = renderHook(() => useNanogptStatus(true, "nanogpt"));
+    await waitFor(() => expect(result.current.chargedUsd).toBeCloseTo(1));
+
+    let finishOld: (value: NanogptUsage) => void = () => {};
+    api.fetchNanogptUsage.mockReturnValueOnce(
+      new Promise<NanogptUsage>((resolve) => {
+        finishOld = resolve;
+      }),
+    );
+    api.fetchNanogptUsage.mockResolvedValueOnce(
+      usage(80, { reference: 2, charged: 2 }),
+    );
+    let older: Promise<unknown> | null = null;
+    await act(async () => {
+      older = result.current.refresh();
+      await result.current.refresh();
+    });
+    expect(result.current.chargedUsd).toBeCloseTo(2);
+    await act(async () => {
+      finishOld(usage(90, { reference: 1, charged: 1 }));
+      await older;
+    });
+    expect(result.current.usage?.daily_images?.remaining).toBe(80);
+    expect(result.current.chargedUsd).toBeCloseTo(2);
+
+    api.fetchNanogptUsage.mockResolvedValue(
+      usage(80, { reference: 2, charged: 2 }),
+    );
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.referenceUsd).toBeCloseTo(2);
+    expect(result.current.chargedUsd).toBeCloseTo(2);
+  });
+
+  it("表示しない設定でも、残りを読み直せなかったときは確認を出す", async () => {
+    window.sessionStorage.setItem(IMAGE_BATCH_CONFIRM_SUPPRESSED_KEY, "true");
+    const { result } = renderHook(() => useNanogptStatus(true, "nanogpt"));
+    await waitFor(() => expect(result.current.usage).not.toBeNull());
+
+    // このアプリのバックエンドに届かない
+    api.fetchNanogptUsage.mockRejectedValue(new Error("503"));
+    let answer: Promise<boolean> | null = null;
+    await act(async () => {
+      answer = result.current.confirmImageBatch(3);
+    });
+    await waitFor(() =>
+      expect(result.current.pendingImageBatch).toEqual({
+        count: 3,
+        upTo: false,
+        remaining: null,
+      }),
+    );
+    act(() => result.current.resolveImageBatch(false, false));
+    await expect(answer).resolves.toBe(false);
+
+    // NanoGPT から読み直せず、前に読めた数字に error が付いて返る
+    api.fetchNanogptUsage.mockResolvedValue({
+      ...usage(92),
+      error: "unreachable",
+    });
+    await act(async () => {
+      answer = result.current.confirmImageBatch(3);
+    });
+    await waitFor(() =>
+      expect(result.current.pendingImageBatch?.remaining).toBeNull(),
+    );
+    act(() => result.current.resolveImageBatch(true, false));
+    await expect(answer).resolves.toBe(true);
+
+    // 読めて残りに収まれば、表示しない設定どおり出さない
+    api.fetchNanogptUsage.mockResolvedValue(usage(92));
+    await expect(result.current.confirmImageBatch(3)).resolves.toBe(true);
+    expect(result.current.pendingImageBatch).toBeNull();
   });
 });

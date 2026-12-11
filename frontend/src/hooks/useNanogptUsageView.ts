@@ -52,7 +52,7 @@ export interface NanogptUsageView {
 export function useNanogptUsageView(): NanogptUsageView {
   const { t } = useTranslation();
   const { state, nanogpt } = useSettings();
-  const { usage, referenceUsd, chargedUsd, resetCost } = nanogpt;
+  const { usage, fetchFailed, referenceUsd, chargedUsd, resetCost } = nanogpt;
   const visible = state.nanogptInUse;
   const imagesInUse = state.nanogptImageInUse;
 
@@ -91,10 +91,18 @@ export function useNanogptUsageView(): NanogptUsageView {
       notices.push({ kind: "error", text: t("gameplay.nanogptUnauthorized") });
     } else if (usage && usage.fetched_at !== null && !usage.active) {
       notices.push({ kind: "error", text: t("gameplay.nanogptInactive") });
-    } else if (usage && usage.fetched_at === null && usage.error) {
+    } else if (
+      (usage === null && fetchFailed) ||
+      (usage && usage.fetched_at === null && (usage.error || fetchFailed))
+    ) {
       notices.push({ kind: "warning", text: t("gameplay.nanogptUnavailable") });
-    } else if (usage && usage.fetched_at !== null && usage.error) {
-      // 読み直しに失敗し、前に読めた数字を出している
+    } else if (
+      usage &&
+      usage.fetched_at !== null &&
+      (usage.error || fetchFailed)
+    ) {
+      // 読み直しに失敗し(NanoGPT から、またはこのアプリのバックエンドから読めない)、
+      // 前に読めた数字を出している
       notices.push({
         kind: "warning",
         text: t("gameplay.nanogptStale", {
@@ -130,7 +138,7 @@ export function useNanogptUsageView(): NanogptUsageView {
 
     return {
       visible,
-      loading: visible && usage === null,
+      loading: visible && usage === null && !fetchFailed,
       tokens,
       images,
       imagesInUse,
@@ -139,5 +147,14 @@ export function useNanogptUsageView(): NanogptUsageView {
       notices,
       resetCost,
     };
-  }, [chargedUsd, imagesInUse, referenceUsd, resetCost, t, usage, visible]);
+  }, [
+    chargedUsd,
+    fetchFailed,
+    imagesInUse,
+    referenceUsd,
+    resetCost,
+    t,
+    usage,
+    visible,
+  ]);
 }

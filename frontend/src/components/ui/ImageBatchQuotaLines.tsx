@@ -8,6 +8,8 @@ interface ImageBatchQuotaLinesProps {
   remaining: number | null;
   /** 枠を超えた分が残高から支払われるキーか */
   overflowToBalance: boolean;
+  /** 残りが読めていないときに、そのことを書く(まとめて生成する前の確認で使う) */
+  showUnknown?: boolean;
   testId?: string;
 }
 
@@ -16,10 +18,22 @@ export default function ImageBatchQuotaLines({
   count,
   remaining,
   overflowToBalance,
+  showUnknown = false,
   testId,
 }: ImageBatchQuotaLinesProps) {
   const { t } = useTranslation();
-  if (remaining === null) return null;
+  if (remaining === null) {
+    if (!showUnknown) return null;
+    return (
+      <p className="image-batch-quota__warning" data-testid={testId}>
+        {t(
+          overflowToBalance
+            ? "gameplay.imageBatchRemainingUnknownOverflow"
+            : "gameplay.imageBatchRemainingUnknown",
+        )}
+      </p>
+    );
+  }
   return (
     <>
       <p data-testid={testId}>

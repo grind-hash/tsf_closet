@@ -66,10 +66,24 @@ describe("ImageBatchConfirmDialog", () => {
     expect(screen.getByText(/超えた分は残高から支払われます/)).toBeTruthy();
   });
 
-  it("残りが読めていないときは残りの行を出さない", () => {
+  it("残りが読めていないときはそう書き、表示しない設定は選ばせない", () => {
     const { onCancel } = renderDialog({ remaining: null });
-    expect(screen.queryByTestId("image-batch-confirm-remaining")).toBeNull();
+    expect(
+      screen.getByTestId("image-batch-confirm-remaining").textContent,
+    ).toBe("今日の残りの枚数を読めませんでした。");
+    expect(
+      screen.queryByLabelText("ブラウザを閉じるまで表示しない"),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "やめる" }));
     expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("残りが読めず、残高からも支払うキーでは、超えた分の支払いも伝える", () => {
+    renderDialog({ remaining: null, overflowToBalance: true });
+    expect(
+      screen.getByTestId("image-batch-confirm-remaining").textContent,
+    ).toBe(
+      "今日の残りの枚数を読めませんでした。残りを超えた分は残高から支払われます。",
+    );
   });
 });

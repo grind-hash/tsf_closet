@@ -992,11 +992,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const nanogpt = useNanogptStatus(
     state.nanogptInUse,
     state.imageProvider,
-    // API キー利用の同意を確かめる構成。文章だけを NanoGPT で生成する構成(絵は NovelAI)と、
+    // API キー利用の同意が要る範囲。文章だけを NanoGPT で生成する構成(絵は NovelAI)と、
     // 補助の文章生成の送り先にだけ NanoGPT を選んでいて実際に回る構成も含める
-    state.nanogptImageInUse ||
-      state.nanogptTextInUse ||
-      (state.nanogptInUse && state.auxTextProvider === "nanogpt"),
+    state.nanogptImageInUse
+      ? "all"
+      : state.nanogptTextInUse
+        ? "textOnly"
+        : state.nanogptInUse && state.auxTextProvider === "nanogpt"
+          ? "auxOnly"
+          : null,
   );
 
   // 初回ロード時にバックエンドから画像と文章のプロバイダーを取得

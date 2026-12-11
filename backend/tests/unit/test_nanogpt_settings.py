@@ -202,6 +202,19 @@ def test_models_api_uses_catalog_prices(fake: FakeNanoGPT) -> None:
     assert (entry["prompt_usd"], entry["completion_usd"]) == (0.7, 2.5)
 
 
+def test_models_api_without_catalog_does_not_call_nanogpt(fake: FakeNanoGPT) -> None:
+    """同意の前の画面は catalog=false で読み、キーを使って NanoGPT へ問い合わせない。"""
+    app = FastAPI()
+    app.include_router(nanogpt_router, prefix="/api")
+
+    with TestClient(app) as client:
+        models = client.get("/api/nanogpt/models?catalog=false").json()
+
+    assert fake.requests == []
+    assert "z-ai/glm-5.3" in [model["id"] for model in models["text_models"]]
+    assert models["default_text_model"] == "z-ai/glm-5.3"
+
+
 def test_nanogpt_is_an_aux_destination_only_with_a_key(
     novelai_text, monkeypatch: pytest.MonkeyPatch
 ) -> None:

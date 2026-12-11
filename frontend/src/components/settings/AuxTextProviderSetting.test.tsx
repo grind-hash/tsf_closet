@@ -115,7 +115,7 @@ beforeEach(async () => {
   );
   vi.spyOn(console, "warn").mockImplementation(() => {});
   // 同意の確認は「NanoGPT を選ぶ前に同意を確かめる」のテストで見る
-  window.localStorage.setItem("nanogpt_api_key_consent", "true");
+  window.localStorage.setItem("nanogpt_api_key_consent", "all");
 });
 
 afterEach(() => {
@@ -406,7 +406,10 @@ describe("AuxTextProviderSetting", () => {
         aux_text_provider: "nanogpt",
       }),
     );
-    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("true");
+    // 補助の生成にだけ使う範囲で覚える
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe(
+      "auxOnly",
+    );
     await waitFor(() => expect(isChecked("NanoGPT")).toBe(true));
     expect(screen.queryByTestId("api-key-consent-nanogpt")).toBeNull();
   });

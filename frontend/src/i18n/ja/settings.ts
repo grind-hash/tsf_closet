@@ -296,6 +296,9 @@ export const settings = {
       "いまの構成では NanoGPT で画像を生成していないため、この設定は効きません。",
     saveFailed: "保存できませんでした。もう一度選び直してください。",
     saving: "保存しています…",
+    modelsLoadFailed: "モデルの一覧を読み込めませんでした。",
+    modelsReload: "一覧を読み直す",
+    modelsReloading: "読み直しています…",
   },
   auxTextProvider: "補助の文章生成",
   auxTextProviderDesc:

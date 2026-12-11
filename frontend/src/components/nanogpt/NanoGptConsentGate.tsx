@@ -8,6 +8,7 @@ import ApiKeyConsentModal from "../ApiKeyConsentModal";
  * NanoGPT へ生成を送る構成の、API キー利用の同意。
  * 絵だけ NovelAI で描く構成では、文章の生成に使うことだけを伝える。
  * 同意が済むまで出し、断ったときは再読み込みを案内して先へ進ませない。
+ * 前に同意した範囲より広く使う構成に変わったときも、もう一度出す。
  *
  * 補助の文章生成の送り先にだけ NanoGPT を選んでいる構成(同意の無いブラウザで開いたとき)は、
  * 送り先が設定で選んだものなので、断ったら「NovelAI のまま」へ戻して先へ進める。
@@ -15,7 +16,7 @@ import ApiKeyConsentModal from "../ApiKeyConsentModal";
  */
 export default function NanoGptConsentGate() {
   const { t } = useTranslation();
-  const { state, nanogpt, setAuxTextProvider } = useSettings();
+  const { nanogpt, setAuxTextProvider } = useSettings();
   const { showNotification } = useNotification();
   const [declined, setDeclined] = useState(false);
 
@@ -42,8 +43,7 @@ export default function NanoGptConsentGate() {
   }
 
   // 文章も絵も NanoGPT で生成せず、補助の文章生成の送り先にだけ選んでいる構成
-  const auxOnly = !state.nanogptImageInUse && !state.nanogptTextInUse;
-  if (auxOnly) {
+  if (nanogpt.consentScope === "auxOnly") {
     const revertAuxProvider = async () => {
       const saved = await setAuxTextProvider("default");
       if (saved) {
@@ -61,6 +61,7 @@ export default function NanoGptConsentGate() {
       <ApiKeyConsentModal
         provider="nanogpt"
         scope="auxOnly"
+        reconfirm={nanogpt.consentReconfirm}
         declineLabel={t("apiKeyConsent.nanogpt.declineAux")}
         declineNote={t("apiKeyConsent.nanogpt.declineAuxNote")}
         onConsent={nanogpt.acceptConsent}
@@ -71,7 +72,8 @@ export default function NanoGptConsentGate() {
   return (
     <ApiKeyConsentModal
       provider="nanogpt"
-      scope={state.nanogptImageInUse ? "all" : "textOnly"}
+      scope={nanogpt.consentScope ?? "all"}
+      reconfirm={nanogpt.consentReconfirm}
       onConsent={nanogpt.acceptConsent}
       onDecline={() => setDeclined(true)}
     />

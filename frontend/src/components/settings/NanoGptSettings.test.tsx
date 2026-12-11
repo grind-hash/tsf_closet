@@ -49,6 +49,7 @@ function makeSettings() {
     },
     nanogpt: {
       usage: null as NanogptUsage | null,
+      fetchFailed: false,
       referenceUsd: 0,
       chargedUsd: 0,
       resetCost: vi.fn(),
@@ -214,12 +215,44 @@ describe("NanoGptStatusItem", () => {
     ).toBeTruthy();
   });
 
+  it("このアプリのバックエンドから読めなかったときも、いつの数字かを知らせる", () => {
+    useNanogpt({ nanogptTextInUse: true });
+    const fetched = new Date();
+    fetched.setHours(19, 4, 0, 0);
+    settings.value.nanogpt.usage = {
+      ...USAGE,
+      fetched_at: fetched.getTime() / 1000,
+    };
+    settings.value.nanogpt.fetchFailed = true;
+    render(<NanoGptStatusItem />);
+
+    expect(
+      screen.getByText("19:04 時点の数字です（読み直せませんでした）。"),
+    ).toBeTruthy();
+    // 読めたときの「時点の数字です。」は重ねない
+    expect(screen.queryByText("19:04 時点の数字です。")).toBeNull();
+  });
+
+  it("一度も読めないまま失敗したら、読み込み中のままにしない", () => {
+    useNanogpt({ nanogptTextInUse: true });
+    settings.value.nanogpt.usage = null;
+    settings.value.nanogpt.fetchFailed = true;
+    render(<NanoGptStatusItem />);
+
+    const usage = screen.getByTestId("nanogpt-settings-usage");
+    expect(usage.textContent).not.toContain("読み込み中…");
+    expect(
+      screen.getByText("NanoGPT の利用状況を読めませんでした。"),
+    ).toBeTruthy();
+  });
+
   it("読み直しているあいだはボタンを止め、読み直せなければ知らせる", async () => {
     useNanogpt({ nanogptTextInUse: true });
-    let finish: (value: NanogptUsage) => void = () => {};
+    let finish: (value: { usage: NanogptUsage; fresh: boolean }) => void =
+      () => {};
     settings.value.nanogpt.refresh = vi.fn(
       () =>
-        new Promise<NanogptUsage>((resolve) => {
+        new Promise<{ usage: NanogptUsage; fresh: boolean }>((resolve) => {
           finish = resolve;
         }),
     );
@@ -232,7 +265,7 @@ describe("NanoGptStatusItem", () => {
     expect(button.textContent).toContain("読み直しています…");
 
     await act(async () => {
-      finish({ ...USAGE, error: "unreachable" });
+      finish({ usage: USAGE, fresh: false });
     });
 
     expect(button.hasAttribute("disabled")).toBe(false);

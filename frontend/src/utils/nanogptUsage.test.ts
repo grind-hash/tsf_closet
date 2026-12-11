@@ -74,6 +74,22 @@ describe("accumulateNanogptCost", () => {
     expect(totals.referenceUsd).toBeCloseTo(0.35);
   });
 
+  it("同じ起動で古い値が遅れて届いても、同じ分を二度足さない", () => {
+    let totals = EMPTY_NANOGPT_COST_TOTALS;
+    for (const value of [1, 2, 1, 2]) {
+      totals = accumulateNanogptCost(totals, ledger("a", value, value));
+    }
+    expect(totals.referenceUsd).toBeCloseTo(2);
+    expect(totals.chargedUsd).toBeCloseTo(2);
+    expect(totals.seenReferenceUsd).toBeCloseTo(2);
+    // 参考額と請求額は、それぞれの最大を基準にする
+    totals = accumulateNanogptCost(totals, ledger("a", 3, 1));
+    expect(totals.referenceUsd).toBeCloseTo(3);
+    expect(totals.chargedUsd).toBeCloseTo(2);
+    totals = accumulateNanogptCost(totals, ledger("a", 3, 2.5));
+    expect(totals.chargedUsd).toBeCloseTo(2.5);
+  });
+
   it("0 に戻したあとは、それより後の生成だけを数える", () => {
     let totals = accumulateNanogptCost(
       EMPTY_NANOGPT_COST_TOTALS,

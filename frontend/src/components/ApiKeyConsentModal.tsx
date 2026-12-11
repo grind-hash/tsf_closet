@@ -8,8 +8,11 @@ import { useTranslation } from "react-i18next";
 import "./ApiKeyConsentModal.css";
 import {
   type ApiKeyConsentProvider,
+  type ApiKeyConsentScope,
   saveApiKeyConsent,
 } from "./apiKeyConsentStorage";
+
+export type { ApiKeyConsentScope };
 
 /** API キーごとに文面が違う項目 */
 type ProviderTextKey =
@@ -20,20 +23,13 @@ type ProviderTextKey =
   | "usageTextDesc"
   | "safety";
 
-/**
- * API キーを使う範囲。
- * - all: 文章も絵もそのキーで生成する
- * - textOnly: NanoGPT で文章だけを生成する(絵は NovelAI で描く)。画像生成の用途を出さない
- * - auxOnly: NanoGPT を補助の文章生成の送り先にだけ選んでいる。本文と絵は送らないことを伝える
- * - imageOnly: NovelAI で絵だけを描く(文章は NanoGPT で生成する)。テキスト生成の用途を出さない
- */
-export type ApiKeyConsentScope = "all" | "textOnly" | "auxOnly" | "imageOnly";
-
 interface ApiKeyConsentModalProps {
   /** どの API キーについての同意か(既定は NovelAI) */
   provider?: ApiKeyConsentProvider;
   /** API キーを使う範囲(既定は all)。NovelAI で選べるのは all / imageOnly */
   scope?: ApiKeyConsentScope;
+  /** 前に同意した範囲より広く使う構成になり、同意を取り直す */
+  reconfirm?: boolean;
   /** 断るボタンの文言。省くと「キャンセル」 */
   declineLabel?: string;
   /** 断ったときに起きることの説明。ボタンの上に出す */
@@ -45,6 +41,7 @@ interface ApiKeyConsentModalProps {
 export default function ApiKeyConsentModal({
   provider = "novelai",
   scope = "all",
+  reconfirm = false,
   declineLabel,
   declineNote,
   onConsent,
@@ -73,7 +70,7 @@ export default function ApiKeyConsentModal({
   }, []);
 
   const handleConsent = () => {
-    saveApiKeyConsent(provider);
+    saveApiKeyConsent(provider, scope);
     setIsVisible(false);
     setTimeout(onConsent, 200);
   };
@@ -103,6 +100,14 @@ export default function ApiKeyConsentModal({
 
         <div className="consent-modal__content">
           <p className="consent-modal__intro">{own("intro")}</p>
+          {reconfirm && (
+            <p
+              className="consent-modal__intro"
+              data-testid="api-key-consent-reconfirm"
+            >
+              {t("apiKeyConsent.reconfirm")}
+            </p>
+          )}
 
           <div className="consent-modal__usage-list">
             <div className="consent-modal__usage-item">

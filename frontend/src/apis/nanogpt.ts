@@ -85,6 +85,14 @@ export async function fetchNanogptUsage(force = false): Promise<NanogptUsage> {
   );
 }
 
-export async function fetchNanogptModels(): Promise<NanogptModels> {
-  return requestJson<NanogptModels>(`${API_BASE}/nanogpt/models`);
+/**
+ * catalog は「単価と倍率を NanoGPT の一覧から読み直す」。読み直しは API キーを使うので、
+ * 同意の前は false にして、バックエンドに内蔵の一覧と単価を返させる
+ */
+export async function fetchNanogptModels(
+  catalog = true,
+): Promise<NanogptModels> {
+  return requestJson<NanogptModels>(
+    `${API_BASE}/nanogpt/models${catalog ? "" : "?catalog=false"}`,
+  );
 }

@@ -12,8 +12,12 @@ import NanoGptConsentGate from "./NanoGptConsentGate";
 
 function makeSettings() {
   return {
-    state: { nanogptImageInUse: true, nanogptTextInUse: true },
-    nanogpt: { consentRequired: true, acceptConsent: vi.fn() },
+    nanogpt: {
+      consentScope: "all" as "all" | "textOnly" | "auxOnly" | null,
+      consentRequired: true,
+      consentReconfirm: false,
+      acceptConsent: vi.fn(),
+    },
     setAuxTextProvider: vi.fn(async (_next: string) => true),
   };
 }
@@ -41,8 +45,7 @@ beforeEach(async () => {
 
 /** 補助の文章生成の送り先にだけ NanoGPT を選んでいる構成にする */
 function useAuxOnlySetup() {
-  settings.value.state.nanogptImageInUse = false;
-  settings.value.state.nanogptTextInUse = false;
+  settings.value.nanogpt.consentScope = "auxOnly";
 }
 
 afterEach(() => {
@@ -77,7 +80,7 @@ describe("NanoGptConsentGate", () => {
   });
 
   it("絵だけ NovelAI で描く構成では、文章の生成に使うことだけを出す", () => {
-    settings.value.state.nanogptImageInUse = false;
+    settings.value.nanogpt.consentScope = "textOnly";
     render(<NanoGptConsentGate />);
     const dialog = screen.getByTestId("api-key-consent-nanogpt");
     expect(dialog.textContent).toContain("利用状況の取得");
@@ -93,9 +96,27 @@ describe("NanoGptConsentGate", () => {
     act(() => {
       vi.advanceTimersByTime(300);
     });
-    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("true");
+    // 同意した範囲も覚える
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe("all");
     expect(window.localStorage.getItem("novelai_api_key_consent")).toBeNull();
     expect(settings.value.nanogpt.acceptConsent).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("api-key-consent-reconfirm")).toBeNull();
+  });
+
+  it("前の同意より広く使う構成では、あらためて確かめることを伝える", () => {
+    settings.value.nanogpt.consentScope = "textOnly";
+    settings.value.nanogpt.consentReconfirm = true;
+    render(<NanoGptConsentGate />);
+    expect(
+      screen.getByTestId("api-key-consent-reconfirm").textContent,
+    ).toContain("前回の同意より広い用途");
+    fireEvent.click(screen.getByRole("button", { name: "同意して続行" }));
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(window.localStorage.getItem("nanogpt_api_key_consent")).toBe(
+      "textOnly",
+    );
   });
 
   it("「キャンセル」では同意を覚えず、再読み込みの案内を出して先へ進ませない", () => {

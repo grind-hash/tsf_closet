@@ -177,7 +177,7 @@ describe("SettingsContext いまの構成(文章のプロバイダーと補助�
       nanogpt_text_in_use: true,
       nanogpt_configured: true,
     };
-    localStorage.setItem("nanogpt_api_key_consent", "true");
+    localStorage.setItem("nanogpt_api_key_consent", "textOnly");
     await renderLoaded();
     await waitFor(() => expect(text("text")).toBe("nanogpt"));
 
@@ -199,7 +199,7 @@ describe("SettingsContext いまの構成(文章のプロバイダーと補助�
       ...userSettings,
       aux_text_provider_options: ["nanogpt"],
     };
-    localStorage.setItem("nanogpt_api_key_consent", "true");
+    localStorage.setItem("nanogpt_api_key_consent", "auxOnly");
     await renderLoaded();
 
     // 保存すると、サーバーは NanoGPT へ送る構成になったと返す

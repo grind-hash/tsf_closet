@@ -20,6 +20,9 @@ export const apiKeyConsent = {
   noticeEnd: ".",
   decline: "Cancel",
   consent: "Agree & Continue",
+  // 前に同意した範囲より広く使う構成に変わったとき
+  reconfirm:
+    "The current setup uses this API key for more than you agreed to before, so please confirm again.",
   nanogpt: {
     intro:
       "This app uses the NanoGPT API key configured in config.env for the following purposes. Do you agree?",

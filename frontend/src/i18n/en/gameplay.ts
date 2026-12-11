@@ -91,6 +91,10 @@ export const gameplay = {
   imageBatchBody: "This will generate {{count}} images. Continue?",
   imageBatchBodyUpTo: "This will generate up to {{count}} images. Continue?",
   imageBatchRemaining: "You have {{remaining}} left today.",
+  imageBatchRemainingUnknown:
+    "Could not read how many images you have left today.",
+  imageBatchRemainingUnknownOverflow:
+    "Could not read how many images you have left today. Images past the allowance are paid from your balance.",
   imageBatchExceeds:
     "This is more than you have left today, so generation will stop partway.",
   imageBatchExceedsOverflow:

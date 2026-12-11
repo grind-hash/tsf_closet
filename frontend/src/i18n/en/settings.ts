@@ -297,6 +297,9 @@ export const settings = {
       "The current setup does not generate images with NanoGPT, so this setting has no effect.",
     saveFailed: "Could not save. Please choose again.",
     saving: "Saving…",
+    modelsLoadFailed: "Could not load the model list.",
+    modelsReload: "Reload the list",
+    modelsReloading: "Reloading…",
   },
   auxTextProvider: "Auxiliary text generation",
   auxTextProviderDesc:
