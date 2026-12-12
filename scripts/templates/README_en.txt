@@ -471,10 +471,9 @@
   Using NanoGPT only (option 3 in "Choosing
   How to Play") is experimental, offered from
   v0.13.0. There is no separate package: edit
-  config.env in the NovelAI edition. Its image
-  features are limited, and as a rule it is
-  not tested in a live environment for each
-  release.
+  config.env instead. Its image features are
+  limited, and as a rule it is not tested in
+  a live environment for each release.
 
   The Selfhost and OpenRouter editions remain
   available, but as a rule they are not tested

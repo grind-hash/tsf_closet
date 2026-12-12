@@ -30,6 +30,7 @@
     画像生成プロバイダー。config.base.env と config.{Provider}.env をマージして config.env を生成。
     指定可能: novelai, selfhost, openrouter (デフォルト: novelai)
     NanoGPT だけで使う場合も novelai 版を配布し、config.env の書き換えで切り替える。
+    novelai 版はパッケージ名にプロバイダー名を付けない (tsf_closet_v{Version})。
 
 .PARAMETER Force
     既存出力を上書き
@@ -111,7 +112,12 @@ $FrontendDir = Join-Path $RepoRoot "frontend"
 $BackendDir = Join-Path $RepoRoot "backend"
 $TemplatesDir = Join-Path $PSScriptRoot "templates"
 
-$PackageName = "tsf_closet_v${Version}_${Provider}"
+# 主に配布する novelai 版は名前にプロバイダー名を付けない。ほかの版は末尾に付ける
+if ($Provider -eq "novelai") {
+    $PackageName = "tsf_closet_v${Version}"
+} else {
+    $PackageName = "tsf_closet_v${Version}_${Provider}"
+}
 $OutputBase = Resolve-Path -Path $OutputDir -ErrorAction SilentlyContinue
 if (-not $OutputBase) {
     $OutputBase = Join-Path $RepoRoot $OutputDir

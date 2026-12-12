@@ -112,13 +112,13 @@ flowchart TD
 
 ### 配布版で遊ぶ
 
-[Releases](https://github.com/grind-hash/tsf_closet/releases) から利用する OS・プロバイダーのパッケージを選び、展開します。NovelAI 版では `config.env` の `NOVELAI_API_KEY` を設定し (NanoGPT だけで使うときも NovelAI 版を選び、`config.env` を書き換えます)、Windows は `start.bat`、Linux は `bash start.sh` で起動します。ブラウザで `http://127.0.0.1:8000/` を開いてください。詳細はパッケージ同梱の README を参照してください。
+[Releases](https://github.com/grind-hash/tsf_closet/releases) から OS に合うパッケージ (Windows は `tsf_closet_vX.Y.Z.zip`、Linux は `tsf_closet_vX.Y.Z_linux.tar.gz`) を選び、展開します。`config.env` の `NOVELAI_API_KEY` を設定し (NanoGPT を使うときも同じパッケージで `config.env` を書き換えます)、Windows は `start.bat`、Linux は `bash start.sh` で起動します。ブラウザで `http://127.0.0.1:8000/` を開いてください。詳細はパッケージ同梱の README を参照してください。セルフホストや OpenRouter で遊ぶときは、名前に `_selfhost`・`_openrouter` が付いたパッケージを選びます。
 
 NovelAI と NanoGPT の使い方は 3 通りあります。おすすめは 2 です。
 
 |            | 1. NovelAI だけ | 2. NovelAI ＋ NanoGPT (推奨) | 3. NanoGPT だけ (実験的) |
 | ---------- | --------------- | ---------------------------- | ------------------------ |
-| パッケージ | NovelAI 版 | NovelAI 版 (NanoGPT の API キーを足します) | NovelAI 版 (`config.env` を書き換えます) |
+| パッケージ | `tsf_closet_vX.Y.Z.zip` | 同じ (NanoGPT の API キーを足します) | 同じ (`config.env` を書き換えます) |
 | 契約 | NovelAI (Opus 推奨: 月額 $25) | NovelAI (Opus 推奨: 月額 $25) と NanoGPT (月額 $12) | NanoGPT (月額 $12) |
 | 文章 | NovelAI | NanoGPT | NanoGPT |
 | 絵 | NovelAI | NovelAI | NanoGPT |
@@ -131,7 +131,7 @@ NovelAI と NanoGPT の使い方は 3 通りあります。おすすめは 2 で
 >
 > v0.13.0以降は、NovelAI版を中心に開発・動作確認を行います（文章にNanoGPTを併用する構成を含みます）。
 >
-> NanoGPT だけで使う構成は、v0.13.0から実験的に提供します。専用のパッケージは無く、NovelAI版の `config.env` を書き換えて使います。絵の機能に制限があり、リリースごとの実環境での動作確認は原則として行いません。
+> NanoGPT だけで使う構成は、v0.13.0から実験的に提供します。専用のパッケージは無く、`config.env` を書き換えて使います。絵の機能に制限があり、リリースごとの実環境での動作確認は原則として行いません。
 >
 > Selfhost版およびOpenRouter版については、引き続き提供しますが、リリースごとの実環境での動作確認は原則として行いません。
 >
@@ -240,7 +240,7 @@ Windows / Linux 向けのポータブル配布パッケージを作成できま�
 | `-SkipFrontend` | フロントエンドビルドをスキップ                    | —          |
 | `-SkipPython`   | Python 環境構築をスキップ                         | —          |
 
-出力先: `dist/tsf_closet_v{Version}_{Provider}/`
+出力先: `dist/tsf_closet_v{Version}/` (`novelai` 以外は `dist/tsf_closet_v{Version}_{Provider}/`)
 
 ### Linux
 
@@ -250,9 +250,9 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 
 `--provider` は `novelai` / `selfhost` / `openrouter` を指定できます。`--force`、`--no-archive`、`--skip-frontend`、`--skip-python` にも対応します。ビルドには Node.js / npm、curl、tar、bc などが必要です。
 
-出力先: `dist/tsf_closet_v{Version}_{Provider}_linux/`（アーカイブは `.tar.gz`）。
+出力先: `dist/tsf_closet_v{Version}_linux/`（`novelai` 以外は `dist/tsf_closet_v{Version}_{Provider}_linux/`。アーカイブは `.tar.gz`）。
 
-NanoGPT だけで使う構成の専用パッケージは作りません。`novelai` 版の `config.env` を書き換えて使います (手順は `config.env` のコメントと同梱の README にあります)。
+NanoGPT だけで使う構成の専用パッケージは作りません。`novelai` で作ったパッケージの `config.env` を書き換えて使います (手順は `config.env` のコメントと同梱の README にあります)。
 
 両 OS とも Python とビルド済みフロントエンドを同梱します。生成 API、セルフホスト用サーバー、音声合成エンジンは別途必要です。
 
@@ -290,7 +290,7 @@ NanoGPT だけで使う構成の専用パッケージは作りません。`novel
 > - 文章モデル (GLM 5.4 / 5.3 / 4.7 / 4.6、DeepSeek V4 Pro / V4 Flash、MiMo V2.6 Pro、Gemma 4 31B) と画像モデル (Chroma / Z-Image Turbo / Qwen Image / HiDream) は設定画面の「NanoGPT」で選びます。GLM 5.4 と DeepSeek V4 Pro は入力トークンを 2 倍で数えます。
 > - 今週の入力トークン、今日の画像の残り、料金 (従量課金に換算した参考額と実際の請求額) を各画面に表示します。1 回の操作で 2 枚以上の画像を生成するときは、先に枚数を確認します。
 >
-> **NovelAI と併用するとき (NovelAI 版)**
+> **NovelAI と併用するとき**
 >
 > - 絵は NovelAI で描くので、インペイント、精密参照、風景の絵、Prompt Expander は NovelAI だけのときと同じように使えます。
 > - `NANOGPT_API_KEY` を設定すると、設定画面の「補助の文章生成」の送り先に NanoGPT を選べます。本文以外の文章生成を NanoGPT で行い、本文と絵は NovelAI のままです。
@@ -298,7 +298,7 @@ NanoGPT だけで使う構成の専用パッケージは作りません。`novel
 >
 > **NanoGPT だけで使うとき (実験的)**
 >
-> - `IMAGE_PROVIDER` / `IMAGE_DESCRIPTION_PROVIDER` / `FEELING_PROVIDER` をすべて `nanogpt` にすると、文章も画像も NanoGPT で生成します。配布版では NovelAI 版の `config.env` をこのように書き換え、`NANOGPT_API_KEY` を設定します (`NOVELAI_API_KEY` は雛形の値のままで構いません)。
+> - `IMAGE_PROVIDER` / `IMAGE_DESCRIPTION_PROVIDER` / `FEELING_PROVIDER` をすべて `nanogpt` にすると、文章も画像も NanoGPT で生成します。配布版では `tsf_closet_vX.Y.Z.zip` の `config.env` をこのように書き換え、`NANOGPT_API_KEY` を設定します (`NOVELAI_API_KEY` は雛形の値のままで構いません)。
 > - いまの絵を元に描き変えられる画像モデルは Qwen Image だけです。ほかの画像モデルでは、通常プレイのときに絵を読めるモデル (GLM 5.4) がいまの絵を見て次の絵のプロンプトを作ります。
 > - インペイント、精密参照、風景の絵、Prompt Expander は使えません。
 

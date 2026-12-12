@@ -112,13 +112,13 @@ flowchart TD
 
 ### Play a Packaged Version
 
-Choose a package for your OS and provider from [Releases](https://github.com/grind-hash/tsf_closet/releases) and extract it. For the NovelAI package, set `NOVELAI_API_KEY` in `config.env` (to use NanoGPT only, also choose the NovelAI package and edit `config.env`), then run `start.bat` on Windows or `bash start.sh` on Linux. Open `http://127.0.0.1:8000/`. See the README bundled with the package for details.
+Choose the package for your OS from [Releases](https://github.com/grind-hash/tsf_closet/releases) (`tsf_closet_vX.Y.Z.zip` for Windows, `tsf_closet_vX.Y.Z_linux.tar.gz` for Linux) and extract it. Set `NOVELAI_API_KEY` in `config.env` (to use NanoGPT, edit `config.env` in the same package), then run `start.bat` on Windows or `bash start.sh` on Linux. Open `http://127.0.0.1:8000/`. See the README bundled with the package for details. For selfhost or OpenRouter, choose the package whose name ends in `_selfhost` or `_openrouter`.
 
 There are three ways to use NovelAI and NanoGPT. We recommend option 2.
 
 |              | 1. NovelAI only | 2. NovelAI + NanoGPT (recommended) | 3. NanoGPT only (experimental) |
 | ------------ | --------------- | ---------------------------------- | ------------------------------ |
-| Package | NovelAI package | NovelAI package (add a NanoGPT API key) | NovelAI package (edit `config.env`) |
+| Package | `tsf_closet_vX.Y.Z.zip` | Same (add a NanoGPT API key) | Same (edit `config.env`) |
 | Subscription | NovelAI (Opus recommended: $25 a month) | NovelAI (Opus recommended: $25 a month) and NanoGPT ($12 a month) | NanoGPT ($12 a month) |
 | Text | NovelAI | NanoGPT | NanoGPT |
 | Images | NovelAI | NovelAI | NanoGPT |
@@ -131,7 +131,7 @@ Prices and allowances are as of December 2026. Option 2 can also keep the main p
 >
 > From v0.13.0 onward, development and testing focus on the NovelAI edition (including the setup that adds NanoGPT for text).
 >
-> Using NanoGPT only is experimental, offered from v0.13.0. There is no separate package: edit `config.env` in the NovelAI edition. Its image features are limited, and as a rule it is not tested in a live environment for each release.
+> Using NanoGPT only is experimental, offered from v0.13.0. There is no separate package: edit `config.env` instead. Its image features are limited, and as a rule it is not tested in a live environment for each release.
 >
 > The Selfhost and OpenRouter editions remain available, but as a rule they are not tested in a live environment for each release.
 >
@@ -240,7 +240,7 @@ Build portable packages for Windows / Linux. Run the commands below from the rep
 | `-SkipFrontend` | Skip frontend build                               | —         |
 | `-SkipPython`   | Skip Python environment setup                     | —         |
 
-Output: `dist/tsf_closet_v{Version}_{Provider}/`
+Output: `dist/tsf_closet_v{Version}/` (`dist/tsf_closet_v{Version}_{Provider}/` for providers other than `novelai`)
 
 ### Linux
 
@@ -250,9 +250,9 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 
 `--provider` accepts `novelai`, `selfhost`, or `openrouter`. Other options include `--force`, `--no-archive`, `--skip-frontend`, and `--skip-python`. Building requires Node.js / npm, curl, tar, bc, and related system tools.
 
-Output: `dist/tsf_closet_v{Version}_{Provider}_linux/` (archived as `.tar.gz`).
+Output: `dist/tsf_closet_v{Version}_linux/` (`dist/tsf_closet_v{Version}_{Provider}_linux/` for providers other than `novelai`; archived as `.tar.gz`).
 
-There is no separate package for using NanoGPT only. Edit `config.env` in the `novelai` package instead (the steps are in the `config.env` comments and the bundled README).
+There is no separate package for using NanoGPT only. Edit `config.env` in the package built with `novelai` instead (the steps are in the `config.env` comments and the bundled README).
 
 Both OS packages include Python and the built frontend. Generation APIs, selfhost servers, and speech engines must be provided separately.
 
@@ -290,7 +290,7 @@ Text generation (mood text) can also be switched via `FEELING_PROVIDER`.
 > - Choose the text model (GLM 5.4 / 5.3 / 4.7 / 4.6, DeepSeek V4 Pro / V4 Flash, MiMo V2.6 Pro, Gemma 4 31B) and the image model (Chroma / Z-Image Turbo / Qwen Image / HiDream) under "NanoGPT" in Settings. GLM 5.4 and DeepSeek V4 Pro count input tokens double.
 > - Every screen shows this week's input tokens, today's remaining images, and the cost (a pay-as-you-go estimate and the amount actually charged). Before an action that generates two or more images at once, the app asks you to confirm the number of images.
 >
-> **Together with NovelAI (NovelAI package)**
+> **Together with NovelAI**
 >
 > - Pictures are drawn by NovelAI, so inpainting, precise reference, scenery images, and Prompt Expander work the same as with NovelAI alone.
 > - Setting `NANOGPT_API_KEY` lets you choose NanoGPT as the destination under "Auxiliary text generation" in Settings. Text other than the main prose is generated by NanoGPT; the main prose and the pictures stay with NovelAI.
@@ -298,7 +298,7 @@ Text generation (mood text) can also be switched via `FEELING_PROVIDER`.
 >
 > **NanoGPT only (experimental)**
 >
-> - Set `IMAGE_PROVIDER`, `IMAGE_DESCRIPTION_PROVIDER`, and `FEELING_PROVIDER` all to `nanogpt` to generate both text and images with NanoGPT. In the portable release, edit `config.env` in the NovelAI package this way and set `NANOGPT_API_KEY` (you can leave `NOVELAI_API_KEY` as the template value).
+> - Set `IMAGE_PROVIDER`, `IMAGE_DESCRIPTION_PROVIDER`, and `FEELING_PROVIDER` all to `nanogpt` to generate both text and images with NanoGPT. In the portable release, edit `config.env` in `tsf_closet_vX.Y.Z.zip` this way and set `NANOGPT_API_KEY` (you can leave `NOVELAI_API_KEY` as the template value).
 > - Qwen Image is the only image model that can redraw from the current image. With the other image models, in normal play a vision-capable model (GLM 5.4) looks at the current image and writes the prompt for the next one.
 > - Inpainting, precise reference, scenery images, and Prompt Expander are not available.
 

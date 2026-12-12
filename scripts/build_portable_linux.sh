@@ -17,6 +17,7 @@
 #   -p, --python-version VER    Pythonバージョン (デフォルト: "3.12.10")
 #   -P, --provider PROVIDER     プロバイダー: novelai, selfhost, openrouter (デフォルト: novelai)
 #                               NanoGPT だけで使う場合も novelai 版を配布し、config.env の書き換えで切り替える
+#                               novelai 版はパッケージ名にプロバイダー名を付けない (tsf_closet_v{VERSION}_linux)
 #   --no-archive                tar.gzパッケージ作成をスキップ
 #   --skip-frontend             フロントエンドビルドをスキップ
 #   --skip-python               Python環境構築をスキップ
@@ -129,7 +130,12 @@ FRONTEND_DIR="$REPO_ROOT/frontend"
 BACKEND_DIR="$REPO_ROOT/backend"
 TEMPLATES_DIR="$SCRIPT_DIR/templates"
 
-PACKAGE_NAME="tsf_closet_v${VERSION}_${PROVIDER}_linux"
+# 主に配布する novelai 版は名前にプロバイダー名を付けない。ほかの版は付ける
+if [[ "$PROVIDER" == "novelai" ]]; then
+    PACKAGE_NAME="tsf_closet_v${VERSION}_linux"
+else
+    PACKAGE_NAME="tsf_closet_v${VERSION}_${PROVIDER}_linux"
+fi
 OUTPUT_BASE="$(mkdir -p "$OUTPUT_DIR" && cd "$OUTPUT_DIR" && pwd)"
 PACKAGE_DIR="$OUTPUT_BASE/$PACKAGE_NAME"
 PYTHON_DIR="$PACKAGE_DIR/python_standalone"
