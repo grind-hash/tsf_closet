@@ -112,26 +112,26 @@ flowchart TD
 
 ### 配布版で遊ぶ
 
-[Releases](https://github.com/grind-hash/tsf_closet/releases) から利用する OS・プロバイダーのパッケージを選び、展開します。NovelAI 版では `config.env` の `NOVELAI_API_KEY`、NanoGPT 版では `NANOGPT_API_KEY` を設定し、Windows は `start.bat`、Linux は `bash start.sh` で起動します。ブラウザで `http://127.0.0.1:8000/` を開いてください。詳細はパッケージ同梱の README を参照してください。
+[Releases](https://github.com/grind-hash/tsf_closet/releases) から利用する OS・プロバイダーのパッケージを選び、展開します。NovelAI 版では `config.env` の `NOVELAI_API_KEY` を設定し (NanoGPT だけで使うときも NovelAI 版を選び、`config.env` を書き換えます)、Windows は `start.bat`、Linux は `bash start.sh` で起動します。ブラウザで `http://127.0.0.1:8000/` を開いてください。詳細はパッケージ同梱の README を参照してください。
 
 NovelAI と NanoGPT の使い方は 3 通りあります。おすすめは 2 です。
 
 |            | 1. NovelAI だけ | 2. NovelAI ＋ NanoGPT (推奨) | 3. NanoGPT だけ (実験的) |
 | ---------- | --------------- | ---------------------------- | ------------------------ |
-| パッケージ | NovelAI 版 | NovelAI 版 (NanoGPT の API キーを足します) | NanoGPT 版 |
+| パッケージ | NovelAI 版 | NovelAI 版 (NanoGPT の API キーを足します) | NovelAI 版 (`config.env` を書き換えます) |
 | 契約 | NovelAI (Opus 推奨: 月額 $25) | NovelAI (Opus 推奨: 月額 $25) と NanoGPT (月額 $12) | NanoGPT (月額 $12) |
 | 文章 | NovelAI | NanoGPT | NanoGPT |
 | 絵 | NovelAI | NovelAI | NanoGPT |
 | メリット | 追加の契約が要りません<br>絵の機能をすべて使えます | 絵の機能をすべて使えます<br>文章が 1 回の操作で続けて作られます (v0.11 までと同じ流れです)<br>文章の品質が上がります | NovelAI の契約が要りません<br>文章も絵も 1 回の操作で続けて作られます<br>サブスクリプションの枠で、1 日に 100 枚まで絵を描けます |
 | デメリット | 文章の生成は 1 回の操作につき 1 回です (心境などはボタンを押して作ります)<br>絵は 1 クリックで 1 枚です<br>好みメモリの生成は使えません | NanoGPT のサブスクリプション (月額 $12) が追加でかかります<br>絵は 1 クリックで 1 枚です | インペイント、精密参照、風景の絵、Prompt Expander は使えません<br>リリースごとの実環境での動作確認は原則として行いません |
 
-料金と枠は 2026 年 12 月時点のものです。2 には、本文は NovelAI のまま、本文以外の文章生成だけを NanoGPT で行う使い方もあります。2 の設定方法と 3 の制限は、[画像生成プロバイダー](#画像生成プロバイダー) の「NanoGPT 利用時の注意」を参照してください。
+料金と枠は 2026 年 12 月時点のものです。2 には、本文は NovelAI のまま、本文以外の文章生成だけを NanoGPT で行う使い方もあります。2 と 3 の設定方法、3 の制限は、[画像生成プロバイダー](#画像生成プロバイダー) の「NanoGPT 利用時の注意」を参照してください。
 
 > **サポート方針**
 >
 > v0.13.0以降は、NovelAI版を中心に開発・動作確認を行います（文章にNanoGPTを併用する構成を含みます）。
 >
-> NanoGPT版は、v0.13.0から実験的に提供します。絵の機能に制限があり、リリースごとの実環境での動作確認は原則として行いません。
+> NanoGPT だけで使う構成は、v0.13.0から実験的に提供します。専用のパッケージは無く、NovelAI版の `config.env` を書き換えて使います。絵の機能に制限があり、リリースごとの実環境での動作確認は原則として行いません。
 >
 > Selfhost版およびOpenRouter版については、引き続き提供しますが、リリースごとの実環境での動作確認は原則として行いません。
 >
@@ -234,7 +234,7 @@ Windows / Linux 向けのポータブル配布パッケージを作成できま�
 | パラメータ      | 説明                                              | デフォルト |
 | --------------- | ------------------------------------------------- | ---------- |
 | `-Version`      | バージョン文字列                                  | `dev`      |
-| `-Provider`     | `novelai` / `nanogpt` / `selfhost` / `openrouter` | `novelai`  |
+| `-Provider`     | `novelai` / `selfhost` / `openrouter`             | `novelai`  |
 | `-Force`        | 既存出力を上書き                                  | —          |
 | `-NoZip`        | ZIP 作成をスキップ                                | —          |
 | `-SkipFrontend` | フロントエンドビルドをスキップ                    | —          |
@@ -248,9 +248,11 @@ Windows / Linux 向けのポータブル配布パッケージを作成できま�
 bash scripts/build_portable_linux.sh --version dev --provider novelai
 ```
 
-`--provider` は `novelai` / `nanogpt` / `selfhost` / `openrouter` を指定できます。`--force`、`--no-archive`、`--skip-frontend`、`--skip-python` にも対応します。ビルドには Node.js / npm、curl、tar、bc などが必要です。
+`--provider` は `novelai` / `selfhost` / `openrouter` を指定できます。`--force`、`--no-archive`、`--skip-frontend`、`--skip-python` にも対応します。ビルドには Node.js / npm、curl、tar、bc などが必要です。
 
 出力先: `dist/tsf_closet_v{Version}_{Provider}_linux/`（アーカイブは `.tar.gz`）。
+
+NanoGPT だけで使う構成の専用パッケージは作りません。`novelai` 版の `config.env` を書き換えて使います (手順は `config.env` のコメントと同梱の README にあります)。
 
 両 OS とも Python とビルド済みフロントエンドを同梱します。生成 API、セルフホスト用サーバー、音声合成エンジンは別途必要です。
 
@@ -294,9 +296,9 @@ bash scripts/build_portable_linux.sh --version dev --provider novelai
 > - `NANOGPT_API_KEY` を設定すると、設定画面の「補助の文章生成」の送り先に NanoGPT を選べます。本文以外の文章生成を NanoGPT で行い、本文と絵は NovelAI のままです。
 > - `NANOGPT_API_KEY` を設定し、`FEELING_PROVIDER` だけを `nanogpt` にすると (`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` は `novelai` のまま)、文章はすべて NanoGPT、絵は NovelAI で生成します。絵のタグづくりも NanoGPT で行うので、NovelAI へ送るのは絵の生成と Prompt Expander だけになります。絵は 1 クリックで 1 枚です。
 >
-> **NanoGPT だけで使うとき (NanoGPT 版)**
+> **NanoGPT だけで使うとき (実験的)**
 >
-> - `IMAGE_PROVIDER` / `IMAGE_DESCRIPTION_PROVIDER` / `FEELING_PROVIDER` をすべて `nanogpt` にすると、文章も画像も NanoGPT で生成します。
+> - `IMAGE_PROVIDER` / `IMAGE_DESCRIPTION_PROVIDER` / `FEELING_PROVIDER` をすべて `nanogpt` にすると、文章も画像も NanoGPT で生成します。配布版では NovelAI 版の `config.env` をこのように書き換え、`NANOGPT_API_KEY` を設定します (`NOVELAI_API_KEY` は雛形の値のままで構いません)。
 > - いまの絵を元に描き変えられる画像モデルは Qwen Image だけです。ほかの画像モデルでは、通常プレイのときに絵を読めるモデル (GLM 5.4) がいまの絵を見て次の絵のプロンプトを作ります。
 > - インペイント、精密参照、風景の絵、Prompt Expander は使えません。
 

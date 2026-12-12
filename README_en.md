@@ -112,26 +112,26 @@ flowchart TD
 
 ### Play a Packaged Version
 
-Choose a package for your OS and provider from [Releases](https://github.com/grind-hash/tsf_closet/releases) and extract it. For the NovelAI package, set `NOVELAI_API_KEY` in `config.env` (`NANOGPT_API_KEY` for the NanoGPT package), then run `start.bat` on Windows or `bash start.sh` on Linux. Open `http://127.0.0.1:8000/`. See the README bundled with the package for details.
+Choose a package for your OS and provider from [Releases](https://github.com/grind-hash/tsf_closet/releases) and extract it. For the NovelAI package, set `NOVELAI_API_KEY` in `config.env` (to use NanoGPT only, also choose the NovelAI package and edit `config.env`), then run `start.bat` on Windows or `bash start.sh` on Linux. Open `http://127.0.0.1:8000/`. See the README bundled with the package for details.
 
 There are three ways to use NovelAI and NanoGPT. We recommend option 2.
 
 |              | 1. NovelAI only | 2. NovelAI + NanoGPT (recommended) | 3. NanoGPT only (experimental) |
 | ------------ | --------------- | ---------------------------------- | ------------------------------ |
-| Package | NovelAI package | NovelAI package (add a NanoGPT API key) | NanoGPT package |
+| Package | NovelAI package | NovelAI package (add a NanoGPT API key) | NovelAI package (edit `config.env`) |
 | Subscription | NovelAI (Opus recommended: $25 a month) | NovelAI (Opus recommended: $25 a month) and NanoGPT ($12 a month) | NanoGPT ($12 a month) |
 | Text | NovelAI | NanoGPT | NanoGPT |
 | Images | NovelAI | NovelAI | NanoGPT |
 | Pros | No extra subscription<br>Every image feature is available | Every image feature is available<br>Text is generated in sequence from a single action (the same flow as up to v0.11)<br>Better text quality | No NovelAI subscription needed<br>Text and images are generated in sequence from a single action<br>Up to 100 images a day within the subscription allowance |
 | Cons | Text is generated once per action (feelings and the like are generated when you press a button)<br>Pictures are drawn one per click<br>Preference memory generation is not available | The NanoGPT subscription costs an extra $12 a month<br>Pictures are drawn one per click | Inpainting, precise reference, scenery images, and Prompt Expander are not available<br>As a rule, not tested in a live environment for each release |
 
-Prices and allowances are as of December 2026. Option 2 can also keep the main prose on NovelAI and send only the other text generation to NanoGPT. For how to set up option 2 and the limits of option 3, see "Notes for NanoGPT" under [Image Generation Providers](#image-generation-providers).
+Prices and allowances are as of December 2026. Option 2 can also keep the main prose on NovelAI and send only the other text generation to NanoGPT. For how to set up options 2 and 3 and the limits of option 3, see "Notes for NanoGPT" under [Image Generation Providers](#image-generation-providers).
 
 > **Support policy**
 >
 > From v0.13.0 onward, development and testing focus on the NovelAI edition (including the setup that adds NanoGPT for text).
 >
-> The NanoGPT edition is experimental, offered from v0.13.0. Its image features are limited, and as a rule it is not tested in a live environment for each release.
+> Using NanoGPT only is experimental, offered from v0.13.0. There is no separate package: edit `config.env` in the NovelAI edition. Its image features are limited, and as a rule it is not tested in a live environment for each release.
 >
 > The Selfhost and OpenRouter editions remain available, but as a rule they are not tested in a live environment for each release.
 >
@@ -234,7 +234,7 @@ Build portable packages for Windows / Linux. Run the commands below from the rep
 | Parameter       | Description                                       | Default   |
 | --------------- | ------------------------------------------------- | --------- |
 | `-Version`      | Version string                                    | `dev`     |
-| `-Provider`     | `novelai` / `nanogpt` / `selfhost` / `openrouter` | `novelai` |
+| `-Provider`     | `novelai` / `selfhost` / `openrouter`             | `novelai` |
 | `-Force`        | Overwrite existing output                         | —         |
 | `-NoZip`        | Skip ZIP creation                                 | —         |
 | `-SkipFrontend` | Skip frontend build                               | —         |
@@ -248,9 +248,11 @@ Output: `dist/tsf_closet_v{Version}_{Provider}/`
 bash scripts/build_portable_linux.sh --version dev --provider novelai
 ```
 
-`--provider` accepts `novelai`, `nanogpt`, `selfhost`, or `openrouter`. Other options include `--force`, `--no-archive`, `--skip-frontend`, and `--skip-python`. Building requires Node.js / npm, curl, tar, bc, and related system tools.
+`--provider` accepts `novelai`, `selfhost`, or `openrouter`. Other options include `--force`, `--no-archive`, `--skip-frontend`, and `--skip-python`. Building requires Node.js / npm, curl, tar, bc, and related system tools.
 
 Output: `dist/tsf_closet_v{Version}_{Provider}_linux/` (archived as `.tar.gz`).
+
+There is no separate package for using NanoGPT only. Edit `config.env` in the `novelai` package instead (the steps are in the `config.env` comments and the bundled README).
 
 Both OS packages include Python and the built frontend. Generation APIs, selfhost servers, and speech engines must be provided separately.
 
@@ -294,9 +296,9 @@ Text generation (mood text) can also be switched via `FEELING_PROVIDER`.
 > - Setting `NANOGPT_API_KEY` lets you choose NanoGPT as the destination under "Auxiliary text generation" in Settings. Text other than the main prose is generated by NanoGPT; the main prose and the pictures stay with NovelAI.
 > - Setting `NANOGPT_API_KEY` and changing only `FEELING_PROVIDER` to `nanogpt` (leave `IMAGE_PROVIDER` and `IMAGE_DESCRIPTION_PROVIDER` as `novelai`) generates all text with NanoGPT and the pictures with NovelAI. The image tags are written by NanoGPT too, so NovelAI receives only image generation and Prompt Expander. Pictures are drawn one per click.
 >
-> **NanoGPT only (NanoGPT package)**
+> **NanoGPT only (experimental)**
 >
-> - Set `IMAGE_PROVIDER`, `IMAGE_DESCRIPTION_PROVIDER`, and `FEELING_PROVIDER` all to `nanogpt` to generate both text and images with NanoGPT.
+> - Set `IMAGE_PROVIDER`, `IMAGE_DESCRIPTION_PROVIDER`, and `FEELING_PROVIDER` all to `nanogpt` to generate both text and images with NanoGPT. In the portable release, edit `config.env` in the NovelAI package this way and set `NANOGPT_API_KEY` (you can leave `NOVELAI_API_KEY` as the template value).
 > - Qwen Image is the only image model that can redraw from the current image. With the other image models, in normal play a vision-capable model (GLM 5.4) looks at the current image and writes the prompt for the next one.
 > - Inpainting, precise reference, scenery images, and Prompt Expander are not available.
 

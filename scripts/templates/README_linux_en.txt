@@ -16,6 +16,11 @@
   for image and text generation.
   You need a NovelAI "API Key" to play.
 
+  * If you have no NovelAI subscription and
+    play with NanoGPT only, skip the steps
+    on this page and follow "How to set up
+    option 3" in "Choosing How to Play".
+
   ── How to get a NovelAI API Key ──
 
   1. Log in to the NovelAI website
@@ -128,6 +133,8 @@
     Linux distributions
   - Internet connection
   - NovelAI paid plan (subscription)
+    * With NanoGPT only, a NanoGPT
+      subscription instead
 
   * Image and text generation will not work
     without a NovelAI paid subscription.
@@ -202,7 +209,7 @@
     - Pictures are drawn one per click
 
   ── 3. NanoGPT only (experimental) ──
-     (uses the NanoGPT package)
+     (this package with config.env edited)
 
     Subscription: NanoGPT ($12 a month)
     Text        : NanoGPT
@@ -268,6 +275,62 @@
     step 2, do step 3, and choose NanoGPT
     under "Auxiliary text generation" in
     the "Using NovelAI" section of Settings.
+
+  ── How to set up option 3 ──
+
+  1. Subscribe to NanoGPT and create
+     an API key
+     https://nano-gpt.com/api
+
+     * We recommend the "Subscription only"
+       key type. It never pays from your
+       balance, even after the subscription
+       allowance runs out.
+     * The subscription is for personal use.
+       Do not share one API key among
+       several people.
+
+  2. Open config.env (the same way as in
+     "Initial Setup") and change these
+     three lines
+
+       IMAGE_PROVIDER=novelai
+       IMAGE_DESCRIPTION_PROVIDER=novelai
+       FEELING_PROVIDER=novelai
+
+     to
+
+       IMAGE_PROVIDER=nanogpt
+       IMAGE_DESCRIPTION_PROVIDER=nanogpt
+       FEELING_PROVIDER=nanogpt
+
+  3. In the same file, remove the "# " at
+     the start of this line:
+
+       # NANOGPT_API_KEY=your_api_key_here
+
+     Replace "your_api_key_here" with your
+     NanoGPT API key, then save the file
+
+     * You can leave NOVELAI_API_KEY as
+       your_api_key_here
+
+  4. Restart TSF Closet. Choose the text
+     and image models in Settings (⚙)
+     under "NanoGPT"
+
+  * The subscription has a weekly allowance
+    of input tokens (60 million) and a daily
+    allowance of images (100). What is left
+    is shown at the top of the game screen.
+  * The image allowance resets every day at
+    00:00 UTC. Once it runs out, text still
+    works.
+  * Some text models count input tokens
+    double (shown in Settings).
+  * Before an action that generates two or
+    more images at once, the game asks you
+    to confirm the number of images.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -365,6 +428,10 @@
      - Are you connected to the internet?
      - Do you have Anlas remaining?
        * Opus plan has unlimited normal-size
+     - With NanoGPT only, check
+       NANOGPT_API_KEY in config.env and
+       today's remaining images at the top
+       of the game screen
 
   ─────────────────────
 
@@ -373,6 +440,8 @@
   A: Log in to the NovelAI website,
      go to Account > "Get Persistent API Token"
      to generate a new key.
+     For NanoGPT, create a new key at
+     https://nano-gpt.com/api
      Set the new key in config.env.
 
   ─────────────────────
@@ -404,10 +473,13 @@
   focus on the NovelAI edition (including the
   setup that adds NanoGPT for text).
 
-  The NanoGPT edition is experimental, offered
-  from v0.13.0. Its image features are limited,
-  and as a rule it is not tested in a live
-  environment for each release.
+  Using NanoGPT only (option 3 in "Choosing
+  How to Play") is experimental, offered from
+  v0.13.0. There is no separate package: edit
+  config.env in the NovelAI edition. Its image
+  features are limited, and as a rule it is
+  not tested in a live environment for each
+  release.
 
   The Selfhost and OpenRouter editions remain
   available, but as a rule they are not tested

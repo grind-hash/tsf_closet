@@ -107,6 +107,20 @@ def _resolve_path(path_value: str) -> Path:
     return path
 
 
+# 配布用の設定ファイルの雛形に入っている、API キー未記入を表す値
+API_KEY_PLACEHOLDER: Final[str] = "your_api_key_here"
+
+
+def api_key_from_env(name: str) -> str:
+    """環境変数の API キーを返す。雛形のままの値は未設定(空文字)として扱う。
+
+    NanoGPT だけで使う構成は NovelAI 版の設定ファイルを書き換えて作るため、
+    NOVELAI_API_KEY が雛形の値のまま残ることがある。
+    """
+    value = os.getenv(name, "").strip()
+    return "" if value == API_KEY_PLACEHOLDER else value
+
+
 # 利用可能なワークフロー名とパスのマッピング
 DEFAULT_WORKFLOWS: Final[dict[str, str]] = {
     "default": "workflows/qwen_image_edit_template.json",
@@ -231,7 +245,7 @@ class Settings:
     )
 
     # NovelAI 画像生成設定
-    novelai_api_key: str = os.getenv("NOVELAI_API_KEY", "").strip()
+    novelai_api_key: str = api_key_from_env("NOVELAI_API_KEY")
     # NSFWモード用（フル）モデル
     novelai_model: str = os.getenv("NOVELAI_MODEL", "nai-diffusion-4-5-full")
     novelai_inpaint_model: str = os.getenv(

@@ -15,7 +15,8 @@
 #   -v, --version VERSION       パッケージバージョン (デフォルト: "dev")
 #   -o, --output-dir DIR        出力ディレクトリ (デフォルト: "./dist")
 #   -p, --python-version VER    Pythonバージョン (デフォルト: "3.12.10")
-#   -P, --provider PROVIDER     プロバイダー: novelai, nanogpt, selfhost, openrouter (デフォルト: novelai)
+#   -P, --provider PROVIDER     プロバイダー: novelai, selfhost, openrouter (デフォルト: novelai)
+#                               NanoGPT だけで使う場合も novelai 版を配布し、config.env の書き換えで切り替える
 #   --no-archive                tar.gzパッケージ作成をスキップ
 #   --skip-frontend             フロントエンドビルドをスキップ
 #   --skip-python               Python環境構築をスキップ
@@ -114,8 +115,8 @@ done
 
 # プロバイダー検証
 case "$PROVIDER" in
-    novelai|nanogpt|selfhost|openrouter) ;;
-    *) write_failure "不正なプロバイダー: $PROVIDER (novelai, nanogpt, selfhost, openrouter のいずれかを指定)" 1 ;;
+    novelai|selfhost|openrouter) ;;
+    *) write_failure "不正なプロバイダー: $PROVIDER (novelai, selfhost, openrouter のいずれかを指定)" 1 ;;
 esac
 
 # ============================================
@@ -431,16 +432,11 @@ if [[ -f "$STOP_SH_TEMPLATE" ]]; then
 fi
 
 # README files (Linux versions → renamed for end users)
-# README_linux.{PROVIDER}.txt のような版ごとのファイルがあれば、そちらを同梱する
 copy_readme() {
     local template_name="$1"
     local output_name="$2"
-    local provider_template="$TEMPLATES_DIR/${template_name%.txt}.${PROVIDER}.txt"
     local template="$TEMPLATES_DIR/$template_name"
-    if [[ -f "$provider_template" ]]; then
-        cp "$provider_template" "$PACKAGE_DIR/$output_name"
-        write_success "$output_name を生成 ($(basename "$provider_template"))"
-    elif [[ -f "$template" ]]; then
+    if [[ -f "$template" ]]; then
         cp "$template" "$PACKAGE_DIR/$output_name"
         write_success "$output_name を生成"
     fi

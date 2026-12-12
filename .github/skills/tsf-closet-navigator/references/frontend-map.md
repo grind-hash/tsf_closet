@@ -149,7 +149,7 @@
 - `ImageBatchConfirmDialog`: NanoGPT で 1 回の操作が 2 枚以上の画像を生成する前の確認（`gameplay.imageBatch*`。抑止は sessionStorage `nanogpt_image_batch_confirm_suppressed`、残りを超えるときは抑止していても出す）。`main.tsx` の `ImageBatchConfirmHost` が 1 か所で描画し、呼び出し側は `useSettings().nanogpt.confirmImageBatch()` の結果を待つ（箱庭の `guardImageGeneration`、Adventure の `submitTurn` / `startOpening`、キャラチャットの `generateExpressions`）。すでに枚数を出している確認ダイアログ（箱庭の住民タブ・掟タブ・設定タブ）は `components/nanogpt/NanoGptBatchQuota` で今日の残りの行を足し、`{ batchConfirmed: true }` を渡して確認を重ねない
 - `components/nanogpt/NanoGptUsageBar`: NanoGPT の今週の入力トークン・今日の画像の残り・料金の表示。`MainLayout` の本文の上端に 1 か所だけ置く（Adventure のプレイ画面も同じ帯で、HUD には重ねて出さない）。NanoGPT を使わない構成では何も描画しない。画像の残りと枠切れの知らせは、絵を NanoGPT で描く構成（`nanogptImageInUse`）のときだけ出す
 - `components/nanogpt/NanoGptResetCostConfirm`: 料金の表示を 0 に戻す前の確認。戻すボタンを置く場所（上端の帯・設定画面「NanoGPT」）で共用する
-- `components/nanogpt/NanoGptConsentGate`: NanoGPT の API キーの利用への同意。文章か画像を NanoGPT で生成する構成（`/api/settings/user` の `nanogpt_image_in_use` か `nanogpt_text_in_use`）で、まだ同意していないときに `ApiKeyConsentModal`（`provider="nanogpt"`、文面は `apiKeyConsent.nanogpt.*`）を出す。絵だけ NovelAI で描く構成では `textOnly` を渡し、文章の生成だけを伝える。`main.tsx` に 1 か所だけ置く。同意は localStorage `nanogpt_api_key_consent`（NovelAI の `novelai_api_key_consent` とは別）。同意するまで `useNanogptStatus` は利用状況を読まない（`consentRequired` / `acceptConsent`）
+- `components/ApiKeyConsentGate`: API キーの利用への同意（NovelAI・NanoGPT）。`main.tsx` に 1 か所だけ置き、`useSettings().configLoaded`（`/health` とユーザー設定の読み込みが成否を問わず済んだ）まで何も出さない。NovelAI は絵を NovelAI で描く構成と `/prompt-expander` で、`useSettings().novelaiConsent`（`hooks/useNovelaiConsent`。求める範囲は `novelaiConsentScope`: 文章が NanoGPT なら `imageOnly`、ほかと Prompt Expander は `all`）の範囲が足りないときに出す。NanoGPT は文章か画像を NanoGPT で生成する構成（`nanogpt_image_in_use` / `nanogpt_text_in_use`）と、補助の文章を NanoGPT にしたとき（`auxOnly`）。設定ファイルで決まる範囲で両方とも未同意なら、提供元ごとのアコーディオンにまとめた `ApiKeyConsentCombinedModal` を 1 つだけ出す（キャンセルは両方を断る）。補助の文章だけの同意は単独で先に出し、断ると補助の文章を既定へ戻す。同意は localStorage `novelai_api_key_consent`（`imageOnly` / `all`）と `nanogpt_api_key_consent`（`auxOnly` / `textOnly` / `all`）に範囲つきで保存する（`components/apiKeyConsentStorage`）。同意するまで `useNanogptStatus` は利用状況を読まず、`useNovelaiAccountCheck` はプランを確かめない
 - `components/attributes/AttributePresetSaveDialog`: 属性プリセット名の入力ダイアログ（右パネル / 人物パネル共用）
 
 ## UI構成
@@ -223,7 +223,7 @@ components/
     BgmTestScreen.tsx         BGMカタログ全曲の一覧と試聴(単発再生、fade/loopなし)
 
   promptExpander/
-    PromptExpanderScreen.tsx        セッション一覧/作業画面、Anlas・V5利用上限、同意モーダル。作業画面ではヘッダーに「← 一覧へ戻る」（`ROUTES.PROMPT_EXPANDER` へ navigate）と現在のセッション名を出す。設定は MainLayout の rightPanel（開閉は localStorage `prompt_expander_settings_panel_open`）。レイアウトは `.prompt-expander__scroll`（本文がスクロール）＋ `.prompt-expander__control-bar`（スクロールしない下端）の2段。sticky は使わない（workspace が align-items:start の grid のため吸着範囲がコンポーザ列に縛られる）
+    PromptExpanderScreen.tsx        セッション一覧/作業画面、Anlas・V5利用上限。NovelAI の同意は ApiKeyConsentGate が出し、同意（範囲 `all`）が済むまで画面を `inert` にする。作業画面ではヘッダーに「← 一覧へ戻る」（`ROUTES.PROMPT_EXPANDER` へ navigate）と現在のセッション名を出す。設定は MainLayout の rightPanel（開閉は localStorage `prompt_expander_settings_panel_open`）。レイアウトは `.prompt-expander__scroll`（本文がスクロール）＋ `.prompt-expander__control-bar`（スクロールしない下端）の2段。sticky は使わない（workspace が align-items:start の grid のため吸着範囲がコンポーザ列に縛られる）
     PromptExpanderControlBar.tsx    画面下端の常時表示コントロールエリア。現在値チップ（モデル/サイズ/透過/漫画/インペイント/精密参照）、「すべて開く／すべて閉じる」、生成中の進捗、生成ボタン＋`+N Anlas`＋無効理由。生成ボタンはここだけに置く（コンポーザ内には無い）
     PromptExpanderSessionList.tsx   PEセッションの作成/改名/削除/一覧
     PromptExpanderSection.tsx       アコーディオン見出し（aria-expanded、右側ツールバー枠）。開閉は hooks/usePersistedSectionState（localStorage `prompt_expander_sections_open`）
