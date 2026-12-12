@@ -14,6 +14,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import ProviderStatusBar from "./ProviderStatusBar";
 import SideMenu from "./SideMenu";
 import "./MainLayout.css";
 
@@ -24,6 +25,8 @@ interface MainLayoutProps {
   onToggleRightPanel?: () => void;
   /** 画面ごとの見た目。salon はサイドメニューもサロンの配色にする */
   variant?: "default" | "salon";
+  /** 上端の帯に Anlas の残りも出すか。自前の Anlas 表示を持つ画面では出さない */
+  showAnlas?: boolean;
 }
 
 export default function MainLayout({
@@ -32,6 +35,7 @@ export default function MainLayout({
   showRightPanel = false,
   onToggleRightPanel,
   variant = "default",
+  showAnlas = false,
 }: MainLayoutProps) {
   const { t } = useTranslation();
 
@@ -46,7 +50,11 @@ export default function MainLayout({
       </aside>
 
       {/* メインコンテンツエリア */}
-      <main className="main-layout__content">{children}</main>
+      <main className="main-layout__content">
+        {/* NovelAI か NanoGPT を使う構成では、どの画面でも構成と利用状況を上端に出す */}
+        <ProviderStatusBar showAnlas={showAnlas} />
+        {children}
+      </main>
 
       {/* 右パネル（オプション、開閉式） */}
       {rightPanel && (

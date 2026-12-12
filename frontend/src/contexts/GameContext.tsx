@@ -80,7 +80,7 @@ import {
 } from "../apis/game";
 import { ApiError } from "../utils/http";
 
-interface GameState {
+export interface GameState {
   sessionId: string | null;
   isActive: boolean;
   character: Character | null;
@@ -114,7 +114,7 @@ interface GameState {
   requestError: string | null;
 }
 
-type GameAction =
+export type GameAction =
   | {
       type: "START_SESSION";
       payload: {
@@ -181,7 +181,7 @@ type GameAction =
   | { type: "REMOVE_SESSION_CHARACTER"; payload: string }
   | { type: "CLEAR_SESSION" };
 
-const defaultState: GameState = {
+export const defaultGameState: GameState = {
   sessionId: null,
   isActive: false,
   character: null,
@@ -216,7 +216,12 @@ const defaultState: GameState = {
   requestError: null,
 };
 
-function gameReducer(state: GameState, action: GameAction): GameState {
+/** 履歴 1 件の画像の URL(履歴の imageUrl・セッションの現在の画像と同じ形) */
+function historyImageUrl(historyId: string): string {
+  return `${API_BASE}/history/images/${historyId}`;
+}
+
+export function gameReducer(state: GameState, action: GameAction): GameState {
   switch (action.type) {
     case "START_SESSION":
       return {
@@ -236,7 +241,7 @@ function gameReducer(state: GameState, action: GameAction): GameState {
         transformationCount: 0,
         lastGeneratedSeed: null,
         lastSurroundingsImage: null,
-        playMemory: action.payload.playMemory ?? defaultState.playMemory,
+        playMemory: action.payload.playMemory ?? defaultGameState.playMemory,
         request: null,
         requestGenerating: false,
         requestError: null,
@@ -355,33 +360,60 @@ function gameReducer(state: GameState, action: GameAction): GameState {
       return { ...state, lastSurroundingsImage: action.payload };
     case "REMOVE_HISTORY_ENTRY": {
       const { historyId, restoredHistoryId } = action.payload;
-      const newHistory = state.history.filter((h) => h.id !== historyId);
+      const transformationCount = Math.max(0, state.transformationCount - 1);
       const removedIndex = state.history.findIndex((h) => h.id === historyId);
-      // Determine new currentHistoryIndex
-      let newIndex = state.currentHistoryIndex;
+      if (removedIndex < 0) {
+        // 手元の履歴に無い: 選択はそのまま。表示中の画像が消えたときだけ、残った最新へ替える
+        const showingRemoved =
+          state.currentImage === historyImageUrl(historyId) &&
+          Boolean(restoredHistoryId);
+        return {
+          ...state,
+          currentImage: showingRemoved
+            ? historyImageUrl(restoredHistoryId)
+            : state.currentImage,
+          transformationCount,
+        };
+      }
+      const newHistory = state.history.filter((_, i) => i !== removedIndex);
       if (newHistory.length === 0) {
-        newIndex = -1;
-      } else if (removedIndex <= state.currentHistoryIndex) {
-        newIndex = Math.max(0, state.currentHistoryIndex - 1);
+        return {
+          ...state,
+          history: newHistory,
+          currentHistoryIndex: -1,
+          transformationCount,
+        };
       }
-      // Update currentImage to the restored history entry or previous
-      let newImage = state.currentImage;
-      if (restoredHistoryId && newHistory.length > 0) {
-        newImage = `${API_BASE}/history/images/${restoredHistoryId}`;
-      } else if (newHistory.length > 0) {
-        const entry = newHistory[Math.min(newIndex, newHistory.length - 1)];
-        newImage = `${API_BASE}/history/images/${entry.id}`;
+      const selected = state.currentHistoryIndex;
+      const selectionRemoved =
+        removedIndex === selected ||
+        selected < 0 ||
+        selected >= state.history.length;
+      if (selectionRemoved) {
+        // 選択中の履歴を消した: 残った最新(サーバーが戻した履歴)へ番号と画像を一緒に移す
+        const restoredIndex = restoredHistoryId
+          ? newHistory.findIndex((h) => h.id === restoredHistoryId)
+          : -1;
+        const newIndex =
+          restoredIndex >= 0 ? restoredIndex : newHistory.length - 1;
+        return {
+          ...state,
+          history: newHistory,
+          currentHistoryIndex: newIndex,
+          currentImage: historyImageUrl(newHistory[newIndex].id),
+          transformationCount,
+        };
       }
+      // 別の履歴を選んでいる: その履歴を選んだまま、画像もそのまま
       return {
         ...state,
         history: newHistory,
-        currentHistoryIndex: newIndex,
-        currentImage: newImage,
-        transformationCount: Math.max(0, state.transformationCount - 1),
+        currentHistoryIndex: removedIndex < selected ? selected - 1 : selected,
+        transformationCount,
       };
     }
     case "CLEAR_SESSION":
-      return { ...defaultState, characters: state.characters };
+      return { ...defaultGameState, characters: state.characters };
     case "SET_SESSION_CHARACTERS":
       return { ...state, sessionCharacters: action.payload };
     case "SET_PLAY_MEMORY":
@@ -691,7 +723,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setPlayMemoryUserEnabled,
     addTotalCost,
   } = useSettings();
-  const [state, dispatch] = useReducer(gameReducer, defaultState);
+  const [state, dispatch] = useReducer(gameReducer, defaultGameState);
   const previousPlayMemoryEnabledRef = useRef(settingsState.playMemoryEnabled);
 
   const syncPlayMemoryPreferences = useCallback(
@@ -800,7 +832,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
           selfMode: selfMode ?? false,
           transformationCount: history.length,
           playMemory: {
-            ...defaultState.playMemory,
+            ...defaultGameState.playMemory,
             systemEnabled: settingsState.playMemorySystemEnabled,
             userEnabled: settingsState.playMemoryUserEnabled,
           },

@@ -38,6 +38,26 @@
   color: var(--text-color, #eee);
 }
 
+/* 従来の画面の先頭に出す、削除予定の案内。色は Deprecated チップ(index.css)に合わせる */
+.settings-screen__deprecated-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-left: 3px solid rgba(248, 113, 113, 0.6);
+  border-radius: 4px;
+  background: rgba(248, 113, 113, 0.1);
+  color: #f87171;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.settings-screen__deprecated-notice .settings-screen__terms-read {
+  margin-top: 0;
+}
+
 /* コンテンツ */
 .settings-screen__content {
   flex: 1;
@@ -147,6 +167,27 @@
   margin-left: 0;
 }
 
+/* 見出しの横に出す項目の状態(いまの構成では使わない、など)。
+   送り先の行の状態(.setup-section__status)と同じ、点つきの控えめな文字にする */
+.settings-screen__item-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--text-muted, #aaa);
+}
+
+.settings-screen__item-state::before {
+  content: "";
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--text-muted, #888);
+}
+
 /* OFF のあいだも出す、影響の一言 */
 .settings-screen__caution-text {
   margin: 0.5rem 0 0;
@@ -192,6 +233,11 @@
   font-size: 0.8rem;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* 「NovelAI の利用」を開くボタンと同じ行に並ぶときは、間を空ける */
+.settings-screen__item > .novelai-settings-link + .settings-screen__terms-read {
+  margin-left: 0.75rem;
 }
 
 /* ラジオグループ */
@@ -403,16 +449,6 @@
 .settings-screen__reset-btn:hover {
   background-color: var(--accent-color, #e94560);
   color: white;
-}
-
-/* 読み取り専用値 */
-.settings-screen__readonly-value {
-  padding: 0.75rem 1rem;
-  background-color: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--border-color, #333);
-  border-radius: 8px;
-  color: var(--text-muted, #888);
-  font-size: 0.95rem;
 }
 
 /* セレクトボックス */
@@ -787,9 +823,7 @@
 
 .settings-screen--v2 .settings-screen__item:has(> .settings-screen__segmented),
 .settings-screen--v2
-  .settings-screen__item:has(> .settings-screen__select-wrapper),
-.settings-screen--v2
-  .settings-screen__item:has(> .settings-screen__readonly-value) {
+  .settings-screen__item:has(> .settings-screen__select-wrapper) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -812,11 +846,6 @@
   .settings-screen__select {
   width: auto;
   max-width: 100%;
-}
-
-.settings-screen--v2 .settings-screen__item > .settings-screen__readonly-value {
-  padding: 0.5rem 0.85rem;
-  font-size: 0.875rem;
 }
 
 .settings-screen--v2 .settings-screen__item > .settings-screen__choice-desc,
@@ -944,9 +973,7 @@
   .settings-screen--v2
   .settings-screen__item:has(> .settings-screen__segmented),
   .settings-screen--v2
-    .settings-screen__item:has(> .settings-screen__select-wrapper),
-  .settings-screen--v2
-    .settings-screen__item:has(> .settings-screen__readonly-value) {
+    .settings-screen__item:has(> .settings-screen__select-wrapper) {
     grid-template-columns: minmax(0, 1fr);
   }
 

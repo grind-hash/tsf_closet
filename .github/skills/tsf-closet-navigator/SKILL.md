@@ -28,7 +28,7 @@ description: Navigate and modify the tsf_closet_base repository with minimal exp
 - フロントエンド: React 19、TypeScript 5.9、Vite 7、React Router 7、Biome、Playwright。開発ポートは 3000。
 - バックエンド: FastAPI、SQLAlchemy async、aiosqlite、Alembic、Ruff、pytest。開発ポートは 8000。
 - 通信: 通常操作は REST、メインプレイと Adventure の逐次応答は POST + SSE。
-- 生成: selfhost/ComfyUI、OpenRouter、NovelAI を設定に応じて切り替える。
+- 生成: selfhost/ComfyUI、OpenRouter、NovelAI、NanoGPT を設定に応じて切り替える。
 - 永続化: ゲームセッション、履歴、会話、プレイメモ、複数人物、Adventure、お気に入りを SQLite に保存する。
 
 ## コアディレクトリ

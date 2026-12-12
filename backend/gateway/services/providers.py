@@ -1,4 +1,4 @@
-"""生成プロバイダー（selfhost / openrouter / novelai）の判定を一元化する。
+"""生成プロバイダー（selfhost / openrouter / novelai / nanogpt）の判定を一元化する。
 
 IMAGE_PROVIDER / FEELING_PROVIDER / IMAGE_DESCRIPTION_PROVIDER は文字列設定で、
 大文字小文字の揺れや未知の値がありうる。判定は必ずここを通し、各所で
@@ -18,6 +18,11 @@ from enum import StrEnum
 from ..settings.config import settings
 from .aux_text_routing import aux_text_provider_setting, in_aux_text_scope
 from .lmstudio_config import lmstudio_text_configured
+from .nanogpt_config import (
+    nanogpt_configured,
+    nanogpt_image_model_edits,
+    nanogpt_text_model,
+)
 from .novelai_generation_guard import novelai_auto_generation_enabled
 
 logger = logging.getLogger(__name__)
@@ -27,6 +32,7 @@ class Provider(StrEnum):
     SELFHOST = "selfhost"
     OPENROUTER = "openrouter"
     NOVELAI = "novelai"
+    NANOGPT = "nanogpt"
     # 補助の文章生成の送り先としてだけ使う(route_text_provider が返す)。
     # 環境変数の IMAGE_PROVIDER / FEELING_PROVIDER などには指定できない
     LMSTUDIO = "lmstudio"
@@ -37,6 +43,7 @@ _MAIN_PROVIDERS: tuple[Provider, ...] = (
     Provider.SELFHOST,
     Provider.OPENROUTER,
     Provider.NOVELAI,
+    Provider.NANOGPT,
 )
 KNOWN_PROVIDERS: tuple[str, ...] = tuple(provider.value for provider in _MAIN_PROVIDERS)
 
@@ -91,6 +98,11 @@ def openrouter_text_configured() -> bool:
     return bool(key) and key != _OPENROUTER_KEY_PLACEHOLDER
 
 
+def nanogpt_text_configured() -> bool:
+    """NanoGPT の API キーが設定されているか(雛形のままの値は除く)。"""
+    return nanogpt_configured()
+
+
 def selfhost_text_configured() -> bool:
     """自分のサーバー(LiteLLM)を文章生成に使える構成か。
 
@@ -116,6 +128,8 @@ def aux_text_provider_options() -> list[str]:
         options.append(Provider.LMSTUDIO.value)
     if selfhost_text_configured():
         options.append(Provider.SELFHOST.value)
+    if nanogpt_text_configured():
+        options.append(Provider.NANOGPT.value)
     return options
 
 
@@ -137,6 +151,10 @@ def aux_text_provider_details() -> dict[str, dict[str, object]]:
                 )
             ),
         },
+        Provider.NANOGPT.value: {
+            # 設定画面で選んだ文章モデル
+            "models": [nanogpt_text_model().label],
+        },
     }
 
 
@@ -144,12 +162,72 @@ def novelai_text_in_use() -> bool:
     """いまの構成で NovelAI へ文章生成を送ることがあるか。
 
     文章生成のプロバイダーが NovelAI のときに加え、画像が NovelAI のときも
-    画像用のタグへの変換を NovelAI の文章 API で行う。
+    画像用のタグへの変換を NovelAI の文章 API で行う。ただし文章生成のプロバイダーが
+    NanoGPT の構成では、その変換も NanoGPT で行う(route_text_provider)ので送らない。
+    """
+    text_provider = resolve_text_provider()
+    if text_provider is Provider.NOVELAI:
+        return True
+    return (
+        resolve_image_provider() is Provider.NOVELAI
+        and text_provider is not Provider.NANOGPT
+    )
+
+
+def nanogpt_in_use() -> bool:
+    """いまの構成で NanoGPT へ生成を送ることがあるか(利用状況の表示を出すか)。
+
+    文章・画像・画像の説明のどれかが NanoGPT のときに加え、補助の文章生成の送り先に
+    NanoGPT を選んでいて実際に回るとき。
     """
     return (
-        resolve_text_provider() is Provider.NOVELAI
-        or resolve_image_provider() is Provider.NOVELAI
+        resolve_text_provider() is Provider.NANOGPT
+        or resolve_image_provider() is Provider.NANOGPT
+        or resolve_image_description_provider() is Provider.NANOGPT
+        or route_text_provider(Provider.NOVELAI, aux=True) is Provider.NANOGPT
     )
+
+
+def nanogpt_image_in_use() -> bool:
+    """画像を NanoGPT で生成する構成か(NanoGPT 版)。
+
+    画面は、この構成か nanogpt_text_in_use の構成のときに、NanoGPT の API キー利用の
+    同意を確かめる。
+    """
+    return resolve_image_provider() is Provider.NANOGPT
+
+
+def nanogpt_text_in_use() -> bool:
+    """文章を NanoGPT で生成する構成か(NanoGPT 版と、絵だけ NovelAI で描く構成)。"""
+    return resolve_text_provider() is Provider.NANOGPT
+
+
+def nanogpt_prompt_chain_enabled() -> bool:
+    """画像が NanoGPT で、選んだ画像モデルがいまの絵を元に描き変えられないか。
+
+    そのときは絵を文章だけから描くので、手番ごとに「前回のプロンプト＋指示(＋いまの絵)」
+    から完全なプロンプトを作り直す。
+    """
+    return (
+        resolve_image_provider() is Provider.NANOGPT and not nanogpt_image_model_edits()
+    )
+
+
+def image_prompt_chain_enabled() -> bool:
+    """絵のプロンプトを手番の状態として引き継ぐ構成か。
+
+    NovelAI の Opus の構成(画像も画像の説明も NovelAI)と、NanoGPT の描き変えの
+    できない画像モデル。ほかは、いまの絵を説明させて編集の指示文を作る。
+    """
+    return settings.is_novelai_opus_mode or nanogpt_prompt_chain_enabled()
+
+
+def image_edit_supported() -> bool:
+    """いまの画像の構成が、絵を入力にして描き変えられるか(衣装の画像を添えられるか)。"""
+    provider = resolve_image_provider()
+    if provider is Provider.NANOGPT:
+        return nanogpt_image_model_edits()
+    return True
 
 
 def route_text_provider(provider: Provider, *, aux: bool = False) -> Provider:
@@ -159,9 +237,16 @@ def route_text_provider(provider: Provider, *, aux: bool = False) -> Provider:
     設定画面「補助の文章生成」で選んだ送り先を返す。選んでいない、または
     選んだ送り先の設定が無くなっているときは provider のまま(勝手に別の
     プロバイダーへは回さない)。
+
+    文章生成のプロバイダーが NanoGPT の構成(絵だけ NovelAI で描く)では、画像が
+    NovelAI のために NovelAI の文章 API へ向かう補助の生成(絵のタグづくり・実績の
+    分類・性別適合の判定)も NanoGPT で行う。文章の送り先として選ばれているのが
+    NanoGPT なので、「補助の文章生成」の設定によらない。
     """
     if provider is not Provider.NOVELAI or not (aux or in_aux_text_scope()):
         return provider
+    if resolve_text_provider() is Provider.NANOGPT:
+        return Provider.NANOGPT
     chosen = aux_text_provider_setting()
     if chosen and chosen in aux_text_provider_options():
         return Provider(chosen)

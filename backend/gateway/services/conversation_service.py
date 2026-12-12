@@ -194,10 +194,11 @@ class ConversationService:
             else None
         )
 
-        timeline_limit = math.ceil(lookback_count * 1.6)
+        # 会話の欄に載る発言は経緯から外すので、その分だけ多めに読む
+        timeline_limit = math.ceil(lookback_count * 1.6) + conversation_limit
         session_timeline = (
             await session_store.get_recent_instructions(
-                session_id, limit=timeline_limit
+                session_id, limit=timeline_limit, exclude_placeholders=True
             )
             if lookback_enabled
             else []
@@ -354,6 +355,8 @@ class ConversationService:
             yield {
                 "type": "error",
                 "fallback": self._fallback_response(ctx),
+                # 利用者向けの理由(NanoGPT の枠切れなど)。無ければ送らない
+                "message": getattr(e, "user_message", None),
                 "language": ctx.language,
                 "user_conversation_id": ctx.user_conversation_id,
                 "character_conversation_id": char_conversation_id,

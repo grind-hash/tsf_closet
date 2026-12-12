@@ -1,0 +1,64 @@
+import { useTranslation } from "react-i18next";
+import ConfirmDialog from "./ConfirmDialog";
+import "./ImageBatchConfirmDialog.css";
+import ImageBatchQuotaLines from "./ImageBatchQuotaLines";
+
+interface ImageBatchConfirmDialogProps {
+  open: boolean;
+  /** 生成する枚数 */
+  count: number;
+  /** count が上限(実際はそれより少ないことがある)か */
+  upTo: boolean;
+  /** 今日の残りの枚数。読めていないときは null */
+  remaining: number | null;
+  /** 枠を超えた分が残高から支払われるキーか */
+  overflowToBalance: boolean;
+  /** 続行。引数は「ブラウザを閉じるまで表示しない」の値 */
+  onConfirm: (suppressUntilBrowserClose: boolean) => void;
+  onCancel: () => void;
+}
+
+/**
+ * 1 回の操作で画像を何枚も生成する前の確認(NanoGPT)。
+ * 枚数が今日の残りを超えるとき・残りを読めなかったときは毎回出すので、抑止のチェック欄を出さない。
+ */
+export default function ImageBatchConfirmDialog({
+  open,
+  count,
+  upTo,
+  remaining,
+  overflowToBalance,
+  onConfirm,
+  onCancel,
+}: ImageBatchConfirmDialogProps) {
+  const { t } = useTranslation();
+  const withinRemaining = remaining !== null && count <= remaining;
+  return (
+    <ConfirmDialog
+      open={open}
+      className="image-batch-confirm"
+      testId="image-batch-confirm"
+      title={t("gameplay.imageBatchTitle")}
+      confirmLabel={t("gameplay.imageBatchProceed")}
+      cancelLabel={t("gameplay.imageBatchCancel")}
+      doNotShowAgainLabel={
+        withinRemaining ? t("gameplay.imageBatchDoNotShowAgain") : undefined
+      }
+      onConfirm={({ doNotShowAgain }) => onConfirm(doNotShowAgain)}
+      onCancel={onCancel}
+    >
+      <p>
+        {t(upTo ? "gameplay.imageBatchBodyUpTo" : "gameplay.imageBatchBody", {
+          count,
+        })}
+      </p>
+      <ImageBatchQuotaLines
+        count={count}
+        remaining={remaining}
+        overflowToBalance={overflowToBalance}
+        showUnknown
+        testId="image-batch-confirm-remaining"
+      />
+    </ConfirmDialog>
+  );
+}

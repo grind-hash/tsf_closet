@@ -1,0 +1,28 @@
+/* NanoGPT の利用状況の値(今週の入力トークン・今日の画像の残り・料金)。
+   並びと文字は、置く側の帯(ProviderStatusBar)に合わせる */
+.nanogpt-usage__item {
+  white-space: nowrap;
+}
+
+.nanogpt-usage__item.is-exhausted {
+  color: #ef8a8a;
+}
+
+.nanogpt-usage__reset {
+  background: none;
+  border: 1px solid var(--border-color, #444);
+  color: var(--text-muted, #999);
+  border-radius: 4px;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  line-height: 1;
+  transition:
+    color 0.2s,
+    border-color 0.2s;
+}
+
+.nanogpt-usage__reset:hover {
+  color: var(--accent-color, #7c3aed);
+  border-color: var(--accent-color, #7c3aed);
+}

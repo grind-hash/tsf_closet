@@ -52,6 +52,45 @@ def test_unconfigured_choice_does_not_reroute(monkeypatch) -> None:
     assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
 
 
+def test_nanogpt_text_setup_keeps_novelai_for_pictures_only(monkeypatch) -> None:
+    # 絵だけ NovelAI で描く構成(文章は NanoGPT)。画像が NovelAI のために NovelAI の
+    # 文章 API へ向かう補助の生成(絵のタグづくり・判定)も NanoGPT で行う
+    monkeypatch.setattr(providers.settings, "image_provider", "novelai")
+    monkeypatch.setattr(providers.settings, "image_description_provider", "novelai")
+    monkeypatch.setattr(providers.settings, "feeling_provider", "nanogpt")
+
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NANOGPT
+    with routing.aux_text_scope():
+        assert route_text_provider(Provider.NOVELAI) is Provider.NANOGPT
+    # 「補助の文章生成」で別の送り先を選んでいても、文章の送り先に従う
+    routing.set_aux_text_provider("openrouter")
+    assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NANOGPT
+    # 印の無い NovelAI の文章生成(Prompt Expander)は NovelAI のまま
+    assert route_text_provider(Provider.NOVELAI) is Provider.NOVELAI
+
+    # NovelAI へ文章を送らないので、文章の制限は無く、絵だけ 1 クリック 1 枚
+    assert providers.novelai_text_in_use() is False
+    assert providers.novelai_main_text_limited() is False
+    assert providers.novelai_aux_text_limited() is False
+    assert providers.novelai_tag_text_limited() is False
+    assert providers.novelai_judge_text_limited() is False
+    assert providers.novelai_text_blocked_modes() == []
+    assert providers.drawing_needs_click() is True
+    assert providers.image_prompt_chain_enabled() is True
+    assert providers.nanogpt_in_use() is True
+
+
+def test_other_text_providers_keep_the_tag_text_on_novelai(monkeypatch) -> None:
+    # 文章が OpenRouter・自分のサーバーで絵が NovelAI の構成は、これまでどおり
+    monkeypatch.setattr(providers.settings, "image_provider", "novelai")
+    monkeypatch.setattr(providers.settings, "image_description_provider", "novelai")
+    for text_provider in ("openrouter", "selfhost"):
+        monkeypatch.setattr(providers.settings, "feeling_provider", text_provider)
+        assert route_text_provider(Provider.NOVELAI, aux=True) is Provider.NOVELAI
+        assert providers.novelai_text_in_use() is True
+        assert providers.novelai_tag_text_limited() is True
+
+
 def test_selfhost_needs_explicit_base_url(monkeypatch) -> None:
     assert "selfhost" not in providers.aux_text_provider_options()
     monkeypatch.setenv("LITELLM_BASE_URL", "http://127.0.0.1:4000")

@@ -11,6 +11,8 @@ from ..services.providers import (
     Provider,
     cost_tracking_enabled,
     jev_judge_enabled,
+    nanogpt_in_use,
+    nanogpt_text_configured,
     resolve_decision_transport,
     resolve_image_description_provider,
     resolve_image_provider,
@@ -42,6 +44,8 @@ async def health() -> dict[str, Any]:
         "feeling_provider": settings.feeling_provider,
         # 従量課金の外部 API を使う構成か。フロントの料金表示はこれで切り替える
         "cost_tracking": cost_tracking_enabled(),
+        # NanoGPT へ生成を送る構成か。フロントの利用状況の表示はこれで切り替える
+        "nanogpt_in_use": nanogpt_in_use(),
         # 構造化判定 (Jev)。生成プロバイダーとは独立した軸
         "judge": {
             "enabled": jev_judge_enabled(),
@@ -97,6 +101,16 @@ async def health() -> dict[str, Any]:
             result["services"]["novelai"] = {
                 "status": "error",
                 "message": "NOVELAI_API_KEY is missing",
+            }
+
+    # NanoGPT チェック（NanoGPT へ生成を送る構成のとき。APIキー有無のみ）
+    if nanogpt_in_use():
+        if nanogpt_text_configured():
+            result["services"]["nanogpt"] = {"status": "ok"}
+        else:
+            result["services"]["nanogpt"] = {
+                "status": "error",
+                "message": "NANOGPT_API_KEY is missing",
             }
 
     # いずれかのサービスがエラーならdegraded (skippedは無視)

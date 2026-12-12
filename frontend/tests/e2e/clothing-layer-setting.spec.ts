@@ -1,7 +1,19 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const APP_URL = "http://127.0.0.1:3000";
 const SESSION_ID = "77777777-7777-4777-8777-777777777777";
+
+/** 設定を開き、新しい設定画面の「画像生成」のカテゴリを選ぶ */
+async function openImageSettings(page: Page) {
+  await page
+    .getByRole("button", { name: /設定|Settings/i })
+    .first()
+    .click();
+  await page
+    .locator(".settings-v2__category")
+    .filter({ hasText: /画像生成|Image Generation/i })
+    .click();
+}
 
 test("衣装レイヤー設定を保存し右パネルへ同期する", async ({ page }) => {
   let capturedRespectClothingLayers: boolean | undefined;
@@ -61,10 +73,7 @@ test("衣装レイヤー設定を保存し右パネルへ同期する", async ({
     await closeError.click();
   }
 
-  await page
-    .getByRole("button", { name: /設定|Settings/i })
-    .first()
-    .click();
+  await openImageSettings(page);
 
   const setting = page
     .locator(".settings-screen__item")
@@ -85,10 +94,7 @@ test("衣装レイヤー設定を保存し右パネルへ同期する", async ({
 
   await page.reload();
   await page.locator(".backdrop").first().waitFor({ state: "hidden" });
-  await page
-    .getByRole("button", { name: /設定|Settings/i })
-    .first()
-    .click();
+  await openImageSettings(page);
   await expect(
     page
       .locator(".settings-screen__item")

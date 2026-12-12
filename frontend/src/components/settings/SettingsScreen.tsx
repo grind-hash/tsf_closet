@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useNanogptSettings } from "../../hooks/useNanogptSettings";
 import { usePersistedState } from "../../hooks/usePersistedState";
 /**
  * SettingsScreen - 設定画面
@@ -17,6 +18,7 @@ import { useSearchParams } from "react-router-dom";
 import { useSettings } from "../../contexts/SettingsContext";
 import type { TranslationKey } from "../../i18n";
 import type { HistoryLookbackTarget } from "../../utils/historyLookback";
+import { novelaiSectionNoteKey } from "../../utils/providerSummary";
 import MainLayout from "../layout/MainLayout";
 import { NovelaiUsageBar } from "../NovelaiUsageBar";
 import ConfirmDialog from "../ui/ConfirmDialog";
@@ -30,8 +32,14 @@ import {
   HakoniwaOpeningSetting,
   HakoniwaWebSearchSetting,
 } from "./HakoniwaSettings";
+import HistoryLookbackCountInput from "./HistoryLookbackCountInput";
 import Live2dSettings, { type Live2dCoreStatus } from "./Live2dSettings";
 import MemorySettings from "./MemorySettings";
+import {
+  NanoGptImageModelItem,
+  NanoGptStatusItem,
+  NanoGptTextModelItem,
+} from "./NanoGptSettings";
 import SelfProfileEditor from "./SelfProfileEditor";
 import SettingsChoice from "./SettingsChoice";
 import SettingsNav from "./SettingsNav";
@@ -79,6 +87,9 @@ const SETTINGS_AVATAR_SECTION_OPEN_KEY = "settings_avatar_section_open";
 const SETTINGS_LIVE2D_SECTION_OPEN_KEY = "settings_live2d_section_open";
 /** 新しい設定画面で選択中のカテゴリ。同じセッション内で開き直したときだけ復元する */
 const SETTINGS_ACTIVE_CATEGORY_KEY = "settings_active_category";
+// 従来の設定画面(新しい設定画面を OFF にしたときの表示)を削除する予定の版。
+// チップの data-removal-version と同じ値にする(docs/deprecations.md)
+const CLASSIC_SETTINGS_REMOVAL_VERSION = "v0.14.0";
 
 export default function SettingsScreen() {
   const { t } = useTranslation();
@@ -140,7 +151,6 @@ export default function SettingsScreen() {
     setNovelaiImageModel,
     setNovelaiCuratedImageModel,
     isNovelaiV5Active,
-    setHistoryLookbackCount,
     setNovelaiAutoGeneration,
     setHistoryLookbackTarget,
     setNewSettingsScreenEnabled,
@@ -249,6 +259,8 @@ export default function SettingsScreen() {
     setActiveCategory,
     setSearchParams,
   ]);
+
+  const nanogptSettings = useNanogptSettings();
 
   // NovelAI を絵か文章のどちらかで使っているか(使っていなければ「以前の動き」は効かない)
   const novelaiInUse =
@@ -588,23 +600,6 @@ export default function SettingsScreen() {
         </label>
       </div>
     ),
-    imageProvider: (
-      <div className="settings-screen__item">
-        <div className="settings-screen__item-header">
-          <span className="settings-screen__item-label">
-            {t("settings.imageProvider")}
-          </span>
-          <span className="settings-screen__item-desc">
-            {t("settings.providerReadonly")}
-          </span>
-        </div>
-        <div className="settings-screen__readonly-value">
-          {state.imageProvider === "selfhost" && t("settings.selfhost")}
-          {state.imageProvider === "openrouter" && t("settings.openrouter")}
-          {state.imageProvider === "novelai" && t("settings.novelai")}
-        </div>
-      </div>
-    ),
     novelaiImageModelNsfw: (
       <div className="settings-screen__item">
         <div className="settings-screen__toggle-info">
@@ -691,6 +686,9 @@ export default function SettingsScreen() {
     memory: <MemorySettings />,
     speech: <SpeechSynthesisSettings />,
     auxTextProvider: <AuxTextProviderSetting />,
+    nanogptStatus: <NanoGptStatusItem />,
+    nanogptTextModel: <NanoGptTextModelItem data={nanogptSettings} />,
+    nanogptImageModel: <NanoGptImageModelItem data={nanogptSettings} />,
     novelaiAutoGeneration: (
       <div className="settings-screen__item settings-screen__item--caution">
         <label className="settings-screen__toggle">
@@ -994,21 +992,7 @@ export default function SettingsScreen() {
               {t("settings.historyLookbackCountDesc")}
             </span>
           </div>
-          <input
-            type="number"
-            min={5}
-            max={20}
-            step={1}
-            value={state.historyLookbackCount}
-            onChange={(e) => {
-              const v = Number.parseInt(e.target.value, 10);
-              if (!Number.isNaN(v)) {
-                setHistoryLookbackCount(v);
-              }
-            }}
-            className="settings-screen__number-input"
-            aria-label={t("settings.historyLookbackCount")}
-          />
+          <HistoryLookbackCountInput />
         </label>
       </div>
     ),
@@ -1081,6 +1065,11 @@ export default function SettingsScreen() {
             </option>
           </select>
         </div>
+        {state.nanogptTextInUse && (
+          <p className="settings-screen__item-note">
+            {t("settings.novelaiTextModelPromptExpanderOnly")}
+          </p>
+        )}
       </div>
     ),
     linkChatToImage: (
@@ -1176,9 +1165,17 @@ export default function SettingsScreen() {
         }
       >
         <p className="settings-screen__section-note">
-          {t("settings.novelaiSectionNote")}
+          {t(novelaiSectionNoteKey(state))}
         </p>
         {renderItems("novelai")}
+      </SettingsSection>
+
+      {/* NanoGPT(サブスクリプションで生成する構成の、接続・利用状況とモデル) */}
+      <SettingsSection category="nanogpt" title={t("settings.nanogptSection")}>
+        <p className="settings-screen__section-note">
+          {t("settings.nanogptSectionNote")}
+        </p>
+        {renderItems("nanogpt")}
       </SettingsSection>
 
       {/* TSFシナリオ(v0.9.0 で Experimental から昇格。既定 ON) */}
@@ -1364,16 +1361,23 @@ export default function SettingsScreen() {
           }
         >
           <header className="settings-screen__header">
-            <h1 className="settings-screen__title">{t("settings.title")}</h1>
+            <h1 className="settings-screen__title">
+              {t("settings.title")}
+              {!isV2 && (
+                <span
+                  className="feature-chip-deprecated"
+                  data-removal-version="v0.14.0"
+                  title={t("settings.classicDeprecated", {
+                    version: CLASSIC_SETTINGS_REMOVAL_VERSION,
+                  })}
+                >
+                  Deprecated
+                </span>
+              )}
+            </h1>
             <label className="settings-screen__toggle settings-screen__header-toggle">
               <span className="settings-screen__item-label">
                 {t("settings.newSettingsScreen")}
-                <span
-                  className="feature-chip-new"
-                  data-feature-version="v0.10.0"
-                >
-                  New
-                </span>
               </span>
               <input
                 type="checkbox"
@@ -1417,6 +1421,22 @@ export default function SettingsScreen() {
             </div>
           ) : (
             <div ref={contentRef} className="settings-screen__content">
+              <p
+                className="settings-screen__deprecated-notice"
+                role="note"
+                data-testid="settings-classic-deprecated"
+              >
+                {t("settings.classicDeprecated", {
+                  version: CLASSIC_SETTINGS_REMOVAL_VERSION,
+                })}
+                <button
+                  type="button"
+                  className="settings-screen__terms-read"
+                  onClick={() => setNewSettingsScreenEnabled(true)}
+                >
+                  {t("settings.classicSwitchToNew")}
+                </button>
+              </p>
               {sections}
             </div>
           )}

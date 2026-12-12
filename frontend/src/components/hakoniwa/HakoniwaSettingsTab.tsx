@@ -15,6 +15,7 @@ import { useHakoniwa } from "../../contexts/HakoniwaContext";
 import { useSettings } from "../../contexts/SettingsContext";
 import { ROUTES } from "../../routes";
 import { NovelaiUsageBar } from "../NovelaiUsageBar";
+import NanoGptBatchQuota from "../nanogpt/NanoGptBatchQuota";
 import NovelaiSettingsLink from "../settings/NovelaiSettingsLink";
 import WebSearchTermsDialog, {
   type WebSearchTermsMode,
@@ -358,6 +359,7 @@ export default function HakoniwaSettingsTab() {
               confirmMemoLook.target,
               confirmMemoLook.regenerate,
               confirmMemoLook.residentIds,
+              { batchConfirmed: true },
             );
           }
           setConfirmMemoLook(null);
@@ -369,6 +371,7 @@ export default function HakoniwaSettingsTab() {
             count: confirmMemoLook?.count ?? 0,
           })}
         </p>
+        <NanoGptBatchQuota count={confirmMemoLook?.count ?? 0} />
       </ConfirmDialog>
       <ConfirmDialog
         open={confirmDelete}

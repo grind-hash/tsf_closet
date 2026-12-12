@@ -300,6 +300,11 @@ def build_request_reaction_prompt(
     採点は生成の中で決まるので、ほのめかす好みは「満たしたと判定しなかった最初の好み」と
     して本人に選ばせる(画面のヒントは、根拠の検証を通した後の同じ並びの先頭)。
     previous_fit / previous_met_count(前の手番の評価)があれば、反応の明暗を上下に合わせる。
+
+    心境のプロンプトは「いまの姿は本人が頼んだもの」という前提で書かれている。2 回生成では
+    採点の結果(いまの姿の近さ・満たされた好み)を言葉で渡すので食い違わないが、ここでは
+    採点が生成の中で決まるため、願いと違う仕上がりまで「頼んだとおり」と喜ぶことがある。
+    姿を選んだのはスタイリストであることと、反応の明暗を自分の fit に合わせることを足す。
     """
     counselling = _counselling_entries(questions)
     schema, rules = _evaluation_schema_and_rules(
@@ -319,7 +324,10 @@ Output exactly these three parts, in this order, with nothing before or after th
 3. The reaction text described above. Never mention the JSON, the ids, or the judgement itself in it.
 The data to judge is the JSON under request_judging in the user message. Judging rules (they apply to the JSON only):
 {rules}
-The reaction must agree with your own judgement in the JSON: a preference you listed in met_preferences is satisfied, and every other preference is not."""
+The reaction must agree with your own judgement in the JSON: a preference you listed in met_preferences is satisfied, and every other preference is not.
+Who chose the look: the character told the stylist only the wish. The dress-up instruction (player_instruction) and the finished look were chosen by the stylist, not by the character. Where the text above calls the new look "the look the character asked for", it means that the character asked to be dressed up, not that the character asked for these particular clothes.
+- Whatever in the finished look differs from the wish is the stylist's choice. The character never calls it what they asked for, ordered or hoped for, and never says the stylist made it exactly as requested.
+- Let the brightness of the reaction follow your "fit": perfect = delighted that the wish came true; good = glad, with one small thing still wished for; partial = mixed, pleased by what fits the wish but aware that this is not yet the look they wished for; none = surprised or wistful that it differs from the wish, still without rejecting the look or asking to undo it."""
 
     labels = _FIT_LABELS["ja" if language == "ja" else "en"]
     total = len(preferences)
@@ -328,6 +336,10 @@ The reaction must agree with your own judgement in the JSON: a preference you li
             "",
             "【依頼】",
             f"このキャラクターは着せ替えの前に、次の願いを伝えています:「{wish}」",
+            "・本人がスタイリストに伝えたのは、この願いだけです。着せ替えの指示と仕上がった姿は"
+            "スタイリストが選んだもので、本人の注文ではありません。願いと違う部分を"
+            "「頼んだとおり」「お願いした服」のように、本人が頼んだものとして語らせないでください"
+            "（願いに合っている部分は、願いが叶ったと喜んでかまいません）",
             "・request_judging の preferences のうち、あなたが met_preferences に"
             "入れなかった最初の1つだけを、反応の中でそれとなくほのめかしてください"
             "（口に出して名指ししない。ほかの好みはほのめかさない）。"
@@ -361,12 +373,20 @@ The reaction must agree with your own judgement in the JSON: a preference you li
         lines.append(
             "願いにどれだけ近づいたかを、あなたの判定に合わせて、"
             "本人の反応として自然に表してください。"
+            "fit が none か partial なら、手放しの満足（完璧・最高など）は見せず、"
+            "願いとの違いへの戸惑いや物足りなさを、拒まずににじませてください。"
         )
     else:
         lines = [
             "",
             "[Request]",
             f'Before the dress-up, this character told the stylist their wish: "{wish}"',
+            "- That wish is all the character told the stylist. The dress-up "
+            "instruction and the finished look were chosen by the stylist; they are "
+            "not the character's order. Never let the character speak of the parts "
+            'that differ from the wish as something they asked for ("just as I '
+            'asked", "the outfit I ordered"); over the parts that fit the wish, '
+            "they may be glad the wish came true",
             "- Among the preferences in request_judging, hint through the reaction "
             "only at the first one you did not list in met_preferences (never name "
             "it outright; do not hint at the others). If you judged every preference "
@@ -400,7 +420,10 @@ The reaction must agree with your own judgement in the JSON: a preference you li
             )
         lines.append(
             "Let the reaction show naturally, in line with your judgement, how "
-            "close the look has come to the wish."
+            "close the look has come to the wish. When your fit is none or partial, "
+            'show no unreserved satisfaction ("perfect", "the best"); let '
+            "puzzlement or a wish for more over the difference from the wish show, "
+            "without rejecting the look."
         )
     payload = json.dumps(
         _evaluation_payload(

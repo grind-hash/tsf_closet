@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useLocation } from "react-router-dom";
-import { shouldShowCost } from "./apis/system";
+import {
+  type ImageProvider,
+  parseImageProvider,
+  shouldShowCost,
+} from "./apis/system";
 import AchievementsScreen from "./components/achievements/AchievementsScreen";
 import AdventureScreen from "./components/adventure/AdventureScreen";
 import BgmTestScreen from "./components/bgm/BgmTestScreen";
@@ -275,30 +279,20 @@ function AppMain() {
       }
       // 画像プロバイダー取得（NovelAI専用UI制御）
       // sessionStorageにキャッシュして同一タブ内での再取得を回避
-      let detectedProvider: "selfhost" | "openrouter" | "novelai" = "selfhost";
+      let detectedProvider: ImageProvider = "selfhost";
       const cachedProvider = readStorage("session", IMAGE_PROVIDER_CACHE_KEY);
       const cachedShowCost = readStorage("session", SHOW_COST_CACHE_KEY);
-      if (
-        cachedProvider &&
-        cachedShowCost !== null &&
-        ["selfhost", "openrouter", "novelai"].includes(cachedProvider)
-      ) {
-        detectedProvider = cachedProvider as
-          | "selfhost"
-          | "openrouter"
-          | "novelai";
+      const cached = parseImageProvider(cachedProvider);
+      if (cached && cachedShowCost !== null) {
+        detectedProvider = cached;
         setProviderLoading(false);
       } else {
         try {
           const res = await fetch("/health");
           if (res.ok) {
             const data = await res.json();
-            if (
-              data.image_provider === "openrouter" ||
-              data.image_provider === "novelai"
-            ) {
-              detectedProvider = data.image_provider;
-            }
+            detectedProvider =
+              parseImageProvider(data.image_provider) ?? "selfhost";
             const hasCostProvider = shouldShowCost(data);
             // キャッシュに保存
             writeStorage("session", IMAGE_PROVIDER_CACHE_KEY, detectedProvider);

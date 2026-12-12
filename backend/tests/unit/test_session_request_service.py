@@ -24,7 +24,10 @@ from gateway.services.achievements import (
     check_achievement,
     get_global_stats,
 )
-from gateway.services.prompts import build_request_feeling_prompt
+from gateway.services.prompts import (
+    REQUEST_FEELING_OPENINGS,
+    build_request_feeling_prompt,
+)
 from gateway.services.session import DEFAULT_USER_ID, session_store
 from gateway.services.session_request_prompts import (
     build_request_generation_prompt,
@@ -523,6 +526,16 @@ def test_request_feeling_prompt_adds_tsf_attitude_even_without_personality() -> 
     assert "- TSFへの態度:" not in reality
     assert "- 性格: 恥ずかしがり" in reality
     assert "という現実改変で、世界ごと姿が書き換わった" in reality_user
+
+
+def test_request_openings_do_not_claim_the_look_is_what_was_asked() -> None:
+    # 書き出しは必ずその文で始めさせる。仕上がりは願いと違うこともあるので、
+    # 願いどおりだと言い切る文(「頼んだ姿」など)を混ぜない
+    openings = [line for lines in REQUEST_FEELING_OPENINGS.values() for line in lines]
+    assert openings
+    for line in openings:
+        for claim in ("頼ん", "お願い", "望ん", "願い", "注文", "希望"):
+            assert claim not in line, line
 
 
 @pytest.mark.asyncio
@@ -1588,6 +1601,48 @@ def test_reaction_prompt_asks_for_scoring_then_the_marker_then_the_reaction() ->
     assert [item["id"] for item in payload["preferences"]] == [
         item["id"] for item in _REQUEST["preferences"]
     ]
+
+
+@pytest.mark.parametrize(
+    ("language", "chooser", "brightness"),
+    [
+        (
+            "ja",
+            "スタイリストが選んだもので、本人の注文ではありません",
+            "fit が none か partial なら、手放しの満足",
+        ),
+        (
+            "en",
+            "chosen by the stylist; they are not the character's order",
+            "When your fit is none or partial, show no unreserved satisfaction",
+        ),
+    ],
+)
+def test_reaction_prompt_keeps_the_stylists_choice_apart_from_the_wish(
+    language: str, chooser: str, brightness: str
+) -> None:
+    system, user = build_request_reaction_prompt(
+        feeling_system="FEELING SYSTEM",
+        feeling_user="FEELING USER",
+        marker="<<<DATA>>>",
+        wish=_REQUEST["wish"],
+        preferences=_REQUEST["preferences"],
+        current_look="1girl, pale blue dress",
+        instruction="淡い青のドレス",
+        language=language,
+    )
+
+    # 心境のプロンプトは「いまの姿は本人が頼んだもの」が前提。採点が生成の中で決まる
+    # この経路では、姿を選んだのはスタイリストだと補い、願いと違う仕上がりを
+    # 「頼んだとおり」と喜ばせない
+    assert "chosen by the stylist, not by the character" in system
+    assert 'Let the brightness of the reaction follow your "fit"' in system
+    assert "without rejecting the look" in system
+    assert chooser in user
+    # 願いと違う判定のときは、手放しの満足を見せない(拒絶はさせない)
+    assert brightness in user
+    # 判定のデータより前に置く
+    assert user.index(chooser) < user.index("request_judging:")
 
 
 def test_unshown_turns_count_as_used_but_not_scored() -> None:

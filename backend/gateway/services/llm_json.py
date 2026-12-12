@@ -3,6 +3,7 @@
 モデルは JSON をコードフェンスで囲んだり前後に説明文を付けたりするため、
 各サービスで似た前処理が繰り返されていた。フェンス除去・オブジェクト抽出・
 Pydantic 検証・「検証に失敗したら 1 回だけ修復を依頼する」ループをここに集約する。
+値の引用符が抜けただけの出力は、修復を依頼する前に Python で引用符を補って読む。
 """
 
 from __future__ import annotations
@@ -56,6 +57,80 @@ def extract_json_object(raw: str | None) -> str:
     return text[start : end + 1] if start >= 0 and end > start else text
 
 
+# 引用符の抜けた値の終わり。次の項目("key":)の手前か、オブジェクトを閉じるかっこの手前
+_BARE_VALUE_END_RE = re.compile(r',\s*"[^"\\\n]*"\s*:|\}\s*(?:[,\]}]|$)')
+# 数字で始まる文は、先頭だけが数値として読まれ、続きの文字でエラーになる
+_NUMBER_BEFORE_ERROR_RE = re.compile(r":\s*(-?\d[\d.eE+-]*)$")
+# 文字列ではない値の書き損じ(True / None など)。引用符を補うと別の値になるので直さない
+_BARE_LITERAL_RE = re.compile(
+    r"(?:true|false|null|none|nan|undefined|[-+]?\d[\d.,]*)", re.IGNORECASE
+)
+_UNESCAPED_QUOTE_RE = re.compile(r'(?<!\\)"')
+_BARE_VALUE_REPAIRS_MAX = 8
+
+
+def _bare_value_start(text: str, error: json.JSONDecodeError) -> int | None:
+    """引用符の抜けた値の開始位置。エラーがその形でなければ None。"""
+    position = error.pos
+    if error.msg == "Expecting value":
+        # ":" の直後で値を読めなかったときだけ(配列の要素などは対象にしない)
+        return position if text[:position].rstrip().endswith(":") else None
+    if error.msg == "Expecting ',' delimiter" and position < len(text):
+        # 区切りの抜け({"a":1 "b":2})と取り違えないよう、数値の直後に文が続く形に限る
+        follower = text[position]
+        if follower.isspace() or follower in '",:{}[]':
+            return None
+        number = _NUMBER_BEFORE_ERROR_RE.search(text, 0, position)
+        return number.start(1) if number else None
+    return None
+
+
+def _bare_value_text(raw: str) -> str:
+    """引用符の抜けた値の中身。直さない値(空・文字列以外の書き損じ)は空文字を返す。"""
+    value = raw.strip()
+    if len(_UNESCAPED_QUOTE_RE.findall(value)) % 2 and value.endswith('"'):
+        # 開く引用符だけが抜け、閉じる引用符は残っている
+        value = value[:-1].rstrip()
+    if value.startswith("「") and value.find("」") == len(value) - 1:
+        # 引用符の代わりに書かれた鉤括弧
+        value = value[1:-1].strip()
+    if _BARE_LITERAL_RE.fullmatch(value):
+        return ""
+    return value
+
+
+def quote_bare_string_values(text: str) -> str:
+    """``"key": 値`` の値の引用符が抜けた箇所へ、引用符を補った文字列を返す。
+
+    モデルは ``"narration":午後の庭で…。,"lines":[`` のように、文字列の値の前後の
+    引用符を落とすことがある。値は次の項目(``,"key":``)かオブジェクトの終わりまでと
+    みなす。直せる箇所が無ければ text をそのまま返す。補ったあとも JSON として
+    読めるか、スキーマに合うかは呼び出し側で確かめる。
+    """
+    decoder = json.JSONDecoder(strict=False)
+    fixed_until = -1
+    for _ in range(_BARE_VALUE_REPAIRS_MAX):
+        try:
+            decoder.decode(text)
+        except json.JSONDecodeError as error:
+            start = _bare_value_start(text, error)
+            if start is None or start <= fixed_until:
+                break
+            end = _BARE_VALUE_END_RE.search(text, start)
+            if end is None:
+                break
+            value = _bare_value_text(text[start : end.start()])
+            if not value:
+                break
+            # 文の中に残った引用符はエスケープする(すでに書かれたエスケープは変えない)
+            literal = '"' + _UNESCAPED_QUOTE_RE.sub(r'\\"', value) + '"'
+            text = text[:start] + literal + text[end.start() :]
+            fixed_until = start
+        else:
+            break
+    return text
+
+
 def validate_model_json(
     model: type[ModelT],
     raw: str,
@@ -66,7 +141,8 @@ def validate_model_json(
 
     ローカルモデルは JSON 文字列内へ生の改行を混ぜやすく、厳密パースだけでは
     復旧可能な出力まで失うため、``json.loads(strict=False)`` で再試行する。
-    それでも読めなければ元の検証エラーを送出し、呼び出し側の修復へ委ねる。
+    それでも読めなければ、値の引用符の抜けを補って読み直す。
+    どれでも読めなければ元の検証エラーを送出し、呼び出し側の修復へ委ねる。
     """
     text = extract_json_object(raw)
     try:
@@ -75,7 +151,17 @@ def validate_model_json(
         try:
             data = json.loads(text, strict=False)
         except ValueError as lenient_error:
-            raise strict_error from lenient_error
+            quoted = quote_bare_string_values(text)
+            if quoted == text:
+                raise strict_error from lenient_error
+            try:
+                data = json.loads(quoted, strict=False)
+            except ValueError:
+                raise strict_error from lenient_error
+            logger.info(
+                "%s JSON had unquoted string values; quoted them without a repair",
+                model.__name__,
+            )
         return model.model_validate(data, context=context)
 
 
@@ -463,6 +549,10 @@ def salvage_json_objects(raw: str | None, key: str) -> list[dict[str, Any]]:
     key が見つからない・配列でないときは空のリストを返す。
     """
     text = strip_code_fence(raw)
+    start = text.find("{")
+    if start >= 0:
+        # 値の引用符が 1 つ抜けただけで、その要素から後ろをすべて失わないよう先に補う
+        text = text[:start] + quote_bare_string_values(text[start:])
     match = re.search(r'"' + re.escape(key) + r'"\s*:\s*\[', text)
     if match is None:
         return []

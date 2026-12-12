@@ -12,6 +12,7 @@ import type { TranslationKey } from "../../i18n";
 export const SETTINGS_CATEGORIES = [
   { id: "game", titleKey: "settings.gameSection" },
   { id: "novelai", titleKey: "settings.novelaiSection" },
+  { id: "nanogpt", titleKey: "settings.nanogptSection" },
   { id: "adventure", titleKey: "settings.adventureSection" },
   { id: "characterChat", titleKey: "settings.characterChatSection" },
   { id: "display", titleKey: "settings.displaySection" },
@@ -121,17 +122,30 @@ export const SETTINGS_ITEMS = [
       "settings.novelaiSectionNote",
       "settings.auxTextProvider",
       "settings.auxTextProviderDesc",
+      "settings.auxTextProviderPurpose",
+      "settings.auxTextProviderDetailsSummary",
+      "settings.auxTextProviderDetailsPolicy",
+      "settings.auxTextProviderDetailsFlow",
       "settings.auxTextProviderOpenrouter",
       "settings.auxTextProviderLmstudio",
       "settings.auxTextProviderLmstudioDesc",
       "settings.auxTextProviderSelfhost",
+      "settings.auxTextProviderNanogpt",
       "settings.configSetup.openrouter.title",
       "settings.configSetup.selfhost.title",
+      "settings.configSetup.nanogpt.title",
       "settings.lmstudio.title",
       "settings.lmstudio.locationLocal",
       "settings.lmstudio.locationRemote",
     ],
-    keywords: ["NovelAI", "OpenRouter", "LiteLLM", "LM Studio", "lmstudio"],
+    keywords: [
+      "NovelAI",
+      "OpenRouter",
+      "LiteLLM",
+      "LM Studio",
+      "lmstudio",
+      "NanoGPT",
+    ],
   },
   // 配布するものでは出さない(バックエンドのソースで選べる作りにしたときだけ出す)。
   // 出すときは、NovelAI を使っていない構成でも隠さない(効かないことを項目の中で伝える)
@@ -147,6 +161,59 @@ export const SETTINGS_ITEMS = [
       "settings.novelaiAutoGenerationDisclaimer",
     ],
     keywords: ["NovelAI"],
+  },
+
+  // NanoGPT(使っていない構成でも隠さず、効かないことを項目の中で伝える)
+  {
+    id: "nanogptStatus",
+    category: "nanogpt",
+    searchKeys: [
+      "settings.nanogptSectionNote",
+      "settings.nanogpt.status",
+      "settings.nanogpt.statusDesc",
+      "settings.nanogpt.usageTokens",
+      "settings.nanogpt.usageImages",
+      "settings.nanogpt.usageCost",
+      "settings.nanogpt.keyKind",
+      "settings.nanogpt.keySubscriptionOnly",
+      "settings.nanogpt.combinedTitle",
+    ],
+    keywords: [
+      "NanoGPT",
+      "NANOGPT_API_KEY",
+      "Subscription only",
+      "FEELING_PROVIDER",
+    ],
+  },
+  {
+    id: "nanogptTextModel",
+    category: "nanogpt",
+    searchKeys: [
+      "settings.nanogpt.textModel",
+      "settings.nanogpt.textModelDesc",
+      "settings.nanogpt.textModelNote",
+    ],
+    keywords: [
+      "NanoGPT",
+      "GLM",
+      "GLM 4.6",
+      "GLM 4.7",
+      "GLM 5.3",
+      "GLM 5.4",
+      "DeepSeek",
+      "MiMo",
+      "Gemma",
+    ],
+  },
+  {
+    id: "nanogptImageModel",
+    category: "nanogpt",
+    searchKeys: [
+      "settings.nanogpt.imageModel",
+      "settings.nanogpt.imageModelDesc",
+      "settings.nanogpt.imageModelNote",
+    ],
+    keywords: ["NanoGPT", "Chroma", "Z-Image Turbo", "Qwen Image", "HiDream"],
   },
 
   // TSFシナリオ
@@ -200,17 +267,6 @@ export const SETTINGS_ITEMS = [
   },
 
   // 画像生成
-  {
-    id: "imageProvider",
-    category: "image",
-    searchKeys: [
-      "settings.imageProvider",
-      "settings.providerReadonly",
-      "settings.selfhost",
-      "settings.openrouter",
-      "settings.novelai",
-    ],
-  },
   {
     id: "novelaiImageModelNsfw",
     category: "image",

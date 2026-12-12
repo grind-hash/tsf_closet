@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useGame } from "../../contexts/GameContext";
 import { useSettings } from "../../contexts/SettingsContext";
 import { isAdultSalonTurn } from "../../utils/salonView";
+import NanoGptSettingsSection from "../layout/rightPanel/NanoGptSettingsSection";
 import {
   NovelaiImageModelFields,
   NovelaiPromptFields,
@@ -27,6 +28,9 @@ export default function SalonGenerationSettings({
   const { state: game } = useGame();
   const panelId = useId();
   const isNovelAI = settingsState.imageProvider === "novelai";
+  // 通常プレイの右パネルと同じ条件で、NanoGPT のモデルの欄を出す
+  const usesNanogpt =
+    settingsState.imageProvider === "nanogpt" || settingsState.nanogptTextInUse;
   const adult = isAdultSalonTurn(game.request, settingsState.nsfwMode);
 
   useEffect(() => {
@@ -77,12 +81,23 @@ export default function SalonGenerationSettings({
                   label: t("settings.novelaiImageModelSfw"),
                 })}
           </p>
-          {settingsState.novelaiTier === 3 && (
+          {settingsState.novelaiTier === 3 &&
+            !settingsState.nanogptTextInUse && (
+              <>
+                <NovelaiTextModelField />
+                <p className="salon-generation__note">
+                  {t("salon.generation.textModelHint")}
+                </p>
+              </>
+            )}
+          {usesNanogpt && (
             <>
-              <NovelaiTextModelField />
-              <p className="salon-generation__note">
-                {t("salon.generation.textModelHint")}
-              </p>
+              <NanoGptSettingsSection novelaiNote={false} />
+              {settingsState.nanogptTextInUse && (
+                <p className="salon-generation__note">
+                  {t("salon.generation.textModelHint")}
+                </p>
+              )}
             </>
           )}
         </div>

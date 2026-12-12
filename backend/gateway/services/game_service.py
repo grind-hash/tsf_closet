@@ -14,6 +14,7 @@ import json
 import logging
 import random
 import uuid
+import zlib
 from collections.abc import (
     AsyncGenerator,
     AsyncIterator,
@@ -25,6 +26,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ..consts.language import normalize_language
+from ..consts.nanogpt import NANOGPT_EDIT_REFERENCE_NOTE
 from ..consts.novelai_models import (
     resolve_user_image_model,
     supports_character_references,
@@ -150,7 +152,14 @@ from .image_only_prompts import (
 from .image_paths import resolve_stored_image_path
 from .litellm_client import LiteLLMClientError
 from .llm_json import strip_code_fence
-from .llm_service import LLMServiceError, llm_service
+from .llm_service import (
+    LLMServiceError,
+    LLMTextFilteredError,
+    collect_text_failures,
+    filtered_text_raises,
+    llm_service,
+    note_text_failure,
+)
 from .lmstudio_config import lmstudio_adult_note_scope
 from .memory_prompts import build_memory_priority_instruction
 from .preset_sessions import (
@@ -168,7 +177,10 @@ from .prompts import (
     get_critical_speech,
 )
 from .providers import (
+    Provider,
     image_generation_needs_click,
+    image_prompt_chain_enabled,
+    nanogpt_prompt_chain_enabled,
     novelai_aux_text_limited,
     novelai_judge_text_limited,
     novelai_main_text_limited,
@@ -665,6 +677,33 @@ class TurnContext:
         return settings.is_novelai_opus_mode
 
     @property
+    def prompt_chain(self) -> bool:
+        """絵のプロンプトを手番の状態として引き継ぐ構成か。
+
+        NovelAI の Opus と、NanoGPT の描き変えのできない画像モデル。前回のプロンプトと
+        指示から完全なタグのプロンプトを作り直し、それを次の手番の「いまの姿」にする。
+        """
+        return image_prompt_chain_enabled()
+
+    @property
+    def chain_source_image(self) -> bytes | None:
+        """プロンプトづくりに添える、いまの絵(絵を読ませるのは NanoGPT の連鎖だけ)。"""
+        return self.before_image if nanogpt_prompt_chain_enabled() else None
+
+    @property
+    def image_seed(self) -> int | None:
+        """画像の seed。指定が無ければ、NanoGPT の連鎖ではセッションごとに固定する。
+
+        絵を文章だけから描くので、seed をそろえて手番をまたいだ顔立ちと構図の
+        ぶれを抑える(seed を受け付けないモデルでは送られない)。
+        """
+        if self.request.seed is not None:
+            return self.request.seed
+        if nanogpt_prompt_chain_enabled():
+            return zlib.crc32(str(self.session.id).encode())
+        return None
+
+    @property
     def stage_limit(self) -> int:
         """1 枚の画像に載せられる人物数（キャラクタープロンプト上限）。"""
         if self.is_novelai:
@@ -775,6 +814,8 @@ class _RequestTurnState:
     """心境ストリームの前に行った依頼評価の結果を、履歴保存まで運ぶ入れ物。"""
 
     evaluation: dict | None = None
+    # 評価を済ませたか(失敗も含む)。心境を作り直すときに評価をやり直さない
+    evaluated: bool = False
 
 
 @dataclass(frozen=True)
@@ -801,6 +842,9 @@ class _FeelingPrompt:
 
 # 心境の本文の長さの上限(本文を別の操作で書くときも同じ値にする)
 _FEELING_MAX_TOKENS = 1024
+# 提供元の内容フィルターに途中で止められた本文を書く回数(最初の 1 回を含む)。
+# 画面に出した文章を消して書き直すので、作り直しは 1 回だけにする
+_FILTERED_TEXT_ATTEMPTS = 2
 
 
 async def _no_text() -> AsyncGenerator[str, None]:
@@ -1155,6 +1199,16 @@ class GameService:
             # 保険: 呼び出し側で strip 漏れがあっても inventory 行は画像へ送らない
             image_prompt = strip_worn_under_layers_for_image(instruction)
             image_characters = strip_characters_worn_under_layers(characters)
+            if (
+                costume_image_bytes is not None
+                and image_bytes is not None
+                and resolve_image_provider() is Provider.NANOGPT
+            ):
+                # 2 枚目が衣装の絵だと書かないと、参照として使われない
+                image_prompt = (
+                    f"{image_prompt.rstrip().rstrip('.')}. "
+                    f"{NANOGPT_EDIT_REFERENCE_NOTE}"
+                )
 
             if image_bytes is None:
                 # ベース画像なし: text-to-image で新規生成する
@@ -1704,8 +1758,12 @@ class GameService:
                 usage_callback=record_cost,
             ):
                 yield chunk
+        except LLMTextFilteredError:
+            # 内容フィルターによる中断は、作り直す受け側(_stream_parallel_turn)へ伝える
+            raise
         except (LLMServiceError, LiteLLMClientError) as e:
             logger.error(f"{error_context}: {e}")
+            note_text_failure(e)
             if language == "en":
                 yield "(Failed to generate inner monologue)"
             else:
@@ -2298,7 +2356,7 @@ class GameService:
         final_prompt = prompt
         override = ctx.request.prompt_override_text
         if apply_override and override:
-            if ctx.is_novelai:
+            if ctx.is_novelai or ctx.prompt_chain:
                 # プロンプトオーバーライドを結合（ユーザー指定タグを追加）
                 final_prompt = self._merge_prompts(prompt, override)
                 logger.info(f"Merged prompt with override: {len(final_prompt)} chars")
@@ -2537,7 +2595,7 @@ class GameService:
 
     async def _stream_parallel_turn(
         self,
-        text_stream: AsyncIterator[str],
+        make_text_stream: Callable[[], AsyncIterator[str]],
         generate_image: Callable[[], Awaitable[tuple[bytes, float | None, int | None]]],
         result: _ParallelTurnResult,
         *,
@@ -2548,24 +2606,62 @@ class GameService:
 
         画像の結果（bytes / 料金 / seed / エラー）は `result` に入れる。
         `text_fallback` があれば LLM エラー時にその文言を 1 チャンクとして送る。
+
+        `make_text_stream` は呼ぶたびに新しいストリームを返す。提供元の内容フィルターに
+        途中で止められたら、`text_reset` を送って届いた分を捨て、1 回だけ作り直す。
+        作り直しも止められたら、届いた分を残して `text_filtered` を送る。
+
+        本文を定型文に置き換えた失敗に利用者向けの理由があれば、`text_error` で知らせる。
         """
         queue: asyncio.Queue[StreamEvent | None] = asyncio.Queue()
 
         async def text_producer() -> None:
+            failures: list[str] = []
             try:
-                async for chunk in text_stream:
-                    result.text_chunks.append(chunk)
-                    await queue.put(StreamEvent(type="text", data={"chunk": chunk}))
+                with collect_text_failures() as failures, filtered_text_raises():
+                    for attempt in range(1, _FILTERED_TEXT_ATTEMPTS + 1):
+                        try:
+                            async for chunk in make_text_stream():
+                                result.text_chunks.append(chunk)
+                                await queue.put(
+                                    StreamEvent(type="text", data={"chunk": chunk})
+                                )
+                            break
+                        except LLMTextFilteredError as e:
+                            logger.warning(
+                                "%s text stopped by a content filter: attempt=%d/%d "
+                                "chars=%d",
+                                log_label,
+                                attempt,
+                                _FILTERED_TEXT_ATTEMPTS,
+                                len(result.text),
+                            )
+                            if attempt < _FILTERED_TEXT_ATTEMPTS:
+                                result.text_chunks.clear()
+                                await queue.put(StreamEvent(type="text_reset", data={}))
+                                continue
+                            await queue.put(
+                                StreamEvent(
+                                    type="text_filtered", data={"message": str(e)}
+                                )
+                            )
             except Exception as e:
                 logger.error(f"{log_label} text streaming error: {e}")
                 if text_fallback and isinstance(
                     e, (LLMServiceError, LiteLLMClientError)
                 ):
+                    message = getattr(e, "user_message", None)
+                    if message and message not in failures:
+                        failures.append(message)
                     result.text_chunks.append(text_fallback)
                     await queue.put(
                         StreamEvent(type="text", data={"chunk": text_fallback})
                     )
             finally:
+                if failures:
+                    await queue.put(
+                        StreamEvent(type="text_error", data={"message": failures[0]})
+                    )
                 await queue.put(StreamEvent(type="_text_done", data={}))
 
         async def image_producer() -> None:
@@ -2601,7 +2697,7 @@ class GameService:
             event = await queue.get()
             if event is None:
                 break
-            if event.type == "text":
+            if event.type in ("text", "text_reset", "text_filtered", "text_error"):
                 yield event
             elif event.type == "_text_done":
                 text_done = True
@@ -2654,7 +2750,7 @@ class GameService:
         if text_to_image:
             # ベース画像を使わないので Vision による現在画像の説明も行わない
             current_description = ""
-        elif ctx.is_novelai_opus:
+        elif ctx.prompt_chain:
             current_description = previous_description or ""
         else:
             current_description, describe_cost = await self._describe_image(
@@ -2673,13 +2769,13 @@ class GameService:
             log_label="image-only",
         )
         spec_look = sections.protagonist_spec_look()
-        if spec_look and ctx.is_novelai_opus and not text_to_image:
+        if spec_look and ctx.prompt_chain and not text_to_image:
             # 手番の後に主人公の設定が変わった・固定中: 直前の姿ではなく設定の姿から描く
             previous_description = spec_look
             current_description = spec_look
 
         characters: list[dict] | None = None
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             image_only_system = get_action_novelai_prompt_generation_system(
                 nsfw_mode=ctx.nsfw_mode,
                 language=ctx.language,
@@ -2707,6 +2803,7 @@ class GameService:
                 enable_multiple_people=request.enable_multiple_people,
                 session_characters_section=sections.image,
                 extra_system_suffix=memory_suffix,
+                image_bytes=None if text_to_image else ctx.chain_source_image,
             )
             image_edit_prompt, characters = self._parse_or_fallback_novelai_prompt(
                 generated_prompt, "Image-only"
@@ -2751,7 +2848,7 @@ class GameService:
             inpaint_noise=request.inpaint_noise,
             negative_prompt=payload.negative_prompt,
             character_references=ctx.character_references,
-            seed=request.seed,
+            seed=ctx.image_seed,
             characters=payload.api_characters,
             novelai_image_model_override=ctx.novelai_image_model,
         )
@@ -2857,7 +2954,9 @@ class GameService:
         if ctx.history_lookback_enabled:
             try:
                 recent_actions = await session_store.get_recent_instructions(
-                    ctx.session.id, limit=ctx.history_lookback_count
+                    ctx.session.id,
+                    limit=ctx.history_lookback_count,
+                    exclude_placeholders=True,
                 )
             except Exception:
                 logger.debug("セッションタイムラインの取得に失敗")
@@ -2883,7 +2982,7 @@ class GameService:
             log_label="action",
         )
         spec_look = sections.protagonist_spec_look()
-        if spec_look and ctx.is_novelai_opus:
+        if spec_look and ctx.prompt_chain:
             # 手番の後に主人公の設定が変わった・固定中: 直前の姿ではなく設定の姿から描く
             current_desc = spec_look
             if experience_request is not None:
@@ -2977,7 +3076,7 @@ class GameService:
                 inpaint_noise=request.inpaint_noise,
                 negative_prompt=payload.negative_prompt,
                 character_references=ctx.character_references,
-                seed=request.seed,
+                seed=ctx.image_seed,
                 characters=payload.api_characters,
                 novelai_image_model_override=ctx.novelai_image_model,
             )
@@ -2998,14 +3097,18 @@ class GameService:
 
         # テキストと画像を並列生成
         result = _ParallelTurnResult()
-        async for event in self._stream_parallel_turn(
-            _no_text()
-            if pending_text is not None
-            else llm_service.generate_feeling_stream(
+
+        def make_text_stream() -> AsyncIterator[str]:
+            if pending_text is not None:
+                return _no_text()
+            return llm_service.generate_feeling_stream(
                 system_prompt=act_system,
                 user_prompt=act_user,
                 novelai_model_override=ctx.novelai_text_model,
-            ),
+            )
+
+        async for event in self._stream_parallel_turn(
+            make_text_stream,
             generate_scene_image,
             result,
             text_fallback="(行動テキスト生成に失敗しました)",
@@ -3114,7 +3217,7 @@ class GameService:
     ) -> tuple[str, list[dict] | None]:
         """場面転換画像のプロンプトを作る。NovelAI Opus はタグ JSON、他は Vision + 編集指示。"""
         request = ctx.request
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             tag_system = get_action_novelai_prompt_generation_system(
                 nsfw_mode=ctx.nsfw_mode,
                 language=ctx.language,
@@ -3139,6 +3242,7 @@ class GameService:
                 enable_multiple_people=request.enable_multiple_people,
                 session_characters_section=multi_char_image_section,
                 extra_system_suffix=memory_suffix,
+                image_bytes=ctx.chain_source_image,
             )
             prompt, characters = self._parse_or_fallback_novelai_prompt(
                 generated, "Action"
@@ -3265,7 +3369,7 @@ class GameService:
         # 前回のプロンプト（NovelAI Opus では Vision の代わりに使う）
         last_history = await session_store.get_latest_history(ctx.session.id)
         previous_prompt: str | None = None
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             if last_history and last_history.after_description:
                 previous_prompt = last_history.after_description
             else:
@@ -3276,7 +3380,7 @@ class GameService:
             )
 
         # 2. 現在の画像を説明 (NovelAI Opusモードではスキップ)
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             before_desc = previous_prompt or ""
             logger.info("NovelAI Opus mode: Skipping Vision LLM (describe_image)")
         else:
@@ -3301,7 +3405,9 @@ class GameService:
         if ctx.history_lookback_enabled:
             try:
                 recent_history = await session_store.get_recent_instructions(
-                    ctx.session.id, limit=ctx.history_lookback_count
+                    ctx.session.id,
+                    limit=ctx.history_lookback_count,
+                    exclude_placeholders=True,
                 )
                 history_context = build_history_context(recent_history)
             except Exception:
@@ -3320,7 +3426,7 @@ class GameService:
             log_label="dress-up",
         )
         spec_look = sections.protagonist_spec_look()
-        if spec_look and ctx.is_novelai_opus:
+        if spec_look and ctx.prompt_chain:
             # 手番の後に主人公の設定が変わった・固定中: 直前の姿ではなく設定の姿から描く
             previous_prompt = spec_look
             before_desc = spec_look
@@ -3330,10 +3436,10 @@ class GameService:
         if not is_reality:
             timeline: list[tuple[str, str]] = []
             try:
-                timeline_raw = await session_store.get_session_timeline(
-                    ctx.session.id, limit=30
+                # 直近 30 件を古い順で受け取る(判定側は末尾の 12 件を直近として読む)
+                timeline = await session_store.get_recent_instructions(
+                    ctx.session.id, limit=30, exclude_placeholders=True
                 )
-                timeline = list(reversed(timeline_raw))
             except Exception:
                 logger.debug("congruence timeline fetch skipped")
             congruence = await self._evaluate_turn_congruence(
@@ -3397,7 +3503,7 @@ class GameService:
                 inpaint_noise=request.inpaint_noise,
                 negative_prompt=payload.negative_prompt,
                 character_references=ctx.character_references,
-                seed=request.seed,
+                seed=ctx.image_seed,
                 characters=payload.api_characters,
                 novelai_image_model_override=ctx.novelai_image_model,
             )
@@ -3434,22 +3540,24 @@ class GameService:
                     "instruction": ctx.original_instruction,
                     **self._request_look_args(ctx, feeling_kwargs),
                 }
-            text_stream = _no_text()
-        elif session_request is not None:
-            text_stream = self._request_feeling_stream(
-                ctx,
-                session_request,
-                request_turn,
-                current_look=after_desc,
-                feeling_kwargs=feeling_kwargs,
-            )
-        else:
-            text_stream = self._transformation_feeling_stream(ctx, **feeling_kwargs)
+
+        def make_text_stream() -> AsyncIterator[str]:
+            if pending_text is not None:
+                return _no_text()
+            if session_request is not None:
+                return self._request_feeling_stream(
+                    ctx,
+                    session_request,
+                    request_turn,
+                    current_look=after_desc,
+                    feeling_kwargs=feeling_kwargs,
+                )
+            return self._transformation_feeling_stream(ctx, **feeling_kwargs)
 
         # 4. 真の並列処理: テキストは到着順に送り、画像は完了を待つ
         result = _ParallelTurnResult()
         async for event in self._stream_parallel_turn(
-            text_stream,
+            make_text_stream,
             generate_after_image,
             result,
             text_fallback=None,
@@ -3554,7 +3662,7 @@ class GameService:
             (プロンプト, character/scene 分離結果, Opus の生 JSON 応答)
         """
         request = ctx.request
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             memory_suffix = (
                 await self._get_memory_priority_suffix(ctx.language)
                 if request.use_memory
@@ -3576,6 +3684,7 @@ class GameService:
                 session_characters_section=multi_char_image_section,
                 extra_system_suffix=memory_suffix,
                 suppress_gender_discomfort_cues=suppress_gender_image_cues,
+                image_bytes=ctx.chain_source_image,
             )
             prompt, characters = self._parse_or_fallback_novelai_prompt(
                 generated, "Dress-up"
@@ -3793,7 +3902,7 @@ class GameService:
         Opus では生成プロンプトそのもの（レイヤーON時は inventory 付きの
         character プロンプトを優先）、それ以外は指示文から組み立てる。
         """
-        if ctx.is_novelai_opus:
+        if ctx.prompt_chain:
             protagonist_prompt = GameService._protagonist_prompt(
                 payload.characters, stage
             )
@@ -4025,14 +4134,16 @@ class GameService:
                 error,
             )
             previous = None
-        state.evaluation = await session_request_service.evaluate_turn(
-            session_request,
-            current_look=current_look,
-            instruction=ctx.original_instruction,
-            language=ctx.language,
-            novelai_model=ctx.novelai_text_model,
-            **self._request_look_args(ctx, feeling_kwargs),
-        )
+        if not state.evaluated:
+            state.evaluation = await session_request_service.evaluate_turn(
+                session_request,
+                current_look=current_look,
+                instruction=ctx.original_instruction,
+                language=ctx.language,
+                novelai_model=ctx.novelai_text_model,
+                **self._request_look_args(ctx, feeling_kwargs),
+            )
+            state.evaluated = True
         async for chunk in self._transformation_feeling_stream(
             ctx,
             **feeling_kwargs,
@@ -4057,10 +4168,10 @@ class GameService:
             # Opus 以外では変身後の説明がこの手番の指示しか書いていないため、
             # 画像から読んだ手番前の姿を一緒に渡し、前の手番までの装いも判定に含める
             "previous_look": None
-            if ctx.is_novelai_opus
+            if ctx.prompt_chain
             else str(feeling_kwargs.get("before_desc") or ""),
             # Opus の姿はタグ列。根拠をタグ単位で照合する
-            "look_is_tags": ctx.is_novelai_opus,
+            "look_is_tags": ctx.prompt_chain,
         }
 
     @staticmethod
@@ -4161,6 +4272,7 @@ class GameService:
                 yield chunk
         except (LLMServiceError, LiteLLMClientError) as error:
             logger.error("依頼モードの採点と反応の生成エラー: %s", error)
+            note_text_failure(error)
             if ctx.language == "en":
                 yield "(Failed to generate inner monologue)"
             else:
@@ -4942,17 +5054,22 @@ class GameService:
         # 直近履歴に保存された生成プロンプト(after_description)を現在の姿の記述として使う
         tracker = begin_cost_tracking()
         describe_cost: float | None = None
-        if settings.is_novelai_opus_mode:
+        if image_prompt_chain_enabled():
             latest_history = await session_store.get_latest_history(session_id)
             current_description = (
                 latest_history.after_description if latest_history else None
             )
             if not current_description:
-                raise GameServiceError("NovelAIモードでは、変身履歴が1件以上必要です")
-            instruction = enhance_prompt_for_novelai(
-                f"{current_description}, {STANDING_PORTRAIT_COMPOSITION_TAGS}",
-                nsfw_mode=effective_nsfw_mode,
-            )
+                raise GameServiceError(
+                    "NovelAIモードでは、変身履歴が1件以上必要です"
+                    if settings.is_novelai_opus_mode
+                    else "この画像モデルでは、変身履歴が1件以上必要です"
+                )
+            instruction = f"{current_description}, {STANDING_PORTRAIT_COMPOSITION_TAGS}"
+            if settings.is_novelai_opus_mode:
+                instruction = enhance_prompt_for_novelai(
+                    instruction, nsfw_mode=effective_nsfw_mode
+                )
         else:
             current_description, describe_cost = await self._describe_image(
                 current_image_bytes, nsfw_mode=effective_nsfw_mode
@@ -5062,7 +5179,9 @@ class GameService:
                         try:
                             recent_history = (
                                 await session_store.get_recent_instructions(
-                                    session_id, limit=history_lookback_count
+                                    session_id,
+                                    limit=history_lookback_count,
+                                    exclude_placeholders=True,
                                 )
                             )
                             if instruction_type == "action":
@@ -5108,7 +5227,7 @@ class GameService:
             # 画像プロンプト（NovelAI Opus / その他で分岐）
             image_edit_prompt = ""
             novelai_tag_prompt: str | None = None
-            if settings.is_novelai_opus_mode:
+            if image_prompt_chain_enabled():
                 action_tag_system = get_action_novelai_prompt_generation_system(
                     nsfw_mode=nsfw_mode,
                     language=settings.language

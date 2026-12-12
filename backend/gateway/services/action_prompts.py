@@ -7,7 +7,11 @@ psychological-stage pattern as reality_prompts.py (R-005).
 
 from __future__ import annotations
 
-from ..consts.history_lookback import HISTORY_LOOKBACK_DEFAULT
+from ..consts.history_lookback import (
+    HISTORY_LOOKBACK_DEFAULT,
+    HISTORY_LOOKBACK_TIMELINE_MAX_CHARS,
+)
+from .history_context import fit_recent_lines
 from .multi_people_prompts import (
     append_session_characters_section,
     build_multi_people_rule,
@@ -927,6 +931,7 @@ def build_action_prompt(
                 lines.append(f"- [{label}] {text}")
             else:
                 lines.append(f"- {entry}")
+        lines = fit_recent_lines(lines, HISTORY_LOOKBACK_TIMELINE_MAX_CHARS)
         recent_actions_section = (
             f"これまでの履歴:\n{''.join(line + chr(10) for line in lines)}"
             "（上記の履歴を踏まえ、状況に矛盾しない新しい場面を描写してください）"

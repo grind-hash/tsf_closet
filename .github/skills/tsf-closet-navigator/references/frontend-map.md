@@ -115,6 +115,7 @@
 | `useTransformRequest` | 変身(dress_up / reality_alter / action / image_only)の送信前処理。NovelAI のマスク・i2i・精密参照オプションを組み立て、V5 利用上限使い切りと精密参照の Anlas 追加消費は AnlasConfirmDialog で確認してから `onTransform`。`resolveTransformKinds` で transformation_type / instruction_type を決める |
 | `useRestoredChatMessages` | セッション復元時に history + conversationHistory を時系列で統合して setMessages(初回のみ)。?historyId= の遷移でスクロールと画像移動。`resetRestoration` で再構築を許可 |
 | `useFeelingMessages` | 心境テキストのストリーミング表示と確定、周囲状況画像の紐づけ |
+| `useNanogptStatus` | NanoGPT の利用状況の取得（10 秒ごと・タブ表示中・NanoGPT を使う構成のときだけ）、料金の積み上げ（localStorage `nanogpt_cost_totals`）、まとめて生成する前の確認 `confirmImageBatch(count, { upTo })`。`SettingsProvider` が呼び、`useSettings().nanogpt` で渡す。表示用の整形は `useNanogptUsageView`、モデルの選択（設定画面「NanoGPT」と通常プレイの右パネル）は `useNanogptSettings`。選んでいるモデルの ID は `SettingsContext` の `nanogptTextModel` / `nanogptImageModel` が正で、保存後に `syncNanogptStatus` で映す |
 | `useMessageEditDelete` | メッセージ削除(履歴付き / 会話のみ)と「修正して再生成」(最新履歴削除 → 指示と種別を入力欄へ戻し再同期)。確認ダイアログの状態も持つ |
 | `useSessionExport` | チャットのエクスポートメニュー(clipboard / md / csv / json / novel / 画像同梱 zip の進捗) |
 | `useAdventureDrawPreferences` | 立ち絵を毎ターン描くかの好み（主人公 / 攻略対象、localStorage `adventure_draw_*_every_turn`）。Hub と Play で共有し、`AdventureContext.submitTurn` が同じキーを読む |
@@ -133,7 +134,8 @@
 | `apis/gallery.ts`         | セッション/履歴、フレーム、詳細、削除、要約、エクスポート        |
 | `apis/memory.ts`          | ユーザーメモ本文、生成ジョブ、状態、取消、分析DL                 |
 | `apis/settings.ts`        | セルフプロフィール生成/保存/取得、ユーザー設定 `fetchUserSettings` / `updateUserSettings(差分)`、アプリ設定 `fetchAppSettings` / `updateAppSettings`（SettingsContext は raw `fetch` を持たない） |
-| `apis/system.ts`          | `/health`（API_BASE 外の互換エンドポイント）からプロバイダー構成を取得 |
+| `apis/system.ts`          | `/health`（API_BASE 外の互換エンドポイント）からプロバイダー構成を取得。`ImageProvider` 型と `parseImageProvider` もここ |
+| `apis/nanogpt.ts`         | NanoGPT の利用状況 `fetchNanogptUsage(force)` とモデル一覧 `fetchNanogptModels` |
 | `apis/speechSynthesis.ts` | AivisSpeech導入、起動、話者、合成                                |
 | `apis/anlas.ts`           | NovelAI Anlas残高                                                |
 | `apis/promptExpander.ts`  | PE 設定/セッション/エントリ/アップロード/拡張/生成/キャラ提案、`promptExpanderImageUrl` |
@@ -144,6 +146,10 @@
 
 - `ConfirmDialog`: 確認ダイアログの共通部品（`title` / 本文 `children` / `confirmLabel` / `cancelLabel` / `onConfirm({doNotShowAgain})` / `onCancel`。`doNotShowAgainLabel` でチェック欄、`busy` で処理中の無効化、`dismissible` でオーバーレイ・Escape キャンセル、`confirmDisabled` で確定だけ無効化）。ボタンは左キャンセル・右確定。CSS は `confirm-dialog*`。画面ごとにモーダルをインライン実装しない
 - `AnlasConfirmDialog`: Anlas 追加消費の確認（`gameplay.anlas*` の見出し・文言と抑止チェック）。通常ゲームの精密参照 / V5 上限、Adventure の開始・ターン・V5 上限、Prompt Expander の精密参照 / V5 上限で共用。抑止の保存先（sessionStorage キー）は呼び出し側
+- `ImageBatchConfirmDialog`: NanoGPT で 1 回の操作が 2 枚以上の画像を生成する前の確認（`gameplay.imageBatch*`。抑止は sessionStorage `nanogpt_image_batch_confirm_suppressed`、残りを超えるときは抑止していても出す）。`main.tsx` の `ImageBatchConfirmHost` が 1 か所で描画し、呼び出し側は `useSettings().nanogpt.confirmImageBatch()` の結果を待つ（箱庭の `guardImageGeneration`、Adventure の `submitTurn` / `startOpening`、キャラチャットの `generateExpressions`）。すでに枚数を出している確認ダイアログ（箱庭の住民タブ・掟タブ・設定タブ）は `components/nanogpt/NanoGptBatchQuota` で今日の残りの行を足し、`{ batchConfirmed: true }` を渡して確認を重ねない
+- `components/nanogpt/NanoGptUsageBar`: NanoGPT の今週の入力トークン・今日の画像の残り・料金の表示。`MainLayout` の本文の上端に 1 か所だけ置く（Adventure のプレイ画面も同じ帯で、HUD には重ねて出さない）。NanoGPT を使わない構成では何も描画しない。画像の残りと枠切れの知らせは、絵を NanoGPT で描く構成（`nanogptImageInUse`）のときだけ出す
+- `components/nanogpt/NanoGptResetCostConfirm`: 料金の表示を 0 に戻す前の確認。戻すボタンを置く場所（上端の帯・設定画面「NanoGPT」）で共用する
+- `components/ApiKeyConsentGate`: API キーの利用への同意（NovelAI・NanoGPT）。`main.tsx` に 1 か所だけ置き、`useSettings().configLoaded`（`/health` とユーザー設定の読み込みが成否を問わず済んだ）まで何も出さない。NovelAI は絵を NovelAI で描く構成と `/prompt-expander` で、`useSettings().novelaiConsent`（`hooks/useNovelaiConsent`。求める範囲は `novelaiConsentScope`: 文章が NanoGPT なら `imageOnly`、ほかと Prompt Expander は `all`）の範囲が足りないときに出す。NanoGPT は文章か画像を NanoGPT で生成する構成（`nanogpt_image_in_use` / `nanogpt_text_in_use`）と、補助の文章を NanoGPT にしたとき（`auxOnly`）。設定ファイルで決まる範囲で両方とも未同意なら、提供元ごとのアコーディオンにまとめた `ApiKeyConsentCombinedModal` を 1 つだけ出す（キャンセルは両方を断る）。補助の文章だけの同意は単独で先に出し、断ると補助の文章を既定へ戻す。同意は localStorage `novelai_api_key_consent`（`imageOnly` / `all`）と `nanogpt_api_key_consent`（`auxOnly` / `textOnly` / `all`）に範囲つきで保存する（`components/apiKeyConsentStorage`）。同意するまで `useNanogptStatus` は利用状況を読まず、`useNovelaiAccountCheck` はプランを確かめない
 - `components/attributes/AttributePresetSaveDialog`: 属性プリセット名の入力ダイアログ（右パネル / 人物パネル共用）
 
 ## UI構成
@@ -167,7 +173,7 @@ components/
 
   layout/
     MainLayout.tsx            サイドバー・右パネルの枠(開閉トグル `.main-layout__toggle-right`)
-    RightPanel.tsx            通常プレイの右パネル。表示条件と並び順だけを持ち、中身は rightPanel/ 配下(AivisEngineSection / AttributesSection / ClothingLayersSection / NovelaiSettingsSection(+ PromptBuilderPanel / PreciseReferencesPanel) / PromptPreviewSection / LanguageSection / SettingsSummarySection)。状態は hooks の useAivisEngine / usePromptBuilder(localStorage `prompt_builder`、`composePromptBuilderText`) / usePromptPreview / usePreciseReferenceDropZone
+    RightPanel.tsx            通常プレイの右パネル。表示条件と並び順だけを持ち、中身は rightPanel/ 配下(AivisEngineSection / AttributesSection / ClothingLayersSection / NovelaiSettingsSection(+ PromptBuilderPanel / PreciseReferencesPanel) / NanoGptSettingsSection(画像の生成元が NanoGPT のときの文章モデル・画像モデルの選択。文章だけ NanoGPT の構成(`nanogptTextInUse`)では文章モデルだけを出し、NovelAI のテキストモデルの欄は出さない。選択欄は設定画面と共用の components/nanogpt/NanoGptModelSelect) / PromptPreviewSection / LanguageSection / SettingsSummarySection)。状態は hooks の useAivisEngine / usePromptBuilder(localStorage `prompt_builder`、`composePromptBuilderText`) / usePromptPreview / usePreciseReferenceDropZone
 
   adventure/
     AdventureScreen.tsx       /adventure（Hub）と /adventure/:runId（Play）の切り替えと CSS の読み込みだけ
@@ -217,7 +223,7 @@ components/
     BgmTestScreen.tsx         BGMカタログ全曲の一覧と試聴(単発再生、fade/loopなし)
 
   promptExpander/
-    PromptExpanderScreen.tsx        セッション一覧/作業画面、Anlas・V5利用上限、同意モーダル。作業画面ではヘッダーに「← 一覧へ戻る」（`ROUTES.PROMPT_EXPANDER` へ navigate）と現在のセッション名を出す。設定は MainLayout の rightPanel（開閉は localStorage `prompt_expander_settings_panel_open`）。レイアウトは `.prompt-expander__scroll`（本文がスクロール）＋ `.prompt-expander__control-bar`（スクロールしない下端）の2段。sticky は使わない（workspace が align-items:start の grid のため吸着範囲がコンポーザ列に縛られる）
+    PromptExpanderScreen.tsx        セッション一覧/作業画面、Anlas・V5利用上限。NovelAI の同意は ApiKeyConsentGate が出し、同意（範囲 `all`）が済むまで画面を `inert` にする。作業画面ではヘッダーに「← 一覧へ戻る」（`ROUTES.PROMPT_EXPANDER` へ navigate）と現在のセッション名を出す。設定は MainLayout の rightPanel（開閉は localStorage `prompt_expander_settings_panel_open`）。レイアウトは `.prompt-expander__scroll`（本文がスクロール）＋ `.prompt-expander__control-bar`（スクロールしない下端）の2段。sticky は使わない（workspace が align-items:start の grid のため吸着範囲がコンポーザ列に縛られる）
     PromptExpanderControlBar.tsx    画面下端の常時表示コントロールエリア。現在値チップ（モデル/サイズ/透過/漫画/インペイント/精密参照）、「すべて開く／すべて閉じる」、生成中の進捗、生成ボタン＋`+N Anlas`＋無効理由。生成ボタンはここだけに置く（コンポーザ内には無い）
     PromptExpanderSessionList.tsx   PEセッションの作成/改名/削除/一覧
     PromptExpanderSection.tsx       アコーディオン見出し（aria-expanded、右側ツールバー枠）。開閉は hooks/usePersistedSectionState（localStorage `prompt_expander_sections_open`）

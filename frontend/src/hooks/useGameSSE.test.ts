@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     loadSessionCharacters: vi.fn(async () => {}),
   },
   startPostStream: vi.fn(),
+  showNotification: vi.fn(),
   sseOptions: null as UseSSEOptions | null,
 }));
 
@@ -26,7 +27,7 @@ vi.mock("../contexts/ChatContext", () => ({ useChat: () => mocks.chat }));
 vi.mock("../contexts/GameContext", () => ({ useGame: () => mocks.game }));
 vi.mock("../contexts/NotificationContext", () => ({
   useNotification: () => ({
-    showNotification: vi.fn(),
+    showNotification: mocks.showNotification,
     showAchievementNotification: vi.fn(),
   }),
 }));
@@ -96,5 +97,28 @@ describe("useGameSSE: 手番の完了", () => {
     complete(null, null);
     expect(mocks.chat.setFeelingPending).not.toHaveBeenCalled();
     expect(mocks.game.setTransforming).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("useGameSSE: 内容フィルターに止められた本文", () => {
+  it("書き直しの合図で、届いた文章を消す", () => {
+    renderHook(() => useGameSSE());
+    act(() => mocks.sseOptions?.onTextReset?.());
+    expect(mocks.game.clearFeelingText).toHaveBeenCalledTimes(1);
+    expect(mocks.showNotification).not.toHaveBeenCalled();
+  });
+
+  it("書き直しても止められたら、届いた文章を残して理由を知らせる", () => {
+    renderHook(() => useGameSSE());
+    act(() =>
+      mocks.sseOptions?.onTextFiltered?.("内容フィルターが止めました。"),
+    );
+    expect(mocks.showNotification).toHaveBeenCalledWith(
+      "warning",
+      "gameplay.textFilteredTitle",
+      "内容フィルターが止めました。",
+      8000,
+    );
+    expect(mocks.game.clearFeelingText).not.toHaveBeenCalled();
   });
 });

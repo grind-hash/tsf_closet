@@ -867,6 +867,8 @@ export const hakoniwa = {
   draw: {
     title: "1枚ずつ描く",
     lead: "NovelAI を使っているので、絵は「描く」を1回押すごとに1枚だけ描きます。",
+    leadDeclined:
+      "まとめての生成をやめたので、残りの絵は「描く」を1回押すごとに1枚ずつ描けます。描かないときは、このまま閉じられます。",
     next: "次に描く: {{label}}",
     progress: "{{done}} / {{total}} 枚",
     drawButton: "描く（残り{{count}}枚）",

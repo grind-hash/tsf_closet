@@ -6,6 +6,7 @@ import {
 } from "../apis/game";
 import { useChat } from "../contexts/ChatContext";
 import { useGame } from "../contexts/GameContext";
+import { useSettings } from "../contexts/SettingsContext";
 import type { InstructionType, SessionStats } from "../types";
 import { API_BASE } from "../utils/api";
 
@@ -51,7 +52,9 @@ export function useMessageEditDelete({
     getMessageHistoryId,
     setInputText,
     setInstructionType,
+    scrollToMessage,
   } = useChat();
+  const { state: settingsState } = useSettings();
   const sessionId = gameState.sessionId;
   const chatHistory = gameState.conversationHistory;
 
@@ -138,7 +141,21 @@ export function useMessageEditDelete({
         setMessages(chatState.messages.filter((m) => !idsToRemove.has(m.id)));
 
         // GameContext の history からもエントリを除去(画像表示を更新)
-        removeHistoryEntry(historyId, result.restored_history_id || "");
+        const selectedHistoryId =
+          gameState.history[gameState.currentHistoryIndex]?.id;
+        const restoredHistoryId = result.restored_history_id || "";
+        removeHistoryEntry(historyId, restoredHistoryId);
+
+        // 選択中の画像を消すと残った最新へ移る。連動中は、そのメッセージが見えていないときだけ寄せる
+        if (settingsState.linkChatToImage && selectedHistoryId === historyId) {
+          const remaining = gameState.history.filter((h) => h.id !== historyId);
+          const nextHistoryId =
+            remaining.find((h) => h.id === restoredHistoryId)?.id ??
+            remaining.at(-1)?.id;
+          if (nextHistoryId) {
+            scrollToMessage(`user-${nextHistoryId}`, "nearest");
+          }
+        }
 
         // parameter_reverts がある場合、フロントエンドの stats に反映する
         if (result.parameter_reverts && result.parameter_reverts.length > 0) {
@@ -210,6 +227,10 @@ export function useMessageEditDelete({
     chatState.messages,
     setMessages,
     sessionId,
+    gameState.history,
+    gameState.currentHistoryIndex,
+    settingsState.linkChatToImage,
+    scrollToMessage,
     removeHistoryEntry,
     updateStats,
     chatHistory,

@@ -258,14 +258,14 @@ export const adventure = {
   imageModelPlayHint:
     "次回の画像生成から反映されます。Curated系は非NSFW向けです。V5 Full の節約モードでは精密参照が使えません。",
   imageModelOtherProviderHint:
-    "この設定はNovelAI画像プロバイダー専用です。現在のプロバイダー(OpenRouter/セルフホスト)では選択しても効果はありません。",
+    "この設定は、NovelAI で絵を描く構成のときだけ効きます。いまの構成では、選んでも効果はありません。",
   preciseReference: "精密参照画像を使う",
   preciseReferenceHint:
     "OFFが既定です。ONにすると開始画像をNovelAI精密参照に使い、参照1枚あたり5 Anlasを追加消費します。顔の固定が強まります。",
   preciseReferencePlayHint:
     "次回の画像生成から反映されます。ONにすると参照1枚あたり5 Anlasを追加消費します。",
   preciseReferenceOtherProviderHint:
-    "この設定はNovelAI画像プロバイダー専用です。現在のプロバイダー(OpenRouter/セルフホスト)では参照画像を追加費用なしで常に使うため、ON/OFFを切り替えても効果はなく、Anlasも消費しません。",
+    "この設定は、NovelAI で絵を描く構成のときだけ効きます。いまの構成では、ON/OFF を切り替えても効果はなく、Anlas も消費しません。",
   preciseReferenceEconomyHint:
     "V5 Full の節約モードでは精密参照は使えません。V4.5 か V5（節約モード以外）のモデルで使えます。",
   v5UsageExhaustedBody:

@@ -209,7 +209,9 @@ function errorMessage(error: unknown, fallback: string): string {
 
 export function CharacterChatProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
-  const { addTotalCost, state: settingsState } = useSettings();
+  const { addTotalCost, state: settingsState, nanogpt } = useSettings();
+  const confirmImageBatch = nanogpt.confirmImageBatch;
+  const refreshNanogptUsage = nanogpt.refresh;
   const [activeThread, setActiveThread] = useState<CharacterChatThread | null>(
     null,
   );
@@ -813,6 +815,13 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
     async (expressions: string[], options?: { usePrecise?: boolean }) => {
       const thread = activeThreadRef.current;
       if (!thread || expressionJobsRef.current[thread.id]) return false;
+      // NanoGPT: 表情を何枚もまとめて描く前に確かめる
+      if (
+        settingsState.imageProvider === "nanogpt" &&
+        !(await confirmImageBatch(expressions.length))
+      ) {
+        return false;
+      }
       const threadId = thread.id;
       const total = expressions.length;
       let done = 0;
@@ -856,6 +865,8 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
         failed = errorMessage(err, t("characterChat.errors.expressionFailed"));
       } finally {
         setJob(null);
+        // NanoGPT: 次の定期の読み込みを待たずに、残りと料金の表示を追いつかせる
+        if (settingsState.nanogptInUse) void refreshNanogptUsage();
       }
       if (failed) {
         setError(failed);
@@ -868,7 +879,16 @@ export function CharacterChatProvider({ children }: { children: ReactNode }) {
       }
       return true;
     },
-    [addTotalCost, t, applyThreadUpdate, showNotification],
+    [
+      addTotalCost,
+      t,
+      applyThreadUpdate,
+      showNotification,
+      confirmImageBatch,
+      refreshNanogptUsage,
+      settingsState.imageProvider,
+      settingsState.nanogptInUse,
+    ],
   );
   const expressionProgress = activeThread
     ? (expressionJobs[activeThread.id] ?? null)

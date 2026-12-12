@@ -27,7 +27,10 @@
   max-width: 520px;
   width: 90%;
   max-height: 90vh;
-  overflow-y: auto;
+  /* 見出しとボタンは常に見せ、本文だけを縦に流す(画面が低くてもボタンが隠れない) */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
   transform: scale(0.9) translateY(20px);
   transition: transform 0.2s ease-out;
@@ -43,6 +46,7 @@
   gap: 12px;
   padding: 24px 24px 16px;
   border-bottom: 1px solid var(--border-color, #333);
+  flex-shrink: 0;
 }
 
 .consent-modal__icon {
@@ -58,6 +62,8 @@
 
 .consent-modal__content {
   padding: 20px 24px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .consent-modal__intro {
@@ -103,6 +109,95 @@
   font-size: 0.85rem;
 }
 
+/* まとめたダイアログの、キーごとの用途(見出しを押して開閉する) */
+.consent-modal__providers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.consent-modal__provider {
+  border: 1px solid var(--border-color, #333);
+  border-radius: 8px;
+  background: var(--surface-color, #2a2a3e);
+}
+
+.consent-modal__provider-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.consent-modal__provider-toggle:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.consent-modal__provider-toggle:focus-visible {
+  outline: 2px solid var(--accent-color, #6366f1);
+  outline-offset: 2px;
+}
+
+/* 閉じているときは右向き、開いているときは下向きの印 */
+.consent-modal__provider-chevron {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-right: 2px solid var(--text-secondary, #aaa);
+  border-bottom: 2px solid var(--text-secondary, #aaa);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+.consent-modal__provider.is-open .consent-modal__provider-chevron {
+  transform: rotate(45deg);
+}
+
+.consent-modal__provider-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.consent-modal__provider-heading strong {
+  color: var(--text-primary, #fff);
+  font-size: 0.95rem;
+}
+
+.consent-modal__provider-heading span {
+  color: var(--text-secondary, #aaa);
+  font-size: 0.85rem;
+}
+
+.consent-modal__provider-body {
+  padding: 0 12px 12px;
+}
+
+.consent-modal__provider-body .consent-modal__usage-list {
+  gap: 8px;
+  margin-bottom: 0;
+}
+
+.consent-modal__provider-body .consent-modal__usage-item {
+  background: var(--panel-background, #1e1e2e);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consent-modal__provider-chevron {
+    transition: none;
+  }
+}
+
 .consent-modal__safety {
   display: flex;
   align-items: flex-start;
@@ -142,6 +237,12 @@
   flex-shrink: 0;
 }
 
+/* 注意が 2 つあるとき(NanoGPT)は段を分ける */
+.consent-modal__notice-lines {
+  display: grid;
+  gap: 6px;
+}
+
 .consent-modal__notice p {
   margin: 0;
   color: var(--text-primary, #fff);
@@ -160,11 +261,22 @@
   line-height: 1.6;
 }
 
+/* 断ったときに起きることの説明(ボタンのすぐ上) */
+.consent-modal__decline-note {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 24px 0;
+  color: var(--text-muted, #888);
+  font-size: 0.8rem;
+  line-height: 1.6;
+}
+
 .consent-modal__actions {
   display: flex;
   gap: 12px;
   padding: 16px 24px 24px;
   justify-content: flex-end;
+  flex-shrink: 0;
 }
 
 .consent-modal__btn {

@@ -11,6 +11,7 @@ import math
 
 from ..consts.character_profile import REACTION_STYLE_LABELS_JA
 from ..consts.history_lookback import HISTORY_LOOKBACK_DEFAULT
+from .history_context import build_conversation_lookback_texts
 from .multi_people_prompts import (
     append_session_characters_section,
     build_multi_people_rule,
@@ -331,33 +332,14 @@ def build_self_mode_conversation_prompt(
     effective_lookback = (
         lookback_count if lookback_count is not None else HISTORY_LOOKBACK_DEFAULT
     )
-    recent_lookback = math.ceil(effective_lookback * 1.2)
-    timeline_lookback = math.ceil(effective_lookback * 1.6)
-
-    # Build conversation history text
-    history_text = ""
-    if conversation_history:
-        recent = conversation_history[-recent_lookback:]
-        lines = []
-        for msg in recent:
-            role_label = "ユーザー" if msg.role == "user" else character_name
-            lines.append(f"{role_label}: {msg.content}")
-        history_text = "\n".join(lines)
-
-    # セッション経緯を構築（着替・改変・行動の履歴）
-    timeline_text = ""
-    if session_timeline:
-        _TYPE_LABELS = {
-            "dress_up": "着替",
-            "reality_alter": "改変",
-            "action": "行動",
-            "conversation": "会話",
-        }
-        tl_lines = []
-        for itype, text in session_timeline[-timeline_lookback:]:
-            label = _TYPE_LABELS.get(itype, itype)
-            tl_lines.append(f"- [{label}] {text}")
-        timeline_text = "\n".join(tl_lines)
+    # 経緯は会話の欄に載せた発言を除いて数える
+    history_text, timeline_text = build_conversation_lookback_texts(
+        conversation_history,
+        session_timeline,
+        character_name=character_name,
+        conversation_count=math.ceil(effective_lookback * 1.2),
+        timeline_count=math.ceil(effective_lookback * 1.6),
+    )
 
     timeline_section = ""
     if timeline_text:

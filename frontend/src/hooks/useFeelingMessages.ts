@@ -76,6 +76,11 @@ export function useFeelingMessages() {
         prevFeelingRef.current = feelingText;
         currentFeelingIdRef.current = null;
       }
+    } else if (isTransforming && currentFeelingIdRef.current) {
+      // 書き直しの合図(text_reset)で文章が空に戻った: 途中まで出した文章を消し、
+      // 書き直した文章が届くまでカーソルだけを出す
+      updateMessage(currentFeelingIdRef.current, "💭 ");
+      prevFeelingRef.current = feelingText;
     }
     // isTransformingがfalseになった時点でリセット
     if (!isTransforming && currentFeelingIdRef.current) {

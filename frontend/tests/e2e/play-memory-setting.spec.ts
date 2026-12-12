@@ -24,6 +24,11 @@ test("プレイメモを有効化すると右パネルに専用欄を表示す�
     .getByRole("button", { name: /設定|Settings/i })
     .first()
     .click();
+  // 新しい設定画面はカテゴリごとに出すので、先に Experimental を選ぶ
+  await page
+    .locator(".settings-v2__category")
+    .filter({ hasText: /Experimental/i })
+    .click();
 
   const experimentalSection = page
     .locator(".settings-screen__section")

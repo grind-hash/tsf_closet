@@ -13,6 +13,11 @@ from ..services.novelai_generation_guard import novelai_auto_generation_availabl
 from ..services.providers import (
     aux_text_provider_details,
     aux_text_provider_options,
+    image_edit_supported,
+    nanogpt_image_in_use,
+    nanogpt_in_use,
+    nanogpt_text_configured,
+    nanogpt_text_in_use,
     novelai_aux_text_limited,
     novelai_main_text_limited,
     novelai_text_blocked_modes,
@@ -36,6 +41,11 @@ def _read_only_fields() -> dict[str, object]:
         "novelai_text_blocked_modes": novelai_text_blocked_modes(),
         "novelai_main_text_limited": novelai_main_text_limited(),
         "novelai_aux_text_limited": novelai_aux_text_limited(),
+        "nanogpt_in_use": nanogpt_in_use(),
+        "nanogpt_image_in_use": nanogpt_image_in_use(),
+        "nanogpt_text_in_use": nanogpt_text_in_use(),
+        "nanogpt_configured": nanogpt_text_configured(),
+        "image_edit_supported": image_edit_supported(),
         **real_world_configuration(),
     }
 
@@ -76,6 +86,8 @@ async def update_user_settings(
             lmstudio_base_url=request.lmstudio_base_url,
             lmstudio_model=request.lmstudio_model,
             lmstudio_api_key=request.lmstudio_api_key,
+            nanogpt_text_model=request.nanogpt_text_model,
+            nanogpt_image_model=request.nanogpt_image_model,
         )
         return UserSettingsResponse(**updated, **_read_only_fields())
     except LMStudioConfigError as exc:

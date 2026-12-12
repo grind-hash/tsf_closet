@@ -383,6 +383,17 @@ async def generate_scene_bytes(
             novelai_model_override=image_model,
             raw_prompt=True,
         )
+    elif provider == "nanogpt":
+        # 住民ごとのタグを立ち位置つきで分けて 1 本にまとめる(まとめるのは画像サービス側)。
+        # 1 行につなげただけの flat_prompt では、住民どうしの髪や服が混ざりやすい
+        result = await image_service.generate_image(
+            request["prompt"],
+            image_bytes=None,
+            provider_override="nanogpt",
+            nsfw_mode=nsfw_mode,
+            characters=request["characters"],
+            size_override="landscape",
+        )
     else:
         result = await image_service.generate_image(
             request["flat_prompt"],

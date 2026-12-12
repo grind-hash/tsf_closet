@@ -4,14 +4,21 @@ from __future__ import annotations
 
 import json
 
+from gateway.services import nanogpt_config
 from gateway.services.providers import (
     JEV_TARGETS,
     KNOWN_PROVIDERS,
     DecisionTransport,
     Provider,
     cost_tracking_enabled,
+    image_edit_supported,
+    image_prompt_chain_enabled,
     jev_judge_enabled,
     jev_live,
+    nanogpt_image_in_use,
+    nanogpt_in_use,
+    nanogpt_text_configured,
+    nanogpt_text_in_use,
     normalize_provider,
     resolve_decision_transport,
     resolve_image_description_provider,
@@ -22,7 +29,8 @@ from gateway.settings.config import settings
 
 
 def test_known_values_are_accepted_case_insensitively() -> None:
-    assert KNOWN_PROVIDERS == ("selfhost", "openrouter", "novelai")
+    assert KNOWN_PROVIDERS == ("selfhost", "openrouter", "novelai", "nanogpt")
+    assert normalize_provider("NanoGPT") is Provider.NANOGPT
     assert normalize_provider("NovelAI") is Provider.NOVELAI
     assert normalize_provider(" openrouter ") is Provider.OPENROUTER
     assert normalize_provider(Provider.SELFHOST) is Provider.SELFHOST
@@ -140,3 +148,83 @@ def test_cost_tracking_includes_the_judge(monkeypatch) -> None:
     monkeypatch.setattr(settings, "jev_provider", "off")
     monkeypatch.setattr(settings, "feeling_provider", "openrouter")
     assert cost_tracking_enabled() is True
+
+
+def test_nanogpt_is_configured_only_with_a_real_key(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "nanogpt_api_key", "")
+    assert nanogpt_text_configured() is False
+    # 配布用の雛形のままの値は未設定として扱う
+    monkeypatch.setattr(settings, "nanogpt_api_key", "your_api_key_here")
+    assert nanogpt_text_configured() is False
+    monkeypatch.setattr(settings, "nanogpt_api_key", "sk-nano")
+    assert nanogpt_text_configured() is True
+
+
+def test_nanogpt_in_use_follows_every_generation_role(monkeypatch) -> None:
+    for name in ("image_provider", "feeling_provider", "image_description_provider"):
+        monkeypatch.setattr(settings, name, "novelai")
+    assert nanogpt_in_use() is False
+
+    for name in ("image_provider", "feeling_provider", "image_description_provider"):
+        monkeypatch.setattr(settings, name, "nanogpt")
+        assert nanogpt_in_use() is True
+        monkeypatch.setattr(settings, name, "novelai")
+
+
+def test_nanogpt_image_in_use_follows_only_the_image_provider(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "image_provider", "novelai")
+    for name in ("feeling_provider", "image_description_provider"):
+        monkeypatch.setattr(settings, name, "nanogpt")
+    assert nanogpt_in_use() is True
+    assert nanogpt_image_in_use() is False
+
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    assert nanogpt_image_in_use() is True
+
+
+def test_nanogpt_text_in_use_follows_only_the_text_provider(monkeypatch) -> None:
+    # 絵だけ NovelAI で描く構成も、文章は NanoGPT で生成している
+    monkeypatch.setattr(settings, "image_provider", "novelai")
+    monkeypatch.setattr(settings, "image_description_provider", "novelai")
+    monkeypatch.setattr(settings, "feeling_provider", "nanogpt")
+    assert nanogpt_text_in_use() is True
+    assert nanogpt_image_in_use() is False
+
+    # 文章が NovelAI なら、画像が NanoGPT でも数えない
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    monkeypatch.setattr(settings, "feeling_provider", "novelai")
+    assert nanogpt_text_in_use() is False
+
+
+def test_nanogpt_does_not_turn_on_the_openrouter_cost_tracking(monkeypatch) -> None:
+    # 料金の集計は OpenRouter の請求額のためのもの。NanoGPT の換算額は別の台帳で持つ
+    for name in ("image_provider", "feeling_provider", "image_description_provider"):
+        monkeypatch.setattr(settings, name, "nanogpt")
+    monkeypatch.setattr(settings, "jev_provider", "")
+
+    assert cost_tracking_enabled() is False
+
+
+def test_prompt_chain_follows_the_image_setup(monkeypatch) -> None:
+    monkeypatch.setattr(settings, "image_provider", "novelai")
+    monkeypatch.setattr(settings, "image_description_provider", "novelai")
+    assert image_prompt_chain_enabled() is True
+    assert image_edit_supported() is True
+
+    # 画像の説明を別に持つ NovelAI・OpenRouter・セルフホストは、絵を説明させて描き変える
+    monkeypatch.setattr(settings, "image_description_provider", "openrouter")
+    assert image_prompt_chain_enabled() is False
+    for provider in ("openrouter", "selfhost"):
+        monkeypatch.setattr(settings, "image_provider", provider)
+        assert image_prompt_chain_enabled() is False
+        assert image_edit_supported() is True
+
+    # NanoGPT は画像モデルしだい。描き変えられるのは Qwen Image だけ
+    monkeypatch.setattr(settings, "image_provider", "nanogpt")
+    for model in ("chroma", "z-image-turbo", "hidream"):
+        nanogpt_config.set_nanogpt_config(image_model=model)
+        assert image_prompt_chain_enabled() is True
+        assert image_edit_supported() is False
+    nanogpt_config.set_nanogpt_config(image_model="qwen-image")
+    assert image_prompt_chain_enabled() is False
+    assert image_edit_supported() is True

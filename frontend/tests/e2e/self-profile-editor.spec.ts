@@ -5,7 +5,8 @@ test.describe("Self Profile Editor (US6)", () => {
     await page.addInitScript(() => {
       window.localStorage.setItem("novelai_api_key_consent", "true");
     });
-    await page.goto("/settings");
+    // 新しい設定画面はカテゴリごとに出すので、カテゴリを指定して開く
+    await page.goto("/settings?category=selfProfile");
     await page.waitForLoadState("networkidle");
   });
 

@@ -16,6 +16,11 @@
   for image and text generation.
   You need a NovelAI "API Key" to play.
 
+  * If you have no NovelAI subscription and
+    play with NanoGPT only, skip the steps
+    on this page and follow "How to set up
+    option 3" in "Choosing How to Play".
+
   ── How to get a NovelAI API Key ──
 
   1. Log in to the NovelAI website
@@ -119,6 +124,8 @@
   - Windows 11 PC (64-bit)
   - Internet connection
   - NovelAI paid plan (subscription)
+    * With NanoGPT only, a NanoGPT
+      subscription instead
   - Microsoft Visual C++ Redistributable
 
   * Image and text generation will not work
@@ -162,6 +169,179 @@
   Tablet / Scroll plans also work,
   but each image generation consumes Anlas,
   so watch your monthly usage.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Choosing How to Play (with NanoGPT)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  There are three ways to use NovelAI and
+  NanoGPT. We recommend option 2.
+
+  ── 1. NovelAI only ──
+     (this package as shipped)
+
+    Subscription: NovelAI (Opus recommended,
+                  $25 a month)
+    Text        : NovelAI
+    Images      : NovelAI
+
+    Pros
+    - No extra subscription
+    - Every image feature is available
+
+    Cons
+    - Text is generated once per action
+      (feelings and the like are generated
+       when you press a button)
+    - Pictures are drawn one per click
+    - Preference memory generation is
+      not available
+
+  ── 2. NovelAI + NanoGPT (recommended) ──
+     (this package with NanoGPT added)
+
+    Subscription: NovelAI (Opus recommended,
+                  $25 a month) and
+                  NanoGPT ($12 a month)
+    Text        : NanoGPT
+    Images      : NovelAI
+
+    Pros
+    - Every image feature is available
+    - Text is generated in sequence from
+      a single action (the same flow as
+      up to v0.11)
+    - Better text quality
+
+    Cons
+    - The NanoGPT subscription costs an
+      extra $12 a month
+    - Pictures are drawn one per click
+
+  ── 3. NanoGPT only (experimental) ──
+     (this package with config.env edited)
+
+    Subscription: NanoGPT ($12 a month)
+    Text        : NanoGPT
+    Images      : NanoGPT
+
+    Pros
+    - No NovelAI subscription needed
+    - Text and images are generated in
+      sequence from a single action
+    - Up to 100 images a day within the
+      subscription allowance
+
+    Cons
+    - Inpainting, precise reference,
+      scenery images, and Prompt Expander
+      are not available
+    - As a rule, not tested in a live
+      environment for each release
+
+  * Prices and allowances are as of
+    December 2026. Check the NovelAI and
+    NanoGPT websites for the current terms.
+
+  ── How to set up option 2 ──
+
+  1. Subscribe to NanoGPT and create
+     an API key
+     https://nano-gpt.com/api
+
+     * We recommend the "Subscription only"
+       key type. It never pays from your
+       balance, even after the subscription
+       allowance runs out.
+
+  2. Open config.env (the same way as in
+     "Initial Setup") and change
+
+       FEELING_PROVIDER=novelai
+
+     to
+
+       FEELING_PROVIDER=nanogpt
+
+     * Leave IMAGE_PROVIDER and
+       IMAGE_DESCRIPTION_PROVIDER
+       set to novelai
+
+  3. In the same file, remove the "# " at
+     the start of this line:
+
+       # NANOGPT_API_KEY=your_api_key_here
+
+     Replace "your_api_key_here" with your
+     NanoGPT API key, then save the file
+
+  4. Restart TSF Closet. Choose the text
+     model in Settings (⚙) under "NanoGPT"
+
+  * You can also keep the main prose on
+    NovelAI and send only the other text
+    generation (judgments, image tags and
+    so on) to NanoGPT. In that case, skip
+    step 2, do step 3, and choose NanoGPT
+    under "Auxiliary text generation" in
+    the "Using NovelAI" section of Settings.
+
+  ── How to set up option 3 ──
+
+  1. Subscribe to NanoGPT and create
+     an API key
+     https://nano-gpt.com/api
+
+     * We recommend the "Subscription only"
+       key type. It never pays from your
+       balance, even after the subscription
+       allowance runs out.
+     * The subscription is for personal use.
+       Do not share one API key among
+       several people.
+
+  2. Open config.env (the same way as in
+     "Initial Setup") and change these
+     three lines
+
+       IMAGE_PROVIDER=novelai
+       IMAGE_DESCRIPTION_PROVIDER=novelai
+       FEELING_PROVIDER=novelai
+
+     to
+
+       IMAGE_PROVIDER=nanogpt
+       IMAGE_DESCRIPTION_PROVIDER=nanogpt
+       FEELING_PROVIDER=nanogpt
+
+  3. In the same file, remove the "# " at
+     the start of this line:
+
+       # NANOGPT_API_KEY=your_api_key_here
+
+     Replace "your_api_key_here" with your
+     NanoGPT API key, then save the file
+
+     * You can leave NOVELAI_API_KEY as
+       your_api_key_here
+
+  4. Restart TSF Closet. Choose the text
+     and image models in Settings (⚙)
+     under "NanoGPT"
+
+  * The subscription has a weekly allowance
+    of input tokens (60 million) and a daily
+    allowance of images (100). What is left
+    is shown at the top of the game screen.
+  * The image allowance resets every day at
+    00:00 UTC. Once it runs out, text still
+    works.
+  * Some text models count input tokens
+    double (shown in Settings).
+  * Before an action that generates two or
+    more images at once, the game asks you
+    to confirm the number of images.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -255,6 +435,10 @@
      - Are you connected to the internet?
      - Do you have Anlas remaining?
        * Opus plan has unlimited normal-size
+     - With NanoGPT only, check
+       NANOGPT_API_KEY in config.env and
+       today's remaining images at the top
+       of the game screen
 
   ─────────────────────
 
@@ -263,6 +447,8 @@
   A: Log in to the NovelAI website,
      go to Account > "Get Persistent API Token"
      to generate a new key.
+     For NanoGPT, create a new key at
+     https://nano-gpt.com/api
      Set the new key in config.env.
 
   ─────────────────────
@@ -272,6 +458,29 @@
   A: Copy the entire backend\data\ folder
      and place it in the same location
      on the destination PC.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  Support Policy
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  From v0.13.0 onward, development and testing
+  focus on the NovelAI edition (including the
+  setup that adds NanoGPT for text).
+
+  Using NanoGPT only (option 3 in "Choosing
+  How to Play") is experimental, offered from
+  v0.13.0. There is no separate package: edit
+  config.env instead. Its image features are
+  limited, and as a rule it is not tested in
+  a live environment for each release.
+
+  The Selfhost and OpenRouter editions remain
+  available, but as a rule they are not tested
+  in a live environment for each release.
+
+  Bugs are handled depending on development
+  status and what is feasible.
 
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

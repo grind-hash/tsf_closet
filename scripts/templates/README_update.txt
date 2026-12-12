@@ -152,10 +152,11 @@
   Q: 更新後に画像生成でエラーが出る
 
   A: 以下を確認してください:
-     - config.env の NOVELAI_API_KEY が
+     - config.env の APIキー
+       （NOVELAI_API_KEY または NANOGPT_API_KEY）が
        正しく設定されていますか？
-     - NovelAI のサブスクリプションは
-       有効ですか？
+     - NovelAI または NanoGPT の
+       サブスクリプションは有効ですか？
 
   ─────────────────────
 

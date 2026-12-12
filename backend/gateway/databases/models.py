@@ -76,9 +76,9 @@ class User(Base):
     tts_output_format: Mapped[str] = mapped_column(
         String, default="wav", nullable=False, server_default="wav"
     )
-    # プロンプト生成時に参照する履歴件数（5..20）
+    # プロンプト生成時に参照する履歴件数（5..40）
     history_lookback_count: Mapped[int] = mapped_column(
-        Integer, default=10, nullable=False, server_default="10"
+        Integer, default=15, nullable=False, server_default="15"
     )
     # NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか。既定の 0 は
     # 1 回の操作で 1 枚(services/novelai_generation_guard を参照)
@@ -97,6 +97,9 @@ class User(Base):
     lmstudio_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     lmstudio_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     lmstudio_api_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # NanoGPT で使う文章モデルと画像モデル(consts/nanogpt の一覧の ID)。NULL は既定
+    nanogpt_text_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    nanogpt_image_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     self_profile_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     memory_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Prompt Expander 専用設定（JSON）。スキーマは services/prompt_expander_service.PromptExpanderSettings

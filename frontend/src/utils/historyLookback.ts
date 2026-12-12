@@ -1,5 +1,19 @@
 import type { InstructionType } from "../types";
 
+/** 履歴遡及件数の範囲と既定(バックエンドの consts/history_lookback.py と同じ値) */
+export const HISTORY_LOOKBACK_MIN = 5;
+export const HISTORY_LOOKBACK_MAX = 40;
+export const HISTORY_LOOKBACK_DEFAULT = 15;
+
+/** 履歴遡及件数を範囲に収める。数でなければ既定値 */
+export function clampHistoryLookbackCount(value: number): number {
+  if (!Number.isFinite(value)) return HISTORY_LOOKBACK_DEFAULT;
+  return Math.max(
+    HISTORY_LOOKBACK_MIN,
+    Math.min(HISTORY_LOOKBACK_MAX, Math.trunc(value)),
+  );
+}
+
 export type HistoryLookbackTarget = Exclude<InstructionType, "image_only">;
 export type HistoryLookbackTargets = Record<HistoryLookbackTarget, boolean>;
 

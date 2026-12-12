@@ -83,7 +83,7 @@ export interface UserSettingsResponse {
   tts_speaker_id?: string | null;
   tts_style_id?: string | null;
   tts_output_format?: "wav";
-  /** プロンプト生成時の履歴遡及件数 (5..20, default 10) */
+  /** プロンプト生成時の履歴遡及件数 (5..40, default 15) */
   history_lookback_count?: number;
   /** NovelAI でも以前の動き(自動の生成・まとめての生成)を使うか(default false) */
   novelai_auto_generation?: boolean;
@@ -93,7 +93,7 @@ export interface UserSettingsResponse {
   aux_text_provider?: AuxTextProvider;
   /** 補助の文章生成の送り先のうち、準備が済んでいて回せるプロバイダー。読み取り専用 */
   aux_text_provider_options?: string[];
-  /** 設定ファイルで準備する送り先(openrouter / selfhost)の、いまの設定(読み取り専用) */
+  /** 設定ファイルで準備する送り先(openrouter / selfhost / nanogpt)の、いまの設定(読み取り専用) */
   aux_text_provider_details?: Record<string, AuxTextProviderDetails>;
   /** LM Studio を動かす場所。local は同じ PC、remote は LAN 内の別の PC */
   lmstudio_mode?: LmStudioMode;
@@ -111,6 +111,20 @@ export interface UserSettingsResponse {
   novelai_main_text_limited?: boolean;
   /** 補助の生成も NovelAI へ向かい、本文と合わせて 1 回までに制限されるか。読み取り専用 */
   novelai_aux_text_limited?: boolean;
+  /** NanoGPT の文章モデルの ID。空なら既定 */
+  nanogpt_text_model?: string;
+  /** NanoGPT の画像モデルの ID。空なら既定 */
+  nanogpt_image_model?: string;
+  /** いまの構成で NanoGPT へ生成を送ることがあるか。読み取り専用 */
+  nanogpt_in_use?: boolean;
+  /** 画像を NanoGPT で生成する構成か(NanoGPT 版)。読み取り専用 */
+  nanogpt_image_in_use?: boolean;
+  /** 文章を NanoGPT で生成する構成か(絵だけ NovelAI で描く構成でも真)。読み取り専用 */
+  nanogpt_text_in_use?: boolean;
+  /** サーバーに NANOGPT_API_KEY があるか。読み取り専用 */
+  nanogpt_configured?: boolean;
+  /** いまの画像の構成で、いまの絵を元に描き変えられるか(衣装の画像を添えられるか)。読み取り専用 */
+  image_edit_supported?: boolean;
   /** ENABLE_PROMPT_PREVIEW。読み取り専用(PUT では送らない) */
   enable_prompt_preview?: boolean;
   /** サーバーに TAVILY_API_KEY があるか(キャラチャットの Web 検索)。読み取り専用 */
@@ -123,7 +137,18 @@ export type AuxTextProvider =
   | "default"
   | "openrouter"
   | "lmstudio"
-  | "selfhost";
+  | "selfhost"
+  | "nanogpt";
+
+export function isAuxTextProvider(value: unknown): value is AuxTextProvider {
+  return (
+    value === "default" ||
+    value === "openrouter" ||
+    value === "lmstudio" ||
+    value === "selfhost" ||
+    value === "nanogpt"
+  );
+}
 
 /** 設定ファイルで準備する送り先の、いまの設定(表示用。API キーは含まない) */
 export interface AuxTextProviderDetails {

@@ -38,13 +38,14 @@ from ..settings.config import settings
 from .comfy import ComfyUIClient, ComfyUIResult
 from .http_client import async_client
 from .model_execution_gate import model_execution_gate
+from .nanogpt_config import nanogpt_configured
 from .novelai_generation_guard import consume_novelai_image_generation
 from .providers import normalize_provider
 
 logger = logging.getLogger(__name__)
 
 # プロバイダータイプ
-ProviderType = Literal["selfhost", "openrouter", "novelai"]
+ProviderType = Literal["selfhost", "openrouter", "novelai", "nanogpt"]
 
 # ComfyUI txt2img の出力サイズ。NovelAI のプリセット名と揃え、Qwen-Image が
 # 扱いやすい 16 の倍数・約 1MP にする
@@ -53,6 +54,20 @@ _COMFY_SIZE_PRESETS: dict[str, tuple[int, int]] = {
     "landscape": (1216, 832),
     "square": (1024, 1024),
 }
+
+
+def _size_preset_of(image_bytes: bytes) -> str | None:
+    """画像の縦横から、サイズのプリセット名(portrait / landscape / square)を決める。"""
+    try:
+        with Image.open(BytesIO(image_bytes)) as image:
+            width, height = image.size
+    except Exception:
+        return None
+    if width > height * 1.1:
+        return "landscape"
+    if height > width * 1.1:
+        return "portrait"
+    return "square"
 
 
 def _comfy_size(size: str | None) -> tuple[int, int]:
@@ -193,6 +208,10 @@ class OpenRouterImageError(Exception):
 
 class NovelAIImageError(Exception):
     """NovelAI画像生成エラー"""
+
+
+class NanoGPTImageError(Exception):
+    """NanoGPT画像生成エラー(メッセージは画面にそのまま出せる文)"""
 
 
 class OpenRouterImageClient:
@@ -1022,6 +1041,7 @@ class ImageGenerationService:
         novelai_model_override: str | None = None,
         raw_prompt: bool = False,
         transparent_background: bool = False,
+        nanogpt_edit: bool = False,
         **comfy_kwargs: Any,
     ) -> ImageGenerationResult:
         """画像を生成する
@@ -1034,6 +1054,8 @@ class ImageGenerationService:
             nsfw_mode: NSFWモード（NovelAI使用時のモデル選択に影響）
                 - True: full モデル使用（デフォルト）
                 - False: curated モデル使用（NSFWプロンプト自動ブロック）
+            nanogpt_edit: NanoGPT で、編集元の絵を元に描き変える生成か。選んだ画像
+                モデルが描き変えられないときは、描き変え用のモデルで行う
             **comfy_kwargs: ComfyUI用の追加パラメータ
 
         Returns:
@@ -1055,6 +1077,16 @@ class ImageGenerationService:
                     image_bytes=image_bytes,
                     reference_image_bytes=reference_image_bytes,
                 )
+        if provider == "nanogpt":
+            return await self._generate_with_nanogpt(
+                prompt,
+                image_bytes=image_bytes,
+                reference_image_bytes=reference_image_bytes,
+                characters=characters,
+                seed=seed,
+                size_override=size_override,
+                edit=nanogpt_edit,
+            )
         if provider == "novelai":
             effective_nsfw_mode = nsfw_mode
             if novelai_model_override:
@@ -1125,6 +1157,71 @@ class ImageGenerationService:
                     **comfy_kwargs,
                 )
             return ImageGenerationResult(images=result.images, provider="selfhost")
+
+    @staticmethod
+    async def _generate_with_nanogpt(
+        prompt: str,
+        *,
+        image_bytes: bytes | None,
+        reference_image_bytes: bytes | None,
+        characters: list[dict[str, Any]] | None,
+        seed: int | None,
+        size_override: str | None,
+        edit: bool = False,
+    ) -> ImageGenerationResult:
+        """NanoGPT で 1 枚描く。
+
+        設定画面で選んだ画像モデルを使う。マスク・ネガティブプロンプト・精密参照は
+        受け付けるモデルが無いため送らない。人物ごとのプロンプトは 1 本のプロンプトへ
+        まとめる。英文の説明で描かせるモデル(chroma)では、送る直前に文章生成を 1 回行い、
+        タグを英文の説明へ直す(直せなければ、書き出しにタグを続けた形で送る)。
+        編集元の画像と 2 枚目の参照は、描き変えのできるモデル(qwen-image)の
+        ときだけ送る。edit は、編集元が無いと成り立たない生成(表情だけを変えるなど)で、
+        選んだモデルが描き変えられなければ描き変え用のモデルを使う。大きさの指定が
+        無ければ、編集元があればその縦横に、無ければ縦長にそろえる。
+        """
+        from . import nanogpt_client
+        from .nanogpt_config import nanogpt_edit_image_model, nanogpt_image_model
+        from .nanogpt_image_prompt import (
+            build_nanogpt_image_prompt,
+            nanogpt_prompt_tags,
+        )
+        from .nanogpt_image_prose import describe_prompt
+
+        model = nanogpt_edit_image_model() if edit else nanogpt_image_model()
+        editing = model.edit and image_bytes is not None
+        size = size_override
+        if size is None and image_bytes is not None:
+            size = _size_preset_of(image_bytes)
+        image_prompt = build_nanogpt_image_prompt(
+            prompt, characters, model, editing=editing
+        )
+        if model.prompt_style is not None and not editing:
+            described = await describe_prompt(
+                nanogpt_prompt_tags(prompt, characters, model), model
+            )
+            if described:
+                image_prompt = described
+        try:
+            result = await nanogpt_client.generate_image(
+                prompt=image_prompt,
+                size=size,
+                seed=seed,
+                source_image=image_bytes,
+                reference_image=reference_image_bytes,
+                model=model,
+            )
+        except nanogpt_client.NanoGPTError as exc:
+            raise NanoGPTImageError(nanogpt_client.failure_message(exc)) from exc
+        return ImageGenerationResult(
+            images=result.images,
+            provider="nanogpt",
+            # サブスクリプションの枠内は 0(料金の集計には載らない)
+            cost_usd=result.charged_usd or None,
+            model=result.model,
+            # seed を送れなかった(受け付けないモデル・描き変え)ときは残さない
+            seed=seed if model.seed and not editing else None,
+        )
 
     async def edit_image(
         self,
@@ -1259,6 +1356,9 @@ class ImageGenerationService:
 
         # NovelAI チェック（APIキー有無のみ簡易判定）
         results["novelai"] = bool(settings.novelai_api_key)
+
+        # NanoGPT チェック（APIキー有無のみ簡易判定）
+        results["nanogpt"] = nanogpt_configured()
 
         return results
 

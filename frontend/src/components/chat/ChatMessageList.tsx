@@ -5,6 +5,7 @@
 
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useChat } from "../../contexts/ChatContext";
 import type { ChatMessage } from "../../types";
 import ChatMessageItem from "./ChatMessage";
 import "./ChatMessageList.css";
@@ -12,7 +13,6 @@ import "./ChatMessageList.css";
 interface ChatMessageListProps {
   messages: ChatMessage[];
   highlightedMessageId: string | null;
-  scrollToMessageId: string | null;
   isTyping?: boolean;
   onSurroundingsImageClick?: (imageUrl: string) => void;
   onDeleteMessage?: (messageId: string) => void;
@@ -22,22 +22,28 @@ interface ChatMessageListProps {
 export default function ChatMessageList({
   messages,
   highlightedMessageId,
-  scrollToMessageId,
   isTyping = false,
   onSurroundingsImageClick,
   onDeleteMessage,
   onEditMessage,
 }: ChatMessageListProps) {
   const { t } = useTranslation();
+  const {
+    state: { scrollToMessageId, scrollToMessageBlock },
+  } = useChat();
   const messageRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const listEndRef = useRef<HTMLDivElement>(null);
   const suppressAutoScrollRef = useRef(false);
+  // 0 から始め、表示した時点でメッセージがあれば末尾へ寄せる
+  const previousLengthRef = useRef(0);
 
-  // 新しいメッセージが追加されたら自動スクロール
+  // 新しいメッセージが追加されたら自動スクロール。削除で減ったときは読んでいる位置を保つ
   // suppressAutoScrollRef が有効な場合はスキップ（ギャラリー遷移等でのメッセージ復元時）
   useEffect(() => {
+    const previousLength = previousLengthRef.current;
+    previousLengthRef.current = messages.length;
     if (suppressAutoScrollRef.current) return;
-    if (messages.length > 0) {
+    if (messages.length > previousLength) {
       listEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [messages.length]);
@@ -49,7 +55,10 @@ export default function ChatMessageList({
       suppressAutoScrollRef.current = true;
       const element = messageRefs.current.get(scrollToMessageId);
       if (element) {
-        element.scrollIntoView({ behavior: "smooth", block: "center" });
+        element.scrollIntoView({
+          behavior: "smooth",
+          block: scrollToMessageBlock,
+        });
       }
       // DOM反映後に抑制を解除
       const timer = setTimeout(() => {
@@ -60,7 +69,7 @@ export default function ChatMessageList({
       // scrollToMessageIdがクリアされた時点で自動スクロール抑制を確実に解除
       suppressAutoScrollRef.current = false;
     }
-  }, [scrollToMessageId]);
+  }, [scrollToMessageId, scrollToMessageBlock]);
 
   const setMessageRef = (id: string, element: HTMLDivElement | null) => {
     if (element) {

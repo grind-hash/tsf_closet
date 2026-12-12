@@ -15,11 +15,11 @@ import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
 import { isV5ImageModel } from "../../constants/novelaiImageModels";
 import { usePromptExpander } from "../../contexts/PromptExpanderContext";
+import { useSettings } from "../../contexts/SettingsContext";
 import { usePersistedState } from "../../hooks/usePersistedState";
 import type { TranslationKey } from "../../i18n";
 import { ROUTES } from "../../routes";
-import ApiKeyConsentModal from "../ApiKeyConsentModal";
-import { hasApiKeyConsent } from "../apiKeyConsentStorage";
+import { consentCovers } from "../apiKeyConsentStorage";
 import MainLayout from "../layout/MainLayout";
 import { NovelaiAccountCheckOnOpen } from "../NovelaiAccountModals";
 import { NovelaiUsageBar } from "../NovelaiUsageBar";
@@ -89,10 +89,9 @@ export default function PromptExpanderScreen() {
     [setShowSettings, showSettings],
   );
 
-  const [showApiKeyConsent, setShowApiKeyConsent] = useState(
-    () => !hasApiKeyConsent(),
-  );
-  const [apiKeyConsentDeclined, setApiKeyConsentDeclined] = useState(false);
+  // この画面は文章も絵も NovelAI で作るので、その範囲の同意が済むまで操作させない
+  const { novelaiConsent } = useSettings();
+  const consentPending = !consentCovers(novelaiConsent.grantedScope, "all");
   // 見出しでセッション名を変えている途中か（別のセッションへ移ったら閉じる）
   const [renamingSession, setRenamingSession] = useState(false);
   useEffect(() => {
@@ -140,10 +139,7 @@ export default function PromptExpanderScreen() {
       onToggleRightPanel={toggleSettings}
     >
       {/* 同意画面（と同意拒否の案内）を出している間は、背後の欄・ボタンへ Tab で入れないようにする */}
-      <div
-        className="prompt-expander"
-        inert={showApiKeyConsent || apiKeyConsentDeclined}
-      >
+      <div className="prompt-expander" inert={consentPending}>
         {/* セッション作業中は入力欄と生成履歴を別々にスクロールさせる（幅が広いときだけ。CSS 側） */}
         <div
           className={`prompt-expander__scroll${sessionId ? " prompt-expander__scroll--workspace" : ""}`}
@@ -329,38 +325,8 @@ export default function PromptExpanderScreen() {
         onCancel={cancelReferenceWarn}
       />
 
-      {showApiKeyConsent && (
-        <ApiKeyConsentModal
-          onConsent={() => setShowApiKeyConsent(false)}
-          onDecline={() => {
-            setShowApiKeyConsent(false);
-            setApiKeyConsentDeclined(true);
-          }}
-        />
-      )}
-
-      {apiKeyConsentDeclined && (
-        <div className="backdrop">
-          <div className="backdrop-content">
-            <div className="consent-declined-message">
-              <h3>{t("consentDeclined.title")}</h3>
-              <p>{t("consentDeclined.message")}</p>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => window.location.reload()}
-              >
-                {t("consentDeclined.reload")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 同意はこの画面のダイアログ(生成元によらず出す)で受け、済んでからプランを確かめる */}
-      <NovelaiAccountCheckOnOpen
-        ready={!showApiKeyConsent && !apiKeyConsentDeclined}
-      />
+      {/* API キー利用の同意は ApiKeyConsentGate がこの画面でも出し、済んでからプランを確かめる */}
+      <NovelaiAccountCheckOnOpen />
     </MainLayout>
   );
 }

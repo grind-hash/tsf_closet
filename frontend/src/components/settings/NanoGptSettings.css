@@ -1,0 +1,91 @@
+/* 設定画面「NanoGPT」: 利用状況の一覧と注意 */
+.nanogpt-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.nanogpt-settings__usage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+}
+
+.nanogpt-settings__usage > div {
+  min-width: 0;
+}
+
+.nanogpt-settings__usage dt {
+  font-size: 0.78rem;
+  color: var(--text-muted, #aaa);
+}
+
+.nanogpt-settings__usage dd {
+  margin: 0.15rem 0 0;
+  font-size: 0.9rem;
+  color: var(--text-color, #eee);
+  line-height: 1.5;
+}
+
+.nanogpt-settings__warning {
+  color: #efb85a;
+}
+
+.nanogpt-settings__error {
+  color: #ef8a8a;
+}
+
+.nanogpt-settings__saving {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.nanogpt-settings__models-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
+/* 項目の中は gap で間隔を取るので、注記の上の余白は重ねない */
+.nanogpt-settings > .settings-screen__item-note {
+  margin: 0;
+}
+
+/* 選択肢の名前が長いので、項目の幅が狭いあいだは見出しの下に選択欄を置く */
+@media (max-width: 1200px) {
+  .settings-screen--v2
+    .settings-screen__item.nanogpt-settings__model:has(
+      > .settings-screen__select-wrapper
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-screen--v2
+    .settings-screen__item.nanogpt-settings__model
+    > .settings-screen__select-wrapper
+    .settings-screen__select {
+    width: 100%;
+  }
+}
+
+/* 文章をすべて NanoGPT で作る使い方への切り替え手順。枠は準備の欄(SetupSection)に合わせる */
+.nanogpt-settings__combined {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border-color, #333);
+  border-radius: 10px;
+}
+
+.nanogpt-settings__combined-title {
+  padding: 0 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-color, #eee);
+}

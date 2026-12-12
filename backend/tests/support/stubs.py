@@ -33,7 +33,9 @@ class StubSessionStore:
         self.calls.append("conversation_history")
         return []
 
-    async def get_recent_instructions(self, session_id: str, limit: int = 20):
+    async def get_recent_instructions(
+        self, session_id: str, limit: int = 20, **_kwargs: Any
+    ):
         self.calls.append("timeline")
         return []
 

@@ -29,6 +29,29 @@ async def test_same_model_requests_are_serialized() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["openrouter", "nanogpt"])
+async def test_parallel_providers_are_not_serialized(provider: str) -> None:
+    gate = ModelExecutionGate()
+    active = 0
+    max_active = 0
+    ready = asyncio.Event()
+
+    async def worker() -> None:
+        nonlocal active, max_active
+        async with gate.hold("image", provider, "same-model"):
+            active += 1
+            max_active = max(max_active, active)
+            if active == 2:
+                ready.set()
+            await asyncio.wait_for(ready.wait(), timeout=0.5)
+            active -= 1
+
+    await asyncio.gather(worker(), worker())
+
+    assert max_active == 2
+
+
+@pytest.mark.asyncio
 async def test_different_text_models_can_run_in_parallel() -> None:
     gate = ModelExecutionGate()
     active = 0

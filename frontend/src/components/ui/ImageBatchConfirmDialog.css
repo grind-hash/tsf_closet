@@ -1,0 +1,5 @@
+/* まとめて生成する前の確認。本文が伸びても見出しとボタンを画面の中に保つ */
+.image-batch-confirm .confirm-dialog__body {
+  max-height: 50vh;
+  overflow-y: auto;
+}

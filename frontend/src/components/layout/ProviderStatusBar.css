@@ -1,0 +1,68 @@
+/* 画面の上端の帯(いまの構成と利用状況)。通常プレイの API 料金の帯と同じ並び */
+.provider-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  /* 欄の区切りは間隔と役割の札で示す(線にすると、折り返した行の頭に線だけが残る) */
+  gap: 0.15rem 1.5rem;
+  min-width: 0;
+  padding: 0.25rem 1rem;
+  background: var(--bg-primary, #0f0f1a);
+  border-bottom: 1px solid var(--border-color, #333);
+  color: var(--text-muted, #999);
+  font-size: 0.8rem;
+  font-family: monospace;
+  flex-shrink: 0;
+}
+
+/* プロバイダーごとのまとまり(役割・名前・利用状況) */
+.provider-status__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.15rem 0.75rem;
+  min-width: 0;
+}
+
+.provider-status__heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+/* 役割(文章・補助・絵)。料金を戻すボタンと同じ枠で、札として見せる */
+.provider-status__role {
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--border-color, #444);
+  border-radius: 4px;
+  font-family: inherit;
+  line-height: 1.3;
+}
+
+.provider-status__name {
+  color: var(--text-secondary, #b8b8c8);
+  font-weight: 600;
+}
+
+.provider-status__notice {
+  flex-basis: 100%;
+  font-family: inherit;
+  text-align: right;
+}
+
+.provider-status__notice--error {
+  color: #ef8a8a;
+}
+
+.provider-status__notice--warning {
+  color: #efb85a;
+}
+
+@media (max-width: 768px) {
+  .provider-status {
+    padding: 0.25rem 0.5rem;
+  }
+}

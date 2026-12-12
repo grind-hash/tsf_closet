@@ -48,6 +48,7 @@ import {
   preciseReferenceFormat,
   V5_USAGE_WARN_SUPPRESSED_KEY,
 } from "../constants/novelaiImageModels";
+import { estimateAdventureImageMax } from "../utils/adventureImageEstimate";
 import {
   clearLastAdventureRunId,
   readLastAdventureRunId,
@@ -127,11 +128,15 @@ interface AdventureContextValue {
   generateSetup: (request: AdventureSetupRequest) => Promise<AdventureSetup>;
   createRun: (request: AdventureCreateRequest) => Promise<AdventureRun>;
   removeRun: (runId: string) => Promise<void>;
+  /**
+   * 手番を送る。まとめて生成する前の確認(NanoGPT)でやめたときだけ false を返す
+   * (自由入力を入力欄へ戻すのに使う)
+   */
   submitTurn: (
     input: string,
     inputKind: AdventureInputKind,
     options?: AdventureTurnOptions,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   /** Anlas確認ダイアログ待ちのターン送信(romanceで精密参照ON時のみ) */
   pendingAnlasTurn: AdventurePendingConfirm | null;
   confirmPendingAnlasTurn: (suppressUntilBrowserClose: boolean) => void;
@@ -241,8 +246,10 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     state: settingsState,
     addTotalCost,
     effectiveNovelaiImageModel,
+    nanogpt,
   } = useSettings();
   const imageProvider = settingsState.imageProvider;
+  const confirmImageBatch = nanogpt.confirmImageBatch;
   // NovelAI は生成ごとに人の操作が要るため、手番では描かず「描く」で 1 枚ずつ描く。
   // 画像が NovelAI 以外でも、絵のタグづくりが NovelAI の文章へ向く構成では同じ
   const drawImagesOnClick = drawingNeedsClick(settingsState);
@@ -396,6 +403,25 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     setCompanionAvatarFailed(false);
   }, [activeRun?.id, activeRun?.companion_avatar_id]);
 
+  /** この手番で立ち絵を描くか(主人公・攻略対象)。手番の送信と枚数の見積もりで共用する */
+  const turnPortraitFlags = useCallback(
+    (run: AdventureRun) => {
+      // 対面会話モードで 3D モデルを表示中は攻略対象の立ち絵を描き直さない
+      // (開幕分はフォールバック用に残る)。読込失敗中は従来どおり描く
+      const avatarActive =
+        run.preset === "romance" &&
+        run.companion_mode &&
+        Boolean(run.companion_avatar_id) &&
+        !companionAvatarFailed;
+      return {
+        // 立ち絵の毎ターン生成OFFは、合成モード・精密参照の有無に関わらず効く
+        generatePortrait: readDrawPortraitEveryTurn(),
+        generatePartnerPortrait: readDrawPartnerEveryTurn() && !avatarActive,
+      };
+    },
+    [companionAvatarFailed],
+  );
+
   const performSubmitTurn = useCallback(
     async (
       input: string,
@@ -404,17 +430,8 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
     ) => {
       if (!activeRun || streaming) return;
       const runId = activeRun.id;
-      // 立ち絵の毎ターン生成OFFは、合成モード・精密参照の有無に関わらず効く
-      const generatePortrait = readDrawPortraitEveryTurn();
-      // 対面会話モードで 3D モデルを表示中は攻略対象の立ち絵を描き直さない
-      // (開幕分はフォールバック用に残る)。読込失敗中は従来どおり描く
-      const avatarActive =
-        activeRun.preset === "romance" &&
-        activeRun.companion_mode &&
-        Boolean(activeRun.companion_avatar_id) &&
-        !companionAvatarFailed;
-      const generatePartnerPortrait =
-        readDrawPartnerEveryTurn() && !avatarActive;
+      const { generatePortrait, generatePartnerPortrait } =
+        turnPortraitFlags(activeRun);
       setStreaming(true);
       setPhase("narrative");
       setPhaseStep(null);
@@ -569,7 +586,7 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
         setNarrativeSettled(false);
       }
     },
-    [activeRun, streaming, addTotalCost, companionAvatarFailed],
+    [activeRun, streaming, addTotalCost, turnPortraitFlags],
   );
 
   // 送信経路(選択肢・自由入力・ギフト・属性付与)が分散しても漏れないよう、
@@ -757,21 +774,37 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       inputKind: AdventureInputKind,
       options?: AdventureTurnOptions,
     ) => {
-      if (!activeRun || streaming) return;
+      if (!activeRun || streaming) return true;
       // 開幕がまだ無い間は手番を送らない(先に「物語を始める」)
-      if (activeRun.opening_pending) return;
+      if (activeRun.opening_pending) return true;
       // NovelAI で 1 枚ずつ描くときは手番で絵を描かないので、確認は描く操作で出す
       if (!drawImagesOnClick) {
         if (needsUsageWarn()) {
           setPendingUsageWarnTurn({ input, inputKind, options });
-          return;
+          return true;
         }
         if (needsPreciseReferenceConfirm()) {
           setPendingAnlasTurn({ input, inputKind, options });
-          return;
+          return true;
+        }
+        // NanoGPT: 1 回の手番で絵を何枚も描くことがあるので、送る前に確かめる
+        if (imageProvider === "nanogpt") {
+          const flags = turnPortraitFlags(activeRun);
+          const maxImages = estimateAdventureImageMax({
+            kind: "turn",
+            preset: activeRun.preset,
+            enableCompositeScene: activeRun.enable_composite_scene,
+            drawPortrait: flags.generatePortrait,
+            drawPartner: flags.generatePartnerPortrait,
+            companionMode: Boolean(activeRun.companion_mode),
+          });
+          if (!(await confirmImageBatch(maxImages, { upTo: true }))) {
+            return false;
+          }
         }
       }
       await performSubmitTurn(input, inputKind, options);
+      return true;
     },
     [
       activeRun,
@@ -780,6 +813,9 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       drawImagesOnClick,
       needsUsageWarn,
       needsPreciseReferenceConfirm,
+      imageProvider,
+      turnPortraitFlags,
+      confirmImageBatch,
     ],
   );
 
@@ -1025,6 +1061,19 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
   const startOpening = useCallback(async () => {
     if (!activeRun || streaming) return;
     const runId = activeRun.id;
+    // NanoGPT: 開幕は背景と立ち絵をまとめて描くので、始める前に確かめる
+    // (1 枚ずつ描く構成では開幕で描かない)
+    if (imageProvider === "nanogpt" && !drawImagesOnClick) {
+      const maxImages = estimateAdventureImageMax({
+        kind: "opening",
+        preset: activeRun.preset,
+        enableCompositeScene: activeRun.enable_composite_scene,
+        drawPortrait: true,
+        drawPartner: true,
+        companionMode: Boolean(activeRun.companion_mode),
+      });
+      if (!(await confirmImageBatch(maxImages, { upTo: true }))) return;
+    }
     setStreaming(true);
     setPhase("narrative");
     setPhaseStep(null);
@@ -1044,7 +1093,14 @@ export function AdventureProvider({ children }: { children: ReactNode }) {
       setPhase(null);
       setPhaseStep(null);
     }
-  }, [activeRun, streaming, addTotalCost]);
+  }, [
+    activeRun,
+    streaming,
+    addTotalCost,
+    imageProvider,
+    drawImagesOnClick,
+    confirmImageBatch,
+  ]);
 
   const value = useMemo<AdventureContextValue>(
     () => ({

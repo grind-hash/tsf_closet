@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type HakoniwaResident, hakoniwaMediaUrl } from "../../apis/hakoniwa";
 import { useHakoniwa } from "../../contexts/HakoniwaContext";
+import NanoGptBatchQuota from "../nanogpt/NanoGptBatchQuota";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import { headCount } from "./fusionCast";
 import HakoniwaCharacterAdder from "./HakoniwaCharacterAdder";
@@ -157,7 +158,7 @@ export default function HakoniwaResidentsTab() {
         onCancel={() => setConfirmAvatars(false)}
         onConfirm={() => {
           setConfirmAvatars(false);
-          generateMissingAvatars();
+          generateMissingAvatars({ batchConfirmed: true });
         }}
       >
         <p>
@@ -168,6 +169,7 @@ export default function HakoniwaResidentsTab() {
             count: missing.length,
           })}
         </p>
+        <NanoGptBatchQuota count={missing.length} />
       </ConfirmDialog>
 
       {editing && (
