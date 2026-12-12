@@ -204,6 +204,51 @@ describe("ApiKeyConsentGate", () => {
     });
   });
 
+  describe("フォーカスをダイアログの中に閉じ込める", () => {
+    function renderWithBackground() {
+      return render(
+        <MemoryRouter initialEntries={["/play/new"]}>
+          <button type="button">背後の画面のボタン</button>
+          <ApiKeyConsentGate />
+        </MemoryRouter>,
+      );
+    }
+
+    it("まとめたダイアログでは、端で Tab を押すと反対の端へ戻る", () => {
+      renderWithBackground();
+      const consent = screen.getByRole("button", { name: "同意して続行" });
+      const first = screen.getByRole("button", {
+        name: /NovelAI の API キーの利用目的/,
+      });
+      expect(document.activeElement).toBe(consent);
+
+      fireEvent.keyDown(consent, { key: "Tab" });
+      expect(document.activeElement).toBe(first);
+
+      fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(consent);
+    });
+
+    it("1 つだけのダイアログでも、背後の画面へ移ったフォーカスを同意ボタンへ戻す", () => {
+      settings.value.novelaiConsent.grantedScope = "imageOnly";
+      renderWithBackground();
+      const dialog = screen.getByTestId("api-key-consent-nanogpt");
+      const consent = within(dialog).getByRole("button", {
+        name: "同意して続行",
+      });
+
+      act(() => {
+        screen.getByRole("button", { name: "背後の画面のボタン" }).focus();
+      });
+      expect(document.activeElement).toBe(consent);
+
+      fireEvent.keyDown(consent, { key: "Tab" });
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole("button", { name: "キャンセル" }),
+      );
+    });
+  });
+
   it("Prompt Expander の画面では、文章も絵も NovelAI で作るので、その範囲でまとめる", () => {
     renderGate("/prompt-expander");
     const novelai = screen.getByRole("button", {
@@ -303,7 +348,11 @@ describe("ApiKeyConsentGate", () => {
       expect(screen.queryByTestId("api-key-consent-combined")).toBeNull();
       const dialog = screen.getByTestId("api-key-consent-nanogpt");
       expect(dialog.textContent).toContain("本文以外の補助の文章生成");
-      expect(dialog.textContent).toContain("本文と絵はNanoGPTへ送りません");
+      // 本文の生成は NovelAI だが、要約・判定のために本文を送ることは伝える
+      expect(dialog.textContent).toContain("本文と絵はNovelAIで生成します");
+      expect(dialog.textContent).toContain(
+        "会話や心境などの文章をNanoGPTへ送ることがあります",
+      );
       expect(dialog.textContent).not.toContain("立ち絵を生成します");
       expect(dialog.textContent).toContain(
         "送り先を「NovelAI のまま」に戻して続けます",
@@ -348,6 +397,46 @@ describe("ApiKeyConsentGate", () => {
       });
       expect(settings.showNotification).not.toHaveBeenCalled();
       expect(screen.getByTestId("api-key-consent-declined")).toBeTruthy();
+    });
+
+    it.each([
+      ["同意して続行", "acceptConsent"],
+      ["NovelAI のままに戻す", "setAuxTextProvider"],
+    ] as const)("「%s」のあとに出す NovelAI の同意は、透明のまま残さない", async (label, action) => {
+      useAuxOnlySetup();
+      const finishAux = () => {
+        settings.value.nanogpt.consentRequired = false;
+        if (action === "setAuxTextProvider") {
+          settings.value.nanogpt.consentScope = null;
+        }
+      };
+      settings.value.nanogpt.acceptConsent.mockImplementation(finishAux);
+      settings.value.setAuxTextProvider.mockImplementation(async () => {
+        finishAux();
+        return true;
+      });
+      const { rerender } = renderGate();
+      // 開く動き(50ms)が終わってから押す
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      fireEvent.click(screen.getByRole("button", { name: label }));
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+      });
+      // 実際のアプリでは SettingsContext の更新で描き直される
+      rerender(
+        <MemoryRouter initialEntries={["/play/new"]}>
+          <ApiKeyConsentGate />
+        </MemoryRouter>,
+      );
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      const overlay = screen.getByTestId("api-key-consent-novelai");
+      expect(overlay.classList.contains("is-visible")).toBe(true);
+      // 開いた直後に同意ボタンへフォーカスがある
+      expect(document.activeElement?.textContent).toBe("同意して続行");
     });
 
     it("補助の同意が済むと、NovelAI の同意を 1 つで出す", () => {

@@ -246,8 +246,9 @@ describe("NanoGptStatusItem", () => {
     ).toBeTruthy();
   });
 
-  it("読み直しているあいだはボタンを止め、読み直せなければ知らせる", async () => {
+  it("読み直しているあいだはボタンを止め、読み直せなければ注意の文で知らせる", async () => {
     useNanogpt({ nanogptTextInUse: true });
+    settings.value.nanogpt.usage = { ...USAGE, fetched_at: 1_797_000_000 };
     let finish: (value: { usage: NanogptUsage; fresh: boolean }) => void =
       () => {};
     settings.value.nanogpt.refresh = vi.fn(
@@ -256,7 +257,7 @@ describe("NanoGptStatusItem", () => {
           finish = resolve;
         }),
     );
-    render(<NanoGptStatusItem />);
+    const { rerender } = render(<NanoGptStatusItem />);
 
     const button = screen.getByTestId("nanogpt-settings-refresh");
     fireEvent.click(button);
@@ -264,13 +265,24 @@ describe("NanoGptStatusItem", () => {
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(button.textContent).toContain("読み直しています…");
 
+    // 読み直しの失敗は、共有している利用状況に error として入る
+    const failed = { ...USAGE, fetched_at: 1_797_000_000, error: "http" };
+    settings.value.nanogpt.usage = failed;
     await act(async () => {
-      finish({ usage: USAGE, fresh: false });
+      finish({ usage: failed, fresh: false });
     });
 
     expect(button.hasAttribute("disabled")).toBe(false);
+    const stale = screen.getByText(/時点の数字です（読み直せませんでした）。/);
+    expect(stale).toBeTruthy();
+    expect(screen.queryByTestId("nanogpt-settings-refresh-result")).toBeNull();
+
+    // 自動の読み込みで読めたら、失敗の知らせは残さない
+    settings.value.nanogpt.usage = { ...USAGE, fetched_at: 1_797_000_060 };
+    rerender(<NanoGptStatusItem />);
+    expect(screen.queryByText(/読み直せませんでした/)).toBeNull();
     expect(
       screen.getByTestId("nanogpt-settings-refresh-result").textContent,
-    ).toBe("読み直せませんでした。少し待ってからお試しください。");
+    ).toMatch(/時点の数字です。$/);
   });
 });

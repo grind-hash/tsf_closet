@@ -34,9 +34,6 @@ interface NanoGptItemProps {
   data: NanogptSettingsData;
 }
 
-/** 「利用状況を読み直す」の状態 */
-type RefreshState = "idle" | "busy" | "failed";
-
 type StatusText =
   | "statusNotUsed"
   | "statusNotUsedDesc"
@@ -101,7 +98,7 @@ export function NanoGptStatusItem() {
   const { state, nanogpt } = useSettings();
   const view = useNanogptUsageView();
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
-  const [refreshState, setRefreshState] = useState<RefreshState>("idle");
+  const [refreshing, setRefreshing] = useState(false);
   const configured = state.nanogptConfigured;
   const inUse = state.nanogptInUse;
   // 絵を NovelAI で描き、文章はまだ NanoGPT で作っていない構成。
@@ -117,16 +114,20 @@ export function NanoGptStatusItem() {
       ? t("settings.nanogpt.usageLoading")
       : t("settings.nanogpt.usageUnknown"));
 
-  // 数字を読んだ時刻。読み直しに失敗しているときは注意の文が時刻を伝える
+  // 数字を読んだ時刻。読み直しに失敗しているときは、注意の文(notices)が失敗と時刻を
+  // 伝える。手で読み直して失敗したときも同じ注意の文で伝え、自動の読み込みで読めたら消える
   const fetchedAt =
     usage && usage.fetched_at !== null && !usage.error && !nanogpt.fetchFailed
       ? formatNanogptResetTime(usage.fetched_at * 1000)
       : null;
 
   const refreshUsage = async () => {
-    setRefreshState("busy");
-    const result = await nanogpt.refresh(true);
-    setRefreshState(result.fresh ? "idle" : "failed");
+    setRefreshing(true);
+    try {
+      await nanogpt.refresh(true);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   return (
@@ -238,18 +239,18 @@ export function NanoGptStatusItem() {
               type="button"
               className="speech-settings__button"
               onClick={() => void refreshUsage()}
-              disabled={refreshState === "busy"}
-              aria-busy={refreshState === "busy"}
+              disabled={refreshing}
+              aria-busy={refreshing}
               data-testid="nanogpt-settings-refresh"
             >
-              {refreshState === "busy" && (
+              {refreshing && (
                 <span
                   className="speech-settings__spinner speech-settings__spinner--sm"
                   aria-hidden="true"
                 />
               )}
               {t(
-                refreshState === "busy"
+                refreshing
                   ? "settings.nanogpt.refreshing"
                   : "settings.nanogpt.refresh",
               )}
@@ -262,26 +263,15 @@ export function NanoGptStatusItem() {
               {t("gameplay.nanogptResetCost")}
             </button>
           </div>
-          {/* 読み直せなかったときは注意として、読めているときはいつの数字かを添える。
-              注意の文(notices)が出ているときは、そちらが理由を伝えるので重ねない */}
-          {refreshState === "failed" && view.notices.length === 0 ? (
+          {/* 読めているときは、いつの数字かを添える(読めていないときは注意の文が伝える) */}
+          {fetchedAt && (
             <p
-              className="settings-screen__item-note nanogpt-settings__warning"
+              className="settings-screen__choice-desc"
               role="status"
               data-testid="nanogpt-settings-refresh-result"
             >
-              {t("settings.nanogpt.refreshFailed")}
+              {t("settings.nanogpt.refreshDone", { time: fetchedAt })}
             </p>
-          ) : (
-            fetchedAt && (
-              <p
-                className="settings-screen__choice-desc"
-                role="status"
-                data-testid="nanogpt-settings-refresh-result"
-              >
-                {t("settings.nanogpt.refreshDone", { time: fetchedAt })}
-              </p>
-            )
           )}
           <NanoGptResetCostConfirm
             open={resetConfirmOpen}

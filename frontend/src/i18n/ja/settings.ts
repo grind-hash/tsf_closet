@@ -269,7 +269,6 @@ export const settings = {
     refresh: "利用状況を読み直す",
     refreshing: "読み直しています…",
     refreshDone: "{{time}} 時点の数字です。",
-    refreshFailed: "読み直せませんでした。少し待ってからお試しください。",
     restartStep:
       "TSF Closet を起動し直し、このページを読み込み直します。上の表示が「API キーは設定済みです」か「NanoGPT で生成しています」になれば準備は完了です。",
     textModel: "文章モデル",

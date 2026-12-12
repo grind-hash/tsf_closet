@@ -59,12 +59,14 @@ _snapshot_revision = -1
 # 直近に読んだ時点の台帳の値。読み直すまでの生成ぶんを、手元で枠から引くために使う
 _snapshot_images = 0
 _snapshot_weighted_tokens = 0
+# 直近の問い合わせが失敗したときの種類。次に読めるまで残し、前回の値を返すときにも付ける
+_last_error: str | None = None
 
 
 def reset_state() -> None:
     """台帳と読み込み済みの値を捨てる(テスト用)。"""
     global _ledger, _catalog_at, _snapshot, _snapshot_at, _snapshot_revision
-    global _snapshot_images, _snapshot_weighted_tokens
+    global _snapshot_images, _snapshot_weighted_tokens, _last_error
     _ledger = _Ledger(boot_id=uuid.uuid4().hex)
     _text_catalog.clear()
     _image_catalog.clear()
@@ -74,6 +76,7 @@ def reset_state() -> None:
     _snapshot_revision = -1
     _snapshot_images = 0
     _snapshot_weighted_tokens = 0
+    _last_error = None
 
 
 def _number(value: object) -> float | None:
@@ -343,10 +346,11 @@ async def get_usage(*, force: bool = False) -> dict[str, Any]:
 
     NanoGPT へ問い合わせ直すのは、前回のあとに生成があったとき・枠のリセットの時刻を
     過ぎたとき・force のとき(いずれも最短の間隔は空ける)と、前回から時間が経ったとき。
-    問い合わせに失敗したら前回の値を返し、error に失敗の種類を入れる。
+    問い合わせに失敗したら前回の値を返し、error に失敗の種類を入れる。error は次に
+    読めるまで残す(間隔を空けるあいだに前回の値を返すときも、新しい値として扱わせない)。
     """
     global _snapshot, _snapshot_at, _snapshot_revision
-    global _snapshot_images, _snapshot_weighted_tokens
+    global _snapshot_images, _snapshot_weighted_tokens, _last_error
     if not nanogpt_configured():
         return {
             **_empty_usage(),
@@ -370,7 +374,6 @@ async def get_usage(*, force: bool = False) -> dict[str, Any]:
             and age >= NANOGPT_USAGE_MIN_INTERVAL_SECONDS
         )
     )
-    error: str | None = None
     if stale:
         from . import nanogpt_client
 
@@ -381,7 +384,7 @@ async def get_usage(*, force: bool = False) -> dict[str, Any]:
             payload = await nanogpt_client.fetch_usage()
         except nanogpt_client.NanoGPTError as exc:
             logger.warning("NanoGPT usage fetch failed: %s (%s)", exc.kind, exc)
-            error = exc.kind
+            _last_error = exc.kind
             if _snapshot is not None:
                 # 失敗を短い間隔で繰り返さない
                 _snapshot_at = now
@@ -391,13 +394,19 @@ async def get_usage(*, force: bool = False) -> dict[str, Any]:
             _snapshot_revision = revision
             _snapshot_images = images
             _snapshot_weighted_tokens = weighted_tokens
+            _last_error = None
 
     base = (
         _with_pending_spend(_snapshot)
         if _snapshot is not None
         else {**_empty_usage(), "fetched_at": None}
     )
-    return {**base, "configured": True, "error": error, "ledger": ledger_snapshot()}
+    return {
+        **base,
+        "configured": True,
+        "error": _last_error,
+        "ledger": ledger_snapshot(),
+    }
 
 
 def image_quota_exhausted(usage: dict[str, Any]) -> bool:

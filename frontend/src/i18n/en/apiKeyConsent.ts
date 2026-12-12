@@ -46,7 +46,7 @@ export const apiKeyConsent = {
     usageTextOnlyDesc:
       "Generates mood text, dialogue, story text and image prompts. Pictures are generated with NovelAI",
     usageAuxOnlyDesc:
-      "Used for auxiliary text generation other than the main text (planning, judging, converting to image tags, summaries and so on). The main text (story, feelings, replies) and pictures are not sent to NanoGPT",
+      "Used for auxiliary text generation other than the main text (planning, judging, converting to image tags, summaries and so on). The main text (story, feelings, replies) and pictures are generated with NovelAI, but earlier conversation and feelings text may be sent to NanoGPT for summaries and judgments (pictures are not sent)",
     declineAux: "Switch back to NovelAI",
     declineAuxNote:
       'Choosing "Switch back to NovelAI" sets the provider in the "Auxiliary text generation" setting back to "Keep NovelAI" and continues.',

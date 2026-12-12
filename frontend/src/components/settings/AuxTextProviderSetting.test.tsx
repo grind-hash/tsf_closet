@@ -378,9 +378,11 @@ describe("AuxTextProviderSetting", () => {
 
     fireEvent.click(await screen.findByRole("radio", { name: "NanoGPT" }));
     const dialog = screen.getByTestId("api-key-consent-nanogpt");
-    // 補助の生成にだけ使うことと、本文と絵は送らないことを伝える
+    // 補助の生成にだけ使うことと、要約・判定のために本文を送ることがあることを伝える
     expect(dialog.textContent).toContain("本文以外の補助の文章生成");
-    expect(dialog.textContent).toContain("本文と絵はNanoGPTへ送りません");
+    expect(dialog.textContent).toContain(
+      "会話や心境などの文章をNanoGPTへ送ることがあります",
+    );
     expect(dialog.textContent).not.toContain("立ち絵を生成します");
     expect(api.updateUserSettings).not.toHaveBeenCalled();
 

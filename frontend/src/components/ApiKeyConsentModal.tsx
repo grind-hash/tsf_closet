@@ -49,6 +49,16 @@ function useProviderText(provider: ApiKeyConsentProvider) {
       : t(`apiKeyConsent.${key}`);
 }
 
+/** Tab で移れる要素(ダイアログの中にフォーカスを閉じ込めるときに、端を決めるのに使う) */
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(",");
+
 /** 範囲に応じて出す用途。plan は利用状況・プランの取得で、どの範囲でも出す */
 function usageKinds(
   provider: ApiKeyConsentProvider,
@@ -188,6 +198,7 @@ export function ConsentModalFrame({
   const { t } = useTranslation();
   const [isVisible, setIsVisible] = useState(false);
   const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const consentButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -196,9 +207,36 @@ export function ConsentModalFrame({
     return () => clearTimeout(timer);
   }, []);
 
-  // 開いたら同意ボタンへフォーカスし、キーボード操作が背後の画面へ行かないようにする
+  // 開いたら同意ボタンへフォーカスし、開いているあいだは Tab の移動をダイアログの中に
+  // 閉じ込める(端で反対の端へ戻す)。ほかの方法で背後へ移ったフォーカスも同意ボタンへ戻す
   useEffect(() => {
     consentButtonRef.current?.focus();
+    const isInside = (node: EventTarget | null) =>
+      node instanceof Node && (dialogRef.current?.contains(node) ?? false);
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const items = Array.from(
+        dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((item) => !item.closest("[hidden]"));
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const atEdge = event.shiftKey ? active === first : active === last;
+      if (atEdge || !isInside(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    };
+    const handleFocusIn = (event: FocusEvent) => {
+      if (!isInside(event.target)) consentButtonRef.current?.focus();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", handleFocusIn);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", handleFocusIn);
+    };
   }, []);
 
   const handleConsent = () => {
@@ -218,6 +256,7 @@ export function ConsentModalFrame({
       data-testid={testId}
     >
       <div
+        ref={dialogRef}
         className="consent-modal"
         role="dialog"
         aria-modal="true"

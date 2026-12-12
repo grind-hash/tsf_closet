@@ -62,6 +62,9 @@ export default function ApiKeyConsentGate() {
     !consentCovers(novelaiConsent.grantedScope, novelaiScope);
   const nanogptScope = nanogpt.consentScope;
 
+  // 下の分岐はどれも同じ位置にダイアログを返す。1 枚目を閉じた直後に 2 枚目を出す流れ
+  // (補助の同意のあとの NovelAI の同意など)で、閉じた状態(透明でクリックを遮る)を
+  // 引き継がないよう、キーと範囲ごとに key を分けて作り直す
   if (
     novelaiRequired &&
     nanogpt.consentRequired &&
@@ -100,6 +103,7 @@ export default function ApiKeyConsentGate() {
     };
     return (
       <ApiKeyConsentModal
+        key="nanogpt:auxOnly"
         provider="nanogpt"
         scope="auxOnly"
         reconfirm={nanogpt.consentReconfirm}
@@ -114,6 +118,7 @@ export default function ApiKeyConsentGate() {
   if (nanogpt.consentRequired) {
     return (
       <ApiKeyConsentModal
+        key={`nanogpt:${nanogptScope ?? "all"}`}
         provider="nanogpt"
         scope={nanogptScope ?? "all"}
         reconfirm={nanogpt.consentReconfirm}
@@ -126,6 +131,7 @@ export default function ApiKeyConsentGate() {
   if (novelaiRequired) {
     return (
       <ApiKeyConsentModal
+        key={`novelai:${novelaiScope}`}
         provider="novelai"
         scope={novelaiScope}
         reconfirm={novelaiConsent.grantedScope !== null}

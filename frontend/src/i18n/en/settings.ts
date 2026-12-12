@@ -271,7 +271,6 @@ export const settings = {
     refresh: "Reload usage",
     refreshing: "Reloading…",
     refreshDone: "Numbers as of {{time}}.",
-    refreshFailed: "Could not reload. Please wait a moment and try again.",
     restartStep:
       "Restart TSF Closet and reload this page. Setup is finished when the status above says “The API key is set” or “Generating with NanoGPT”.",
     textModel: "Text model",

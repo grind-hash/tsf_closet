@@ -678,6 +678,34 @@ async def test_usage_failure_keeps_the_previous_values(
 
 
 @pytest.mark.asyncio
+async def test_usage_failure_is_reported_until_the_next_successful_fetch(
+    fake: FakeNanoGPT, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(nanogpt_usage.time, "monotonic", lambda: clock["now"])
+    await nanogpt_usage.get_usage()
+    fake.usage_status = 503
+    clock["now"] += 10
+    failed = await nanogpt_usage.get_usage(force=True)
+    assert failed["error"] == "http"
+    assert fake.count(USAGE_PATH) == 2
+
+    # 間隔を空けるあいだは問い合わせ直さないが、前回の値を新しい値として返さない
+    clock["now"] += 1
+    usage = await nanogpt_usage.get_usage(force=True)
+    assert fake.count(USAGE_PATH) == 2
+    assert usage["error"] == "http"
+    assert usage["daily_images"]["remaining"] == 92
+
+    # 読めたら失敗の印を外す
+    fake.usage_status = 200
+    clock["now"] += 6
+    usage = await nanogpt_usage.get_usage(force=True)
+    assert fake.count(USAGE_PATH) == 3
+    assert usage["error"] is None
+
+
+@pytest.mark.asyncio
 async def test_usage_without_key_and_with_missing_counters(
     fake: FakeNanoGPT, monkeypatch: pytest.MonkeyPatch
 ) -> None:
