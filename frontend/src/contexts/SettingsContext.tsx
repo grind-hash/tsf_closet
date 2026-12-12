@@ -12,6 +12,7 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from "react";
 import { fetchAnlasBalance } from "../apis/anlas";
 import {
@@ -52,6 +53,10 @@ import {
   type NanogptStatus,
   useNanogptStatus,
 } from "../hooks/useNanogptStatus";
+import {
+  type NovelaiConsentStatus,
+  useNovelaiConsent,
+} from "../hooks/useNovelaiConsent";
 import i18n from "../i18n";
 import type {
   AnlasBalance,
@@ -869,6 +874,13 @@ interface SettingsContextType {
   syncNanogptStatus: (data: UserSettingsResponse) => void;
   /** NanoGPT の利用状況・料金と、まとめて生成する前の確認 */
   nanogpt: NanogptStatus;
+  /** NovelAI の API キー利用の同意 */
+  novelaiConsent: NovelaiConsentStatus;
+  /**
+   * 文章と絵のプロバイダー(/health)とユーザー設定を読み込み終えたか(失敗も含む)。
+   * API キー利用の同意は、どのキーをどの範囲で使うかが分かってから出す
+   */
+  configLoaded: boolean;
   setHistoryLookbackTarget: (
     target: HistoryLookbackTarget,
     enabled: boolean,
@@ -1003,6 +1015,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           : null,
   );
 
+  const novelaiConsent = useNovelaiConsent();
+  const [providersLoaded, setProvidersLoaded] = useState(false);
+  const [userSettingsSettled, setUserSettingsSettled] = useState(false);
+  const configLoaded = providersLoaded && userSettingsSettled;
+
   // 初回ロード時にバックエンドから画像と文章のプロバイダーを取得
   useEffect(() => {
     const fetchImageProvider = async () => {
@@ -1025,6 +1042,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         console.warn("Failed to fetch image provider from /health:", error);
+      } finally {
+        setProvidersLoaded(true);
       }
     };
     fetchImageProvider();
@@ -1098,6 +1117,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         });
       } catch (error) {
         console.warn("Failed to fetch user settings from backend:", error);
+      } finally {
+        setUserSettingsSettled(true);
       }
     };
     loadUserSettings();
@@ -1902,6 +1923,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setAuxTextProvider,
       syncNanogptStatus,
       nanogpt,
+      novelaiConsent,
+      configLoaded,
       setHistoryLookbackTarget,
       memoryText: state.memoryText,
       setMemoryText,
@@ -1985,6 +2008,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setAuxTextProvider,
       syncNanogptStatus,
       nanogpt,
+      novelaiConsent,
+      configLoaded,
       setHistoryLookbackTarget,
       setMemoryText,
       loadMemoryText,

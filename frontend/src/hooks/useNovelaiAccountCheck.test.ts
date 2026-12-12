@@ -1,15 +1,19 @@
-import { act, renderHook } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { saveApiKeyConsent } from "../components/apiKeyConsentStorage";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useNovelaiAccountCheck } from "./useNovelaiAccountCheck";
 
+const api = vi.hoisted(() => ({ fetchAnlasBalance: vi.fn() }));
+
 vi.mock("../apis/anlas", () => ({
-  fetchAnlasBalance: vi.fn(async () => null),
+  fetchAnlasBalance: api.fetchAnlasBalance,
 }));
 
 function makeSettings() {
   return {
-    state: { nanogptTextInUse: true, userSettingsLoaded: true },
+    novelaiConsent: {
+      grantedScope: null as "all" | "imageOnly" | null,
+      accept: vi.fn(),
+    },
     setAnlasBalance: vi.fn(),
     setNovelaiTier: vi.fn(),
   };
@@ -23,83 +27,75 @@ vi.mock("../contexts/SettingsContext", () => ({
   useSettings: () => settings.value,
 }));
 
+const fetchMock = vi.fn();
+
 beforeEach(() => {
   settings.value = makeSettings();
   window.localStorage.clear();
-  // プランの確認(fetch)は通さない
-  window.localStorage.setItem("novelai_opus_confirmed", "true");
+  api.fetchAnlasBalance.mockReset();
+  api.fetchAnlasBalance.mockResolvedValue({ total: 100 });
+  fetchMock.mockReset();
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () => ({ tier: 1 }),
+  });
+  vi.stubGlobal("fetch", fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("useNovelaiAccountCheck", () => {
-  it("文章を NanoGPT で生成する構成では、絵だけの範囲で同意を確かめる", async () => {
-    const { result } = renderHook(() => useNovelaiAccountCheck());
-    await act(async () => {
-      await result.current.startCheck();
-    });
-    expect(result.current.showConsent).toBe(true);
-    expect(result.current.consentScope).toBe("imageOnly");
-    expect(result.current.consentReconfirm).toBe(false);
-  });
-
-  it("絵だけに同意したあとで NovelAI で文章も生成する構成になったら、同意を取り直す", async () => {
-    saveApiKeyConsent("novelai", "imageOnly");
+  it("同意が済むまでプランも残高も確かめず、同意したら 1 回だけ確かめる", async () => {
     const { result, rerender } = renderHook(() => useNovelaiAccountCheck());
     await act(async () => {
       await result.current.startCheck();
     });
-    expect(result.current.showConsent).toBe(false);
+    expect(api.fetchAnlasBalance).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
 
-    settings.value.state.nanogptTextInUse = false;
+    settings.value.novelaiConsent.grantedScope = "imageOnly";
     rerender();
-    expect(result.current.showConsent).toBe(true);
-    expect(result.current.consentScope).toBe("all");
-    expect(result.current.consentReconfirm).toBe(true);
+    await waitFor(() => expect(result.current.showWarning).toBe(true));
+    expect(api.fetchAnlasBalance).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith("/novelai/subscription");
+    expect(settings.value.setNovelaiTier).toHaveBeenCalledWith(1);
 
-    // 同意の画面が範囲を保存してから onConsent を呼ぶ
-    saveApiKeyConsent("novelai", "all");
-    await act(async () => {
-      await result.current.acceptConsent();
-    });
-    expect(result.current.showConsent).toBe(false);
-  });
-
-  it("構成を読み込む前と、確認を始める前は、範囲を判定しない", async () => {
-    saveApiKeyConsent("novelai", "imageOnly");
-    settings.value.state.nanogptTextInUse = false;
-    settings.value.state.userSettingsLoaded = false;
-    const { result, rerender } = renderHook(() => useNovelaiAccountCheck());
-    expect(result.current.showConsent).toBe(false);
-    await act(async () => {
-      await result.current.startCheck();
-    });
-    expect(result.current.showConsent).toBe(false);
-
-    settings.value.state.nanogptTextInUse = true;
-    settings.value.state.userSettingsLoaded = true;
+    // 範囲を広げて同意し直しても、確かめ直さない
+    settings.value.novelaiConsent.grantedScope = "all";
     rerender();
-    expect(result.current.showConsent).toBe(false);
+    await act(async () => {});
+    expect(api.fetchAnlasBalance).toHaveBeenCalledTimes(1);
   });
 
-  it("範囲を覚える前の同意は、文章も絵もの同意として読む", async () => {
-    window.localStorage.setItem("novelai_api_key_consent", "true");
-    settings.value.state.nanogptTextInUse = false;
+  it("同意済みなら、頼まれた時点で確かめる", async () => {
+    settings.value.novelaiConsent.grantedScope = "all";
     const { result } = renderHook(() => useNovelaiAccountCheck());
+    expect(api.fetchAnlasBalance).not.toHaveBeenCalled();
     await act(async () => {
       await result.current.startCheck();
     });
-    expect(result.current.showConsent).toBe(false);
+    await waitFor(() => expect(api.fetchAnlasBalance).toHaveBeenCalledTimes(1));
   });
 
-  it("取り直しを断ると、先へ進ませない", async () => {
-    saveApiKeyConsent("novelai", "imageOnly");
-    settings.value.state.nanogptTextInUse = false;
-    const { result } = renderHook(() => useNovelaiAccountCheck());
+  it("非 Opus の警告で続けると、次からはプランを確かめない", async () => {
+    settings.value.novelaiConsent.grantedScope = "all";
+    const first = renderHook(() => useNovelaiAccountCheck());
     await act(async () => {
-      await result.current.startCheck();
+      await first.result.current.startCheck();
     });
-    expect(result.current.showConsent).toBe(true);
-    act(() => result.current.declineConsent());
-    expect(result.current.showConsent).toBe(false);
-    expect(result.current.consentDeclined).toBe(true);
+    await waitFor(() => expect(first.result.current.showWarning).toBe(true));
+    act(() => first.result.current.continueWithoutOpus());
+    expect(first.result.current.showWarning).toBe(false);
+    first.unmount();
+
+    fetchMock.mockClear();
+    const second = renderHook(() => useNovelaiAccountCheck());
+    await act(async () => {
+      await second.result.current.startCheck();
+    });
+    await waitFor(() => expect(api.fetchAnlasBalance).toHaveBeenCalledTimes(2));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

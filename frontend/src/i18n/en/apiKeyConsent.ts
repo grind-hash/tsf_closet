@@ -20,6 +20,16 @@ export const apiKeyConsent = {
   noticeEnd: ".",
   decline: "Cancel",
   consent: "Agree & Continue",
+  // NovelAI と NanoGPT の同意をまとめて取るダイアログ
+  combined: {
+    intro:
+      "This app uses the NovelAI and NanoGPT API keys configured in config.env for the following purposes. Do you agree? Select a heading to see the details for each key.",
+    novelaiTitle: "What the NovelAI API key is used for",
+    nanogptTitle: "What the NanoGPT API key is used for",
+    summarySeparator: ", ",
+    safety:
+      "This app is open-source and designed to run on your local machine (localhost). Your API keys are never stored in the browser or sent anywhere other than their own services (NovelAI and NanoGPT).",
+  },
   // 前に同意した範囲より広く使う構成に変わったとき
   reconfirm:
     "The current setup uses this API key for more than you agreed to before, so please confirm again.",

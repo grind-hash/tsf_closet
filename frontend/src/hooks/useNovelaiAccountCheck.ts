@@ -1,11 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchAnlasBalance } from "../apis/anlas";
-import {
-  type ApiKeyConsentScope,
-  consentCovers,
-  hasApiKeyConsent,
-  readApiKeyConsentScope,
-} from "../components/apiKeyConsentStorage";
 import { useSettings } from "../contexts/SettingsContext";
 import type { NovelAISubscriptionResponse } from "../types";
 import { readStorageFlag, writeStorageFlag } from "../utils/storage";
@@ -14,49 +8,31 @@ import { readStorageFlag, writeStorageFlag } from "../utils/storage";
 const NOVELAI_OPUS_CONFIRMED_KEY = "novelai_opus_confirmed";
 
 export interface NovelaiAccountCheck {
-  /** 画像の生成元が NovelAI と分かった時点で呼ぶ。同意が無ければ同意ダイアログを出して待つ */
+  /**
+   * 画像の生成元が NovelAI と分かった時点で呼ぶ。API キー利用の同意が済んでいれば
+   * すぐに、済んでいなければ同意を待ってからプランを確かめる
+   */
   startCheck: () => Promise<void>;
   checking: boolean;
-  showConsent: boolean;
-  /** いまの構成で同意が要る範囲(文章を NanoGPT で生成する構成では絵だけ) */
-  consentScope: ApiKeyConsentScope;
-  /** 絵だけに同意したあとで NovelAI で文章も生成する構成に変わり、同意を取り直している */
-  consentReconfirm: boolean;
-  consentDeclined: boolean;
   showWarning: boolean;
-  acceptConsent: () => Promise<void>;
-  declineConsent: () => void;
   continueWithoutOpus: () => void;
   dismissWarning: () => void;
 }
 
 /**
- * NovelAI 利用時の確認(API キー利用の同意 → Anlas 残高とプランの取得、非 Opus の警告)。
+ * NovelAI 利用時の確認(Anlas 残高とプランの取得、非 Opus の警告)。
  * 結果は SettingsContext の anlasBalance / novelaiTier に入る。
- * ダイアログは NovelaiAccountModals で描く。
- * 同意は範囲つきで覚え、絵だけに同意したあとで NovelAI で文章も生成する構成に変わったら、
- * 構成を読み込んだ時点でもう一度確かめる。
+ * ダイアログは NovelaiAccountModals で描く。API キー利用の同意は ApiKeyConsentGate が
+ * アプリに 1 つだけ出すので、ここでは同意が済むのを待つ(範囲は問わない。プランと残高の
+ * 取得はどの範囲の同意にも含まれる)。
  */
 export function useNovelaiAccountCheck(): NovelaiAccountCheck {
-  const { state, setAnlasBalance, setNovelaiTier } = useSettings();
+  const { novelaiConsent, setAnlasBalance, setNovelaiTier } = useSettings();
   const [checking, setChecking] = useState(false);
-  const [showConsent, setShowConsent] = useState(false);
   const [started, setStarted] = useState(false);
-  const [grantedScope, setGrantedScope] = useState(() =>
-    readApiKeyConsentScope("novelai"),
-  );
-  // 文章を NanoGPT で生成する構成では、NovelAI のキーは絵にだけ使う
-  const consentScope: ApiKeyConsentScope = state.nanogptTextInUse
-    ? "imageOnly"
-    : "all";
-  // 構成(バックエンドのユーザー設定)を読み込む前は、範囲を判定しない
-  const consentReconfirm =
-    started &&
-    state.userSettingsLoaded &&
-    grantedScope !== null &&
-    !consentCovers(grantedScope, consentScope);
-  const [consentDeclined, setConsentDeclined] = useState(false);
   const [showWarning, setShowWarning] = useState(false);
+  const checkedRef = useRef(false);
+  const consentGiven = novelaiConsent.grantedScope !== null;
 
   const checkSubscription = useCallback(async () => {
     fetchAnlasBalance().then((balance) => {
@@ -88,27 +64,15 @@ export function useNovelaiAccountCheck(): NovelaiAccountCheck {
     }
   }, [setAnlasBalance, setNovelaiTier]);
 
+  // 確認を頼まれていて、同意が済んだら 1 回だけ確かめる
+  useEffect(() => {
+    if (!started || !consentGiven || checkedRef.current) return;
+    checkedRef.current = true;
+    void checkSubscription();
+  }, [started, consentGiven, checkSubscription]);
+
   const startCheck = useCallback(async () => {
     setStarted(true);
-    if (!hasApiKeyConsent("novelai")) {
-      setShowConsent(true);
-      return;
-    }
-    await checkSubscription();
-  }, [checkSubscription]);
-
-  const acceptConsent = useCallback(async () => {
-    // 同意の画面が保存した範囲を読み直す
-    setGrantedScope(readApiKeyConsentScope("novelai"));
-    // 範囲の取り直しだけのときは、プランはもう確かめてある
-    if (!showConsent) return;
-    setShowConsent(false);
-    await checkSubscription();
-  }, [checkSubscription, showConsent]);
-
-  const declineConsent = useCallback(() => {
-    setShowConsent(false);
-    setConsentDeclined(true);
   }, []);
 
   const continueWithoutOpus = useCallback(() => {
@@ -122,13 +86,7 @@ export function useNovelaiAccountCheck(): NovelaiAccountCheck {
   return {
     startCheck,
     checking,
-    showConsent: (showConsent || consentReconfirm) && !consentDeclined,
-    consentScope,
-    consentReconfirm: consentReconfirm && !showConsent,
-    consentDeclined,
     showWarning,
-    acceptConsent,
-    declineConsent,
     continueWithoutOpus,
     dismissWarning,
   };

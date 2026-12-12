@@ -21,7 +21,7 @@ import "@fontsource/roboto-mono/400.css";
 import "@fontsource/roboto-mono/500.css";
 import "@fontsource/roboto-mono/700.css";
 
-import NanoGptConsentGate from "./components/nanogpt/NanoGptConsentGate";
+import ApiKeyConsentGate from "./components/ApiKeyConsentGate";
 import ImageBatchConfirmHost from "./components/ui/ImageBatchConfirmHost";
 import { ChatProvider } from "./contexts/ChatContext";
 import { FavoritePromptProvider } from "./contexts/FavoritePromptContext";
@@ -55,7 +55,7 @@ createRoot(document.getElementById("root")!).render(
               <FavoritePromptProvider>
                 <App />
                 <ImageBatchConfirmHost />
-                <NanoGptConsentGate />
+                <ApiKeyConsentGate />
               </FavoritePromptProvider>
             </ChatProvider>
           </GameProvider>

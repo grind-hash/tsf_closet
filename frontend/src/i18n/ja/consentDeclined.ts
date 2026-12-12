@@ -4,6 +4,8 @@ export const consentDeclined = {
     "NovelAI機能を使用するにはAPIキー利用への同意が必要です。同意される場合は、ページを再読み込みしてください。",
   messageNanogpt:
     "NanoGPTで生成するにはAPIキー利用への同意が必要です。同意される場合は、ページを再読み込みしてください。",
+  messageBoth:
+    "NovelAIとNanoGPTで生成するにはAPIキー利用への同意が必要です。同意される場合は、ページを再読み込みしてください。",
   reload: "再読み込み",
   auxRevertedTitle: "補助の文章生成を NovelAI に戻しました",
   auxReverted:

@@ -125,7 +125,7 @@ export default function PromptExpanderControlBar() {
         return;
       }
       // API キーの利用同意前は生成しない（同意画面は背後のキー操作を止めないため、ここでも見る）
-      if (!hasApiKeyConsent()) return;
+      if (!hasApiKeyConsent("novelai", "all")) return;
       if (document.querySelector('[role="dialog"]')) return;
       event.preventDefault();
       if (canGenerate) void runGenerate();

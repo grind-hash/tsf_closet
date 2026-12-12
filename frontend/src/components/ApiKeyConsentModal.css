@@ -109,6 +109,95 @@
   font-size: 0.85rem;
 }
 
+/* まとめたダイアログの、キーごとの用途(見出しを押して開閉する) */
+.consent-modal__providers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.consent-modal__provider {
+  border: 1px solid var(--border-color, #333);
+  border-radius: 8px;
+  background: var(--surface-color, #2a2a3e);
+}
+
+.consent-modal__provider-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 16px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.consent-modal__provider-toggle:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.consent-modal__provider-toggle:focus-visible {
+  outline: 2px solid var(--accent-color, #6366f1);
+  outline-offset: 2px;
+}
+
+/* 閉じているときは右向き、開いているときは下向きの印 */
+.consent-modal__provider-chevron {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-right: 2px solid var(--text-secondary, #aaa);
+  border-bottom: 2px solid var(--text-secondary, #aaa);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+
+.consent-modal__provider.is-open .consent-modal__provider-chevron {
+  transform: rotate(45deg);
+}
+
+.consent-modal__provider-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.consent-modal__provider-heading strong {
+  color: var(--text-primary, #fff);
+  font-size: 0.95rem;
+}
+
+.consent-modal__provider-heading span {
+  color: var(--text-secondary, #aaa);
+  font-size: 0.85rem;
+}
+
+.consent-modal__provider-body {
+  padding: 0 12px 12px;
+}
+
+.consent-modal__provider-body .consent-modal__usage-list {
+  gap: 8px;
+  margin-bottom: 0;
+}
+
+.consent-modal__provider-body .consent-modal__usage-item {
+  background: var(--panel-background, #1e1e2e);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .consent-modal__provider-chevron {
+    transition: none;
+  }
+}
+
 .consent-modal__safety {
   display: flex;
   align-items: flex-start;
