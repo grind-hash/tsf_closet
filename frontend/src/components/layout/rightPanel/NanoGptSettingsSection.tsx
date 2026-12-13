@@ -56,6 +56,7 @@ export default function NanoGptSettingsSection({
             data={data}
             className="right-panel__select"
             testId="right-panel-nanogpt-image-model"
+            compact
           />
           <small className="right-panel__hint">
             {t("rightPanel.nanogptImageModelHint", {

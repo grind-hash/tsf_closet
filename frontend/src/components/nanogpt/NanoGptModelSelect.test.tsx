@@ -120,6 +120,48 @@ describe("NanoGPT のモデルの選択欄", () => {
     expect(screen.getByTestId("image").hasAttribute("disabled")).toBe(true);
   });
 
+  it("画像モデルの選択肢に、従量課金のときの 1 枚あたりの目安を添える", () => {
+    const data = dataWith("z-ai/glm-4.6");
+    data.models?.image_models.push(
+      { id: "chroma", label: "Chroma", usd_per_image: 0.0255, edit: false },
+      {
+        id: "qwen-image",
+        label: "Qwen Image",
+        usd_per_image: 0.02,
+        edit: true,
+      },
+      { id: "unknown", label: "Unknown", usd_per_image: 0, edit: false },
+    );
+    render(
+      <>
+        <NanoGptImageModelSelect data={data} className="" testId="full" />
+        <NanoGptImageModelSelect
+          data={data}
+          className=""
+          testId="compact"
+          compact
+        />
+      </>,
+    );
+    const labels = (testId: string) =>
+      Array.from(
+        screen.getByTestId(testId).querySelectorAll("option"),
+        (option) => option.textContent,
+      );
+    expect(labels("full")).toEqual([
+      "Chroma （既定） （従量課金なら 1 枚 約 $0.025）",
+      "Qwen Image （いまの絵を元に描き変え） （従量課金なら 1 枚 約 $0.020）",
+      // 単価を読めていないモデルには添えない
+      "Unknown",
+    ]);
+    // 狭い欄では閉じた表示の末尾が切れるので、金額をモデル名の直後に置く
+    expect(labels("compact")).toEqual([
+      "Chroma 約 $0.025/枚 （既定）",
+      "Qwen Image 約 $0.020/枚 （いまの絵を元に描き変え）",
+      "Unknown",
+    ]);
+  });
+
   it("一覧を読めなかったときは知らせ、ボタンで読み直せる", () => {
     const data: NanogptSettingsData = {
       ...dataWith("z-ai/glm-4.6"),

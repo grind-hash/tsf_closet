@@ -179,3 +179,10 @@ export function formatNanogptUsd(value: number): string {
   const digits = amount === 0 || amount >= 0.1 ? 2 : 4;
   return `$${amount.toFixed(digits)}`;
 }
+
+/** 1 枚あたりなどの単価(USD)を書く。目安なので 0.1 ドル未満は有効数字 2 桁にする */
+export function formatNanogptUnitUsd(value: number): string {
+  const amount = Number.isFinite(value) ? Math.max(0, value) : 0;
+  if (amount === 0 || amount >= 0.1) return `$${amount.toFixed(2)}`;
+  return `$${amount.toPrecision(2)}`;
+}

@@ -5,6 +5,7 @@ import {
   clearNanogptCost,
   EMPTY_NANOGPT_COST_TOTALS,
   formatNanogptResetTime,
+  formatNanogptUnitUsd,
   formatNanogptUsd,
   formatTokenCount,
   nanogptImageQuotaExhausted,
@@ -199,5 +200,17 @@ describe("formatNanogptUsd", () => {
     expect(formatNanogptUsd(0.0028)).toBe("$0.0028");
     expect(formatNanogptUsd(0.12)).toBe("$0.12");
     expect(formatNanogptUsd(3.456)).toBe("$3.46");
+  });
+});
+
+describe("formatNanogptUnitUsd", () => {
+  it("1 枚あたりの単価は有効数字 2 桁の目安にする", () => {
+    expect(formatNanogptUnitUsd(0.0255)).toBe("$0.025");
+    expect(formatNanogptUnitUsd(0.0153)).toBe("$0.015");
+    expect(formatNanogptUnitUsd(0.0119)).toBe("$0.012");
+    expect(formatNanogptUnitUsd(0.02)).toBe("$0.020");
+    expect(formatNanogptUnitUsd(0.125)).toBe("$0.13");
+    expect(formatNanogptUnitUsd(0)).toBe("$0.00");
+    expect(formatNanogptUnitUsd(Number.NaN)).toBe("$0.00");
   });
 });
