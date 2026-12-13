@@ -1,7 +1,7 @@
 """049_adventure_relative_image_paths（Adventure の画像パスを data 相対へ書き直す）の検証。
 
 048 まで上げた一時 SQLite に旧形式（絶対パス）の行を入れ、head まで上げて確かめる。
-alembic.ini は読ませない（env.py の fileConfig が既存のロガーを止め、caplog のテストに響くため）。
+Alembic の呼び出しは tests/support/alembic_runner.py を使う。
 """
 
 from __future__ import annotations
@@ -13,12 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from alembic import command
-from alembic.config import Config
 
-from gateway.settings.config import settings
+from tests.support.alembic_runner import upgrade_database
 
-BACKEND_DIR = Path(__file__).resolve().parents[2]
 BEFORE_REVISION = "048_raise_history_lookback_default"
 
 WINDOWS_DIR = "C:\\Users\\user\\Desktop\\tsf_closet_v0.12.0_novelai\\backend\\data"
@@ -32,12 +29,6 @@ def _windows(run_id: str, name: str) -> str:
 
 def _posix(run_id: str, name: str) -> str:
     return f"{POSIX_DIR}/adventure_images/{run_id}/{name}"
-
-
-def _alembic_config() -> Config:
-    config = Config()
-    config.set_main_option("script_location", str(BACKEND_DIR / "migrations"))
-    return config
 
 
 def _insert(conn: sqlite3.Connection, table: str, values: dict[str, Any]) -> None:
@@ -66,8 +57,7 @@ def _row(conn: sqlite3.Connection, table: str, row_id: str) -> sqlite3.Row:
 @pytest.fixture
 def migrated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     db_path = tmp_path / "adventure_paths.sqlite"
-    monkeypatch.setattr(settings, "database_path", db_path)
-    command.upgrade(_alembic_config(), BEFORE_REVISION)
+    upgrade_database(db_path, monkeypatch, BEFORE_REVISION)
 
     win_state = {
         "opening_image_path": _windows("run-win", "initial.png"),
@@ -145,7 +135,7 @@ def migrated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         )
         conn.commit()
 
-    command.upgrade(_alembic_config(), "head")
+    upgrade_database(db_path, monkeypatch)
     return db_path
 
 
