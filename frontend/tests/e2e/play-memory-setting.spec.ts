@@ -1,7 +1,5 @@
 import { expect, test } from "@playwright/test";
 
-const APP_URL = "http://127.0.0.1:3000";
-
 test("プレイメモを有効化すると右パネルに専用欄を表示する", async ({ page }) => {
   await page.addInitScript(() => {
     if (!window.sessionStorage.getItem("play_memory_test_initialized")) {
@@ -14,7 +12,7 @@ test("プレイメモを有効化すると右パネルに専用欄を表示す�
     await route.fulfill({ status: 200, json: { characters: [] } });
   });
 
-  await page.goto(APP_URL);
+  await page.goto("/");
   await page.locator(".backdrop").first().waitFor({ state: "hidden" });
   const closeError = page.getByRole("button", { name: /^(閉じる|Close)$/i });
   if (await closeError.isVisible()) {
@@ -49,7 +47,7 @@ test("プレイメモを有効化すると右パネルに専用欄を表示す�
     )
     .toBe(true);
 
-  await page.goto(`${APP_URL}/play`);
+  await page.goto("/play");
   await page.getByRole("button", { name: /パネルを開く|Open panel/i }).click();
 
   await expect(

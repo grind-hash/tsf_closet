@@ -50,6 +50,8 @@ data/
 !backend/gateway/data/
 *.sqlite
 *.db
+# マイグレーション検証用の配布版 DB スナップショット(backend/tests/integration/test_migrations.py)は含める
+!backend/tests/fixtures/migrations/*.sqlite
 
 # サロンの効果音は再配布できない素材なので、リポジトリには含めない。
 # 開発者の手元に置き、ポータブル版の zip(scripts/build_portable.ps1)にだけ同梱する

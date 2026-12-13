@@ -700,6 +700,20 @@ cd frontend
 npx prettier --check ../README.md ../README_en.md
 ```
 
+### Running E2E against the portable build
+
+E2E tests target the dev server (`http://localhost:3000`) by default. Set the `E2E_BASE_URL` environment variable to run them against the portable build instead (`start.bat` serves it at `http://127.0.0.1:8000`).
+
+```powershell
+# Start the portable build with start.bat first
+cd frontend
+$env:E2E_BASE_URL = "http://127.0.0.1:8000"
+npm run e2e:test
+Remove-Item Env:E2E_BASE_URL
+```
+
+Tests that do not mock the API (such as `regression-core-flow.spec.ts`) call the real APIs configured in the portable build's `config.env` and write to its `backend\data\`. Point them at a copy of the portable build extracted to a separate folder, and narrow the run to specific files with `npm run e2e:test -- tests/e2e/<file name>`.
+
 ### Migrations
 
 ```powershell
