@@ -31,7 +31,7 @@ export const rightPanel = {
   novelaiSettingsUnavailable:
     "NovelAI image settings such as the direct prompt, the negative prompt and precise reference images are available when NovelAI draws the images.",
   nanogptImageModelHint:
-    "Only {{model}} can redraw from the current image. The other models read the current image to write the prompt for the next one. How adult content is handled depends on the model.",
+    "Only {{model}} can redraw from the current image. The other models read the current image to write the prompt for the next one. How adult content is handled depends on the model. The prices in the list are pay-as-you-go estimates; nothing is charged within your subscription allowance.",
   directPrompt: "Direct Prompt:",
   directPromptPlaceholder: "e.g. maid headdress, frills, white apron",
   directPromptHint: "Additional generation tags (high priority)",

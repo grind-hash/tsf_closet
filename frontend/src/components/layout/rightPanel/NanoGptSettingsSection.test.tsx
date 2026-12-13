@@ -129,7 +129,10 @@ describe("NanoGptSettingsSection", () => {
     ).toEqual(["GLM 5.4 （既定） （入力 2 倍）", "GLM 4.6"]);
     expect(
       Array.from(imageSelect().options).map((option) => option.textContent),
-    ).toEqual(["Chroma （既定）", "Qwen Image （いまの絵を元に描き変え）"]);
+    ).toEqual([
+      "Chroma 約 $0.010/枚 （既定）",
+      "Qwen Image 約 $0.020/枚 （いまの絵を元に描き変え）",
+    ]);
     // 枠の減り方と、描き変えられるモデルを欄のそばで伝える
     const section = screen.getByTestId("right-panel-nanogpt");
     expect(section.textContent).toContain(
@@ -137,6 +140,9 @@ describe("NanoGptSettingsSection", () => {
     );
     expect(section.textContent).toContain(
       "いまの絵を元に描き変えられるのは Qwen Image だけです。",
+    );
+    expect(section.textContent).toContain(
+      "選択肢の料金は従量課金のときの目安で、サブスクリプションの枠の中なら請求されません。",
     );
     expect(section.textContent).toContain("次の生成から使います");
     // NovelAI 画像設定の欄が出ない理由を添える

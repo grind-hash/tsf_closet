@@ -5,6 +5,7 @@
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../contexts/SettingsContext";
 import type { NanogptSettingsData } from "../../hooks/useNanogptSettings";
+import { formatNanogptUnitUsd } from "../../utils/nanogptUsage";
 
 interface NanoGptModelSelectProps {
   data: NanogptSettingsData;
@@ -66,7 +67,11 @@ export function NanoGptImageModelSelect({
   data,
   className,
   testId,
-}: NanoGptModelSelectProps) {
+  compact = false,
+}: NanoGptModelSelectProps & {
+  /** 幅の狭い場所(右パネル・サロンの設定)向けに、1 枚あたりの料金を短く書きモデル名の直後に置く */
+  compact?: boolean;
+}) {
   const { t } = useTranslation();
   const models = data.models?.image_models ?? [];
 
@@ -84,19 +89,33 @@ export function NanoGptImageModelSelect({
       {models.length === 0 && (
         <option value={data.imageModel ?? ""}>{data.imageModel ?? ""}</option>
       )}
-      {models.map((model) => (
-        <option key={model.id} value={model.id}>
-          {[
-            model.label,
-            model.id === data.models?.default_image_model
-              ? t("settings.nanogpt.defaultMark")
-              : "",
-            model.edit ? t("settings.nanogpt.editMark") : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-        </option>
-      ))}
+      {models.map((model) => {
+        const marks = [
+          model.id === data.models?.default_image_model
+            ? t("settings.nanogpt.defaultMark")
+            : "",
+          model.edit ? t("settings.nanogpt.editMark") : "",
+        ];
+        // サブスクリプションの枠の中なら請求されないので、従量課金のときの目安として添える
+        const price =
+          model.usd_per_image > 0
+            ? t(
+                compact
+                  ? "settings.nanogpt.pricePerImageShort"
+                  : "settings.nanogpt.pricePerImage",
+                { amount: formatNanogptUnitUsd(model.usd_per_image) },
+              )
+            : "";
+        // 狭い欄では閉じた表示の末尾が切れるため、金額が途中で切れないようモデル名の直後に置く
+        const parts = compact
+          ? [model.label, price, ...marks]
+          : [model.label, ...marks, price];
+        return (
+          <option key={model.id} value={model.id}>
+            {parts.filter(Boolean).join(" ")}
+          </option>
+        );
+      })}
     </select>
   );
 }

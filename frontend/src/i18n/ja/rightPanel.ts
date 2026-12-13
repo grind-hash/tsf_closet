@@ -31,7 +31,7 @@ export const rightPanel = {
   novelaiSettingsUnavailable:
     "直接プロンプト・ネガティブプロンプト・精密参照画像などの「NovelAI 画像設定」は、NovelAI で絵を描く構成で使えます。",
   nanogptImageModelHint:
-    "いまの絵を元に描き変えられるのは {{model}} だけです。ほかのモデルは、いまの絵を読んで次の絵のプロンプトを作ります。成人向けの扱いはモデルによって違います。",
+    "いまの絵を元に描き変えられるのは {{model}} だけです。ほかのモデルは、いまの絵を読んで次の絵のプロンプトを作ります。成人向けの扱いはモデルによって違います。選択肢の料金は従量課金のときの目安で、サブスクリプションの枠の中なら請求されません。",
   directPrompt: "直接プロンプト:",
   directPromptPlaceholder: "例: maid headdress, frills, white apron",
   directPromptHint: "画像生成に追加するタグ（優先度高）",

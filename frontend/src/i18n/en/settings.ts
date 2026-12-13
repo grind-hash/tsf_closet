@@ -288,8 +288,10 @@ export const settings = {
     imageModel: "Image model",
     imageModelDesc: "The model that draws pictures on NanoGPT.",
     editMark: "(edits the current picture)",
+    pricePerImage: "(pay-as-you-go: about {{amount}}/image)",
+    pricePerImageShort: "~{{amount}}/image",
     imageModelNote:
-      "Only {{model}} can redraw from the current picture, and attaching a costume image works only with {{model}}. The other models draw from the prompt every time, and normal play reads the current picture to write the next prompt. Expression variants are drawn with {{model}} whichever model you choose. How adult content is handled depends on the model.",
+      "Only {{model}} can redraw from the current picture, and attaching a costume image works only with {{model}}. The other models draw from the prompt every time, and normal play reads the current picture to write the next prompt. Expression variants are drawn with {{model}} whichever model you choose. How adult content is handled depends on the model. The prices in the list are pay-as-you-go estimates; nothing is charged within your subscription allowance.",
     notInUse:
       "The current setup does not generate with NanoGPT, so this setting has no effect.",
     imageNotInUse:
