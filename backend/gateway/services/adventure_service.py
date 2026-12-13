@@ -191,7 +191,7 @@ from .identity_signature import (
     signature_from_tags,
 )
 from .image_generation import image_service
-from .image_paths import resolve_stored_image_path
+from .image_paths import resolve_stored_image_path, stored_image_path
 from .litellm_client import LiteLLMClientError
 from .llm_json import (
     SECTION_MARKER,
@@ -1955,9 +1955,9 @@ def _json_load(value: str, fallback: Any) -> Any:
 def _stored_image(raw: Any) -> Path | None:
     """run / state に保存した画像パスを実ファイルへ解決する。
 
-    保存値は生成時の絶対パスのため、旧バージョンのフォルダから data を
-    引き継いだ run では旧フォルダを指したままになる。その場合も現在の
-    adventure_images 配下の同名ファイルへ付け替えて返す。見つからなければ None。
+    保存値は data 相対（stored_image_path）。旧データの絶対パスが旧フォルダを
+    指したままでも、現在の adventure_images 配下の同名ファイルへ付け替えて返す。
+    見つからなければ None。
     """
     text = str(raw or "").strip()
     if not text:
@@ -4419,7 +4419,7 @@ The objective must name a concrete target and an observable end condition that c
             "scenario_template_id": source.scenario_template_id,
             "replayed_from_run_id": request.replay_run_id,
             "scenario_capabilities": start_state,
-            "opening_image_path": str(initial_path),
+            "opening_image_path": stored_image_path(initial_path),
             # 開幕の生成結果から決まる項目(見た目・本文・選択肢・BGM)
             **opening_fields,
             # 精密参照はユーザー明示ONのみ。未設定・旧runはOFF扱い。
@@ -4474,7 +4474,7 @@ The objective must name a concrete target and an observable end condition that c
                 identity_tags_only(romance.partner_appearance)
             )
             if partner_reference_path is not None:
-                state["partner_image_path"] = str(partner_reference_path)
+                state["partner_image_path"] = stored_image_path(partner_reference_path)
         if authored_scene_tags:
             state["authored_scene_tags"] = authored_scene_tags
         if template:
@@ -4522,8 +4522,8 @@ The objective must name a concrete target and an observable end condition that c
             constraints_json=json.dumps(definition.constraints, ensure_ascii=False),
             snapshot_json=json.dumps(snapshot, ensure_ascii=False),
             state_json=json.dumps(state, ensure_ascii=False),
-            current_image_path=str(initial_path),
-            initial_image_path=str(initial_path),
+            current_image_path=stored_image_path(initial_path),
+            initial_image_path=stored_image_path(initial_path),
             status="active",
             max_turns=definition.max_turns,
             language=language,
@@ -7019,7 +7019,9 @@ The objective must name a concrete target and an observable end condition that c
         # このターンで生成した攻略対象立ち絵を state と state_delta に反映する。
         # 生成ヘルパのDB保存はこの後の全stateコミットで上書きされるため必須
         if artifacts.partner_sprite_path is not None:
-            next_state["partner_portrait_path"] = str(artifacts.partner_sprite_path)
+            next_state["partner_portrait_path"] = stored_image_path(
+                artifacts.partner_sprite_path
+            )
         if romance_sim is not None:
             # state_delta は全 state なので、書かないと前手番の値が残る。
             # None は「記録なし」として FE が理由未記録の文言に倒す
@@ -7028,7 +7030,9 @@ The objective must name a concrete target and an observable end condition that c
         if artifacts.background_cache is not None:
             next_state["background_cache"] = artifacts.background_cache
         if artifacts.background_path is not None:
-            next_state["background_image_path"] = str(artifacts.background_path)
+            next_state["background_image_path"] = stored_image_path(
+                artifacts.background_path
+            )
         # NovelAI で描く操作を待つ絵。前の手番の残りは持ち越さない
         next_state["pending_images"] = artifacts.pending_images
 
@@ -7038,14 +7042,14 @@ The objective must name a concrete target and an observable end condition that c
             phase == "image_generation" for phase, _ in artifacts.failures
         )
         if artifacts.image_path is not None:
-            turn_image_path = str(artifacts.image_path)
+            turn_image_path = stored_image_path(artifacts.image_path)
             image_status = "completed"
         else:
             turn_image_path = run.current_image_path
             image_status = "failed" if image_failed else "not_requested"
 
         if artifacts.portrait_path is not None:
-            turn_portrait_path = str(artifacts.portrait_path)
+            turn_portrait_path = stored_image_path(artifacts.portrait_path)
             portrait_status = "completed"
         else:
             turn_portrait_path = getattr(run, "portrait_image_path", None)
@@ -7774,7 +7778,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                     persisted_turn = await db.get(AdventureTurn, latest_turn.id)
                     if persisted_turn is not None:
                         delta = _json_load(persisted_turn.state_delta_json, {})
-                        delta["partner_portrait_path"] = str(partner_path)
+                        delta["partner_portrait_path"] = stored_image_path(partner_path)
                         delta["partner_portrait_status"] = PARTNER_PORTRAIT_GENERATED
                         persisted_turn.state_delta_json = json.dumps(
                             delta, ensure_ascii=False
@@ -8030,7 +8034,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             persisted_run = await db.get(AdventureRun, run.id)
             if persisted_run is None:
                 raise AdventureError("run_not_found", "アドベンチャーが見つかりません")
-            persisted_run.current_image_path = str(image_path)
+            persisted_run.current_image_path = stored_image_path(image_path)
             persisted_run.updated_at = datetime.now()
             persisted_state = _json_load(persisted_run.state_json, {})
             # 決定論変換後ではなく LLM 出力を保存する（_prepare_image_prompt 参照）
@@ -8038,12 +8042,12 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                 raw_image_prompt
             )
             if effective_turn_number == 0:
-                persisted_state["opening_image_path"] = str(image_path)
+                persisted_state["opening_image_path"] = stored_image_path(image_path)
             persisted_run.state_json = json.dumps(persisted_state, ensure_ascii=False)
             if effective_turn_id:
                 persisted_turn = await db.get(AdventureTurn, effective_turn_id)
                 if persisted_turn and persisted_turn.run_id == run.id:
-                    persisted_turn.image_path = str(image_path)
+                    persisted_turn.image_path = stored_image_path(image_path)
                     persisted_turn.image_status = "completed"
             await db.commit()
         return image_path, effective_turn_id
@@ -8319,7 +8323,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             persisted_run = await db.get(AdventureRun, run.id)
             if persisted_run is None:
                 raise AdventureError("run_not_found", "アドベンチャーが見つかりません")
-            persisted_run.background_image_path = str(background_path)
+            persisted_run.background_image_path = stored_image_path(background_path)
             persisted_run.updated_at = datetime.now()
             await db.commit()
         return background_path
@@ -8352,11 +8356,15 @@ All values must be concise English comma-separated tags. scene_tags contains onl
         if cached_name:
             cached_path = self._images_dir / run_id / Path(str(cached_name)).name
             if cached_path.is_file():
-                if str(run.background_image_path or "") != str(cached_path):
+                if stored_image_path(
+                    run.background_image_path or ""
+                ) != stored_image_path(cached_path):
                     async with async_session_factory() as db:
                         persisted_run = await db.get(AdventureRun, run_id)
                         if persisted_run is not None:
-                            persisted_run.background_image_path = str(cached_path)
+                            persisted_run.background_image_path = stored_image_path(
+                                cached_path
+                            )
                             persisted_run.updated_at = datetime.now()
                             await db.commit()
                 return cached_path, cache
@@ -8537,7 +8545,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             persisted_run = await db.get(AdventureRun, run.id)
             if persisted_run is None:
                 raise AdventureError("run_not_found", "アドベンチャーが見つかりません")
-            persisted_run.portrait_image_path = str(portrait_path)
+            persisted_run.portrait_image_path = stored_image_path(portrait_path)
             persisted_run.updated_at = datetime.now()
             persisted_state = _json_load(persisted_run.state_json, {})
             # 決定論変換後ではなく LLM 出力を保存する（_prepare_image_prompt 参照）
@@ -8545,12 +8553,16 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                 raw_image_prompt
             )
             if effective_turn_number == 0:
-                persisted_state["opening_portrait_path"] = str(portrait_path)
+                persisted_state["opening_portrait_path"] = stored_image_path(
+                    portrait_path
+                )
             persisted_run.state_json = json.dumps(persisted_state, ensure_ascii=False)
             if effective_turn_id:
                 persisted_turn = await db.get(AdventureTurn, effective_turn_id)
                 if persisted_turn and persisted_turn.run_id == run.id:
-                    persisted_turn.portrait_image_path = str(portrait_path)
+                    persisted_turn.portrait_image_path = stored_image_path(
+                        portrait_path
+                    )
                     persisted_turn.portrait_status = "completed"
             await db.commit()
         return portrait_path, effective_turn_id
@@ -8669,13 +8681,15 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             if persisted_run is None:
                 raise AdventureError("run_not_found", "アドベンチャーが見つかりません")
             persisted_state = _json_load(persisted_run.state_json, {})
-            persisted_state["partner_portrait_path"] = str(partner_path)
+            persisted_state["partner_portrait_path"] = stored_image_path(partner_path)
             # ↻(手番外の描き直し)で run の記録も「描いた」に戻す。stream_turn 経由は
             # 最終コミットが同値で上書きする
             persisted_state["partner_portrait_status"] = PARTNER_PORTRAIT_GENERATED
             if turn_number == 0:
                 # 開幕フレーム表示用に、開幕時の1枚は別キーでも保持する
-                persisted_state["opening_partner_portrait_path"] = str(partner_path)
+                persisted_state["opening_partner_portrait_path"] = stored_image_path(
+                    partner_path
+                )
             persisted_run.state_json = json.dumps(persisted_state, ensure_ascii=False)
             persisted_run.updated_at = datetime.now()
             await db.commit()
@@ -8853,12 +8867,16 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                         raise AdventureError(
                             "run_not_found", "アドベンチャーが見つかりません"
                         )
-                    persisted_run.current_image_path = str(background_path)
+                    persisted_run.current_image_path = stored_image_path(
+                        background_path
+                    )
                     if seeded_background_cache is not None:
                         # 開幕背景を現在地キーで登録し、手番1の描き直しを防ぐ
                         persisted_state = _json_load(persisted_run.state_json, {})
                         persisted_state["background_cache"] = seeded_background_cache
-                        persisted_state["background_image_path"] = str(background_path)
+                        persisted_state["background_image_path"] = stored_image_path(
+                            background_path
+                        )
                         persisted_run.state_json = json.dumps(
                             persisted_state, ensure_ascii=False
                         )
@@ -9145,7 +9163,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                 # 描き置きの背景へ差し替わった(run の背景は差し替え済み)
                 background_path, background_cache = payload
                 updates["background_cache"] = background_cache
-                updates["background_image_path"] = str(background_path)
+                updates["background_image_path"] = stored_image_path(background_path)
         updates["pending_images"] = new_plan
 
         async with self._persist_locks[run.id], async_session_factory() as db:
@@ -9263,7 +9281,7 @@ All values must be concise English comma-separated tags. scene_tags contains onl
                 extra = (
                     {}
                     if "composite" in _pending_image_steps({"pending_images": plan})
-                    else {"current_image_path": str(path)}
+                    else {"current_image_path": stored_image_path(path)}
                 )
                 return "background_image", path, extra
             if opening:
@@ -9278,9 +9296,12 @@ All values must be concise English comma-separated tags. scene_tags contains onl
             if ensured is None:
                 return "background_image", None, {}
             path, cache = ensured
-            extra = {"background_cache": cache, "background_image_path": str(path)}
+            extra = {
+                "background_cache": cache,
+                "background_image_path": stored_image_path(path),
+            }
             if opening and "composite" not in plan.get("steps", []):
-                extra["current_image_path"] = str(path)
+                extra["current_image_path"] = stored_image_path(path)
             return "background_image", path, extra
         if step == "portrait":
             path, _ = await self._generate_portrait_unlocked(

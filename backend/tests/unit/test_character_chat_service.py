@@ -1405,6 +1405,39 @@ async def test_adventure_thread_defaults_to_partner_portrait_when_not_composite(
 
 
 @pytest.mark.asyncio
+async def test_adventure_thread_keeps_portrait_for_image_saved_in_old_folder(
+    service: CharacterChatService, isolated_db, tmp_path: Path
+) -> None:
+    """旧フォルダの絶対パスで控えた元画像でも、同じ画像なら姿を写し直さない。"""
+    await _seed_run(isolated_db.async_factory, tmp_path, composite=True)
+    thread = await service.get_or_create_adventure_thread("run-1")
+    # 控えは data 相対で保存する
+    assert (
+        thread["appearance"]["source"]["adventure_image"]
+        == "adventure_images/run-1/scene-1.png"
+    )
+    async with isolated_db.async_factory() as db:
+        row = await db.get(CharacterChatThread, thread["id"])
+        appearance = json.loads(row.appearance_json)
+        appearance["source"]["adventure_image"] = (
+            "C:\\Users\\user\\Desktop\\tsf_closet_v0.12.0\\backend\\data"
+            "\\adventure_images\\run-1\\scene-1.png"
+        )
+        row.appearance_json = json.dumps(appearance, ensure_ascii=False)
+        portrait_before = row.portrait_path
+        await db.commit()
+    copies_before = sorted((service._images_dir / thread["id"]).glob("source-*.png"))
+
+    await service.get_or_create_adventure_thread("run-1")
+
+    copies_after = sorted((service._images_dir / thread["id"]).glob("source-*.png"))
+    assert copies_after == copies_before
+    async with isolated_db.async_factory() as db:
+        row = await db.get(CharacterChatThread, thread["id"])
+        assert row.portrait_path == portrait_before
+
+
+@pytest.mark.asyncio
 async def test_adventure_appearance_modes_and_reset(
     service: CharacterChatService, isolated_db, tmp_path: Path, monkeypatch
 ) -> None:
