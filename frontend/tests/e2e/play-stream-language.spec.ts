@@ -27,10 +27,10 @@ test("play stream request includes selected language", async ({ page }) => {
     });
   });
 
-  await page.goto("http://localhost:3000/settings");
+  await page.goto("/settings");
   await page.getByRole("radio", { name: "English" }).check();
 
-  await page.goto("http://localhost:3000/play");
+  await page.goto("/play");
   await page.locator(".backdrop").first().waitFor({ state: "hidden" });
 
   const startButton = page.locator(".welcome-screen__start-btn");

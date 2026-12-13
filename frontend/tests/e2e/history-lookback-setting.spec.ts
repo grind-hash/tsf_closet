@@ -11,8 +11,6 @@
 
 import { expect, test } from "@playwright/test";
 
-const APP_URL = "http://localhost:3000";
-
 test.describe("history lookback count setting", () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
@@ -23,7 +21,7 @@ test.describe("history lookback count setting", () => {
   test("select targets with backward-compatible defaults and persist them", async ({
     page,
   }) => {
-    await page.goto(APP_URL);
+    await page.goto("/");
     await page.locator(".backdrop").first().waitFor({ state: "hidden" });
     await page
       .getByRole("button", { name: /設定|Settings/i })
@@ -93,7 +91,7 @@ test.describe("history lookback count setting", () => {
       }
     });
 
-    await page.goto(APP_URL);
+    await page.goto("/");
     await page.locator(".backdrop").first().waitFor({ state: "hidden" });
 
     await page
@@ -119,7 +117,7 @@ test.describe("history lookback count setting", () => {
   });
 
   test("clamp out-of-range input", async ({ page }) => {
-    await page.goto(APP_URL);
+    await page.goto("/");
     await page.locator(".backdrop").first().waitFor({ state: "hidden" });
     await page
       .getByRole("button", { name: /設定|Settings/i })
@@ -234,7 +232,7 @@ test.describe("history lookback count setting", () => {
     const sendInstruction = async (
       instructionType: "action" | "conversation" | "dress_up" | "reality_alter",
     ) => {
-      await page.goto(`${APP_URL}/play/${sessionId}`);
+      await page.goto(`/play/${sessionId}`);
       await expect(page.locator(".game-play-screen")).toBeVisible();
       await page.locator(".backdrop").first().waitFor({ state: "hidden" });
       await page
@@ -273,7 +271,7 @@ test.describe("history lookback count setting", () => {
     );
     expect(chatFlags).toEqual([true]);
 
-    await page.goto(`${APP_URL}/play/${sessionId}`);
+    await page.goto(`/play/${sessionId}`);
     await expect(page.locator(".game-play-screen")).toBeVisible();
     await page.locator(".backdrop").first().waitFor({ state: "hidden" });
     await page

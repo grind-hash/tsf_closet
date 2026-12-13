@@ -697,6 +697,20 @@ cd frontend
 npx prettier --check ../README.md ../README_en.md
 ```
 
+### E2E を配布版に向けて流す
+
+E2E の接続先は既定で開発サーバー（`http://localhost:3000`）です。環境変数 `E2E_BASE_URL` を指定すると、配布版（`start.bat` で起動すると `http://127.0.0.1:8000`）に向けて流せます。
+
+```powershell
+# 配布版を start.bat で起動してから実行する
+cd frontend
+$env:E2E_BASE_URL = "http://127.0.0.1:8000"
+npm run e2e:test
+Remove-Item Env:E2E_BASE_URL
+```
+
+API をモックしていないテスト（`regression-core-flow.spec.ts` など）は、配布版の `config.env` の API を実際に呼び、配布版の `backend\data\` にも書き込みます。確認用に別フォルダへ展開した配布版に向け、`npm run e2e:test -- tests/e2e/<ファイル名>` のように流すテストを絞ってください。
+
 ### マイグレーション
 
 ```powershell

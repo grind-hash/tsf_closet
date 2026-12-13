@@ -1,6 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
 
-const APP_URL = "http://127.0.0.1:3000";
 const SESSION_ID = "77777777-7777-4777-8777-777777777777";
 
 /** 設定を開き、新しい設定画面の「画像生成」のカテゴリを選ぶ */
@@ -66,7 +65,7 @@ test("衣装レイヤー設定を保存し右パネルへ同期する", async ({
     });
   });
 
-  await page.goto(APP_URL);
+  await page.goto("/");
   await page.locator(".backdrop").first().waitFor({ state: "hidden" });
   const closeError = page.getByRole("button", { name: /^(閉じる|Close)$/i });
   if (await closeError.isVisible()) {
@@ -102,7 +101,7 @@ test("衣装レイヤー設定を保存し右パネルへ同期する", async ({
       .getByRole("checkbox"),
   ).toBeChecked();
 
-  await page.goto(`${APP_URL}/play/${SESSION_ID}`);
+  await page.goto(`/play/${SESSION_ID}`);
   await expect(page.locator(".game-play-screen")).toBeVisible();
   await page.getByRole("button", { name: /パネルを開く|Open panel/i }).click();
 

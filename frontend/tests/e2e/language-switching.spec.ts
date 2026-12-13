@@ -4,7 +4,7 @@ test("language switch updates key labels", async ({ page }) => {
   await page.addInitScript(() => {
     window.localStorage.setItem("novelai_api_key_consent", "true");
   });
-  await page.goto("http://localhost:3000/play");
+  await page.goto("/play");
 
   await page.locator(".backdrop").first().waitFor({ state: "hidden" });
 
