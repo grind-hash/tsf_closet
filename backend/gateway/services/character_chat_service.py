@@ -174,7 +174,7 @@ from .character_profile import normalize_character_profile
 from .character_service import CharacterPresetService, record_profile, record_voice
 from .conversation import get_stage_display_name, get_stage_name
 from .cost_tracker import begin_cost_tracking, record_cost
-from .image_paths import resolve_stored_image_path
+from .image_paths import resolve_stored_image_path, stored_image_path
 from .llm_json import (
     JsonSectionStream,
     StructuredOutputError,
@@ -636,13 +636,10 @@ async def _load_adventure_view(run_id: str) -> _AdventureView | None:
 
 
 def _adventure_file(raw: Any) -> Path | None:
-    """Adventure が保存した画像パス(絶対パス文字列)を実ファイルに解決する。"""
+    """Adventure が保存した画像パス(data 相対。旧データは絶対パス)を実ファイルに解決する。"""
     text = str(raw or "").strip()
     if not text:
         return None
-    path = Path(text)
-    if path.is_file():
-        return path
     resolved = resolve_stored_image_path(text)
     return resolved if resolved is not None and resolved.is_file() else None
 
@@ -2355,9 +2352,13 @@ class CharacterChatService:
         identity, clothing = self._adventure_identity(view)
         appearance = _json_load(thread.appearance_json, {})
         source = dict(appearance.get("source") or {})
+        # 旧データは絶対パスで控えているため、保存する形にそろえてから比べる
+        same_image = stored_image_path(
+            str(source.get("adventure_image") or "")
+        ) == stored_image_path(path)
         unchanged = (
             str(source.get("type") or "") == "adventure"
-            and str(source.get("adventure_image") or "") == str(path)
+            and same_image
             and str(source.get("adventure_mode") or "") == effective
             and str(appearance.get("identity_tags") or "") == identity
             and str(appearance.get("clothing_tags") or "") == clothing
@@ -2365,10 +2366,7 @@ class CharacterChatService:
         )
         if unchanged:
             return False
-        if (
-            str(source.get("adventure_image") or "") != str(path)
-            or not thread.portrait_path
-        ):
+        if not same_image or not thread.portrait_path:
             self._remove_generated_portrait(thread)
             filename = self._copy_source_image(thread.id, path)
             thread.portrait_path = self._stored_path(thread.id, filename)
@@ -2384,7 +2382,7 @@ class CharacterChatService:
                     "type": "adventure",
                     "run_id": thread.source_run_id,
                     "adventure_mode": effective,
-                    "adventure_image": str(path),
+                    "adventure_image": stored_image_path(path),
                 },
             }
         )

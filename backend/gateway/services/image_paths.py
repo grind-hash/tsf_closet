@@ -7,34 +7,67 @@
 
 履歴画像を削除するときもこの解決を通す。保存されたパス文字列をそのまま Path に
 すると作業ディレクトリ基準になり、data 相対のパスを見つけられない。
+
+Adventure の画像は stored_image_path で data 相対（区切りは /）にして保存する。
+v0.12.0 までは絶対パスで保存していたため、旧データには絶対パスが残りうる
+（Alembic の 049_adventure_relative_image_paths で data 相対へ書き直す）。
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 from ..settings import config as _config
 
 logger = logging.getLogger(__name__)
 
-# 絶対パスで保存している data 配下のディレクトリ。配置先が変わったとき
+# 旧データで絶対パスのまま保存されている data 配下のディレクトリ。配置先が変わったとき
 # （ポータブル版を別フォルダの新バージョンへ移した等）に付け替える対象。
 _RELOCATABLE_DATA_DIRS = ("adventure_images",)
+
+# Windows で保存したパスを Linux で読む場合もあるため、区切りは OS によらず両方を扱う
+_PATH_SEPARATORS = re.compile(r"[\\/]+")
+
+
+def _relocatable_parts(text: str) -> list[str] | None:
+    """パス中の付け替え対象ディレクトリ名（最後の出現）から後ろの要素を返す。"""
+    parts = [part for part in _PATH_SEPARATORS.split(text) if part]
+    for index in range(len(parts) - 2, -1, -1):
+        if parts[index] in _RELOCATABLE_DATA_DIRS:
+            return parts[index:]
+    return None
 
 
 def _relocated_data_path(raw: Path, data_dir: Path) -> Path | None:
     """別の data ディレクトリを指す絶対パスを、現在の data ディレクトリ配下へ付け替える。
 
-    Adventure は画像パスを絶対パスで保存するため、旧バージョンのフォルダから
+    旧データの Adventure の画像パスは絶対パスのため、旧バージョンのフォルダから
     data を引き継ぐと保存値が旧フォルダを指したままになる。パス中の
     既知のディレクトリ名（最後の出現）以降を現在の data ディレクトリへつなぐ。
     """
-    parts = raw.parts
-    for index in range(len(parts) - 2, -1, -1):
-        if parts[index] in _RELOCATABLE_DATA_DIRS:
-            return data_dir.joinpath(*parts[index:])
-    return None
+    parts = _relocatable_parts(str(raw))
+    return data_dir.joinpath(*parts) if parts is not None else None
+
+
+def stored_image_path(path: Path | str) -> str:
+    """画像のパスを DB に保存する形（data 相対・区切りは /）にする。
+
+    data ディレクトリ配下ならその相対パスにする。旧フォルダの data を指す絶対パスでも、
+    付け替え対象のディレクトリ名を含めばそこから後ろを使う。どちらでもなければ
+    文字列のまま返す。保存済みの値に通しても変わらないので、比較の正規化にも使える。
+    """
+    text = str(path)
+    if not text:
+        return text
+    data_dir = _config.settings.history_images_dir.parent
+    try:
+        return Path(text).relative_to(data_dir).as_posix()
+    except ValueError:
+        pass
+    parts = _relocatable_parts(text)
+    return "/".join(parts) if parts is not None else text
 
 
 def resolve_stored_image_path(

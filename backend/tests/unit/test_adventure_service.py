@@ -3733,7 +3733,11 @@ async def test_generate_portrait_resolves_paths_saved_by_previous_install(
 
     generate_image.assert_awaited_once()
     assert portrait_path.parent == run_dir
-    assert persisted_run.portrait_image_path == str(portrait_path)
+    # 新しく描いた立ち絵は旧フォルダの絶対パスではなく data 相対で保存する
+    assert (
+        persisted_run.portrait_image_path
+        == f"adventure_images/run-1/{portrait_path.name}"
+    )
 
 
 @pytest.mark.asyncio

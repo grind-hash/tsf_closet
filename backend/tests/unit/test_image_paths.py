@@ -13,7 +13,11 @@ from pathlib import Path
 import pytest
 
 import gateway.settings.config as cfg_mod
-from gateway.services.image_paths import remove_history_image, resolve_stored_image_path
+from gateway.services.image_paths import (
+    remove_history_image,
+    resolve_stored_image_path,
+    stored_image_path,
+)
 
 
 @pytest.fixture
@@ -76,6 +80,58 @@ def test_adventure_image_from_previous_install_relocated(
 
     result = resolve_stored_image_path(str(stale))
     assert result == img
+
+
+def test_adventure_image_saved_on_windows_relocated(dirs: dict[str, Path]) -> None:
+    """Windows で保存した旧フォルダの絶対パスも、OS によらず付け替える。"""
+    img = dirs["data"] / "adventure_images" / "run-1" / "initial.png"
+    img.parent.mkdir(parents=True)
+    img.write_bytes(b"INITIAL")
+    stale = (
+        "C:\\Users\\user\\Desktop\\tsf_closet_v0.12.0\\backend\\data"
+        "\\adventure_images\\run-1\\initial.png"
+    )
+
+    assert resolve_stored_image_path(stale) == img
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "/home/user/tsf_closet_v0.12.0/backend/data/adventure_images/run-1/a.png",
+            "adventure_images/run-1/a.png",
+        ),
+        (
+            "C:\\Users\\user\\Desktop\\old\\backend\\data\\adventure_images"
+            "\\run-1\\a.png",
+            "adventure_images/run-1/a.png",
+        ),
+        ("adventure_images/run-1/a.png", "adventure_images/run-1/a.png"),
+        ("history_images/a.png", "history_images/a.png"),
+        ("images/characters/char1.png", "images/characters/char1.png"),
+        ("/elsewhere/a.png", "/elsewhere/a.png"),
+        ("", ""),
+    ],
+)
+def test_stored_image_path_from_text(
+    dirs: dict[str, Path], raw: str, expected: str
+) -> None:
+    """保存済みの値・旧フォルダの絶対パスを保存する形にそろえ、対象外は変えない。"""
+    assert stored_image_path(raw) == expected
+
+
+def test_stored_image_path_under_data_dir_is_data_relative(
+    dirs: dict[str, Path],
+) -> None:
+    run_image = dirs["data"] / "adventure_images" / "run-1" / "turn-1-abc.png"
+    history_image = dirs["history"] / "a.png"
+
+    assert stored_image_path(run_image) == "adventure_images/run-1/turn-1-abc.png"
+    assert stored_image_path(history_image) == "history_images/a.png"
+    assert stored_image_path(stored_image_path(run_image)) == (
+        "adventure_images/run-1/turn-1-abc.png"
+    )
 
 
 def test_adventure_image_missing_everywhere_returns_none(
