@@ -63,6 +63,8 @@ export const gameplay = {
   nanogptCharged: "Charged {{amount}}",
   nanogptChargedTitle:
     "The amount NanoGPT actually charged. It is $0 within the subscription allowance.",
+  nanogptChargedPaygTitle:
+    "The amount actually charged for the NanoGPT generation seen in this browser. With a pay-as-you-go key, text is paid from your NanoGPT balance on every generation.",
   nanogptResetCost: "Reset the cost display to 0",
   nanogptResetCostConfirmTitle: "Reset the cost display to 0?",
   nanogptResetCostConfirmBody:
@@ -99,6 +101,8 @@ export const gameplay = {
     "This is more than you have left today, so generation will stop partway.",
   imageBatchExceedsOverflow:
     "This is more than you have left today, so the rest is paid from your balance.",
+  imageBatchPaidFromBalance:
+    "Pictures from the selected image model do not use today’s image allowance: each one is paid from your NanoGPT balance.",
   imageBatchProceed: "Generate",
   imageBatchCancel: "Cancel",
   imageBatchDoNotShowAgain: "Don’t show again until the browser closes",

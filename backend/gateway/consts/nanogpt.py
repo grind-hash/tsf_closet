@@ -251,6 +251,19 @@ NANOGPT_PROSE_MAX_CHARS = 700
 # モデル名の長さの上限(users の列の長さ)
 NANOGPT_MODEL_MAX_LENGTH = 100
 
+# 上の一覧に無いモデル(NanoGPT の一覧から選んだ、実機で確かめていないモデル)を、
+# 文章・画像それぞれで残しておく数。超えたら古いものから外す
+NANOGPT_CUSTOM_MODELS_MAX = 8
+# 確かめていない画像モデルで、NanoGPT の一覧にプロンプトの長さの上限が無いときの上限(文字)
+NANOGPT_UNVERIFIED_MAX_PROMPT_CHARS = 1200
+# 確かめていない画像モデルの大きさを選ぶときの、長辺の上限(px)。これ以下の大きさを優先する
+# (大きさで単価が変わるモデルがあり、2048 以上は高い)
+NANOGPT_UNVERIFIED_MAX_SIDE = 1536
+# 同じく画素数の上限。比が同じ候補からは、これ以下でいちばん大きいものを選ぶ
+NANOGPT_UNVERIFIED_MAX_PIXELS = 1024 * 1536
+# 確かめていない画像モデルの大きさを選ぶときに近づける、長辺 / 短辺の比(縦長・横長)
+NANOGPT_UNVERIFIED_ASPECT = 1.5
+
 
 def find_text_model(model_id: object) -> NanoGPTTextModel | None:
     text = str(model_id or "").strip()

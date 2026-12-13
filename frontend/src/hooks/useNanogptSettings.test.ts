@@ -92,12 +92,22 @@ describe("useNanogptSettings", () => {
     const { result } = renderHook(() => useNanogptSettings());
     await waitFor(() => expect(result.current.models).not.toBeNull());
 
-    act(() => result.current.selectTextModel("model-b"));
+    // 選ぶ関数は保存の結果を Promise で返す。act へ返すと非同期の act になるので返さない
+    let first: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      first = result.current.selectTextModel("model-b");
+    });
     expect(result.current.saving).toBe("text");
     expect(result.current.textModel).toBe("model-b");
-    // 保存の最中に、文章・画像のどちらを選び直しても送らない
-    act(() => result.current.selectTextModel("model-a"));
-    act(() => result.current.selectImageModel("image-b"));
+    // 保存の最中に、文章・画像のどちらを選び直しても送らない(保存できなかった扱いで返す)
+    let overlapped: Promise<boolean>[] = [];
+    act(() => {
+      overlapped = [
+        result.current.selectTextModel("model-a"),
+        result.current.selectImageModel("image-b"),
+      ];
+    });
+    expect(await Promise.all(overlapped)).toEqual([false, false]);
     expect(api.updateUserSettings).toHaveBeenCalledTimes(1);
     expect(result.current.textModel).toBe("model-b");
     expect(result.current.imageModel).toBe("image-a");
@@ -107,6 +117,7 @@ describe("useNanogptSettings", () => {
     });
     expect(result.current.saving).toBeNull();
     expect(result.current.textModel).toBe("model-b");
+    expect(await first).toBe(true);
 
     // 保存が終われば、また選べる
     api.updateUserSettings.mockResolvedValueOnce({

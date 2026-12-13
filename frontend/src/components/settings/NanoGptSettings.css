@@ -54,6 +54,18 @@
   margin: 0;
 }
 
+/*
+ * 選択欄の下に「ほかのモデルを探す」を置く。一覧から選んだモデルは名前が長いことがあるので、
+ * 選択欄が見出しの列を押しつぶさないよう、幅に上限を置く(収まらない名前は選択欄の中で省略される)
+ */
+.settings-screen--v2 .settings-screen__item.nanogpt-settings__model
+  > .settings-screen__select-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 28rem;
+}
+
 /* 選択肢の名前が長いので、項目の幅が狭いあいだは見出しの下に選択欄を置く */
 @media (max-width: 1200px) {
   .settings-screen--v2
@@ -61,6 +73,13 @@
       > .settings-screen__select-wrapper
     ) {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-screen--v2
+    .settings-screen__item.nanogpt-settings__model
+    > .settings-screen__select-wrapper {
+    align-items: flex-start;
+    max-width: 100%;
   }
 
   .settings-screen--v2

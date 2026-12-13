@@ -86,4 +86,21 @@ describe("ImageBatchConfirmDialog", () => {
       "今日の残りの枚数を読めませんでした。残りを超えた分は残高から支払われます。",
     );
   });
+  it("1 枚ごとに残高から支払う画像モデルでは、残りの代わりにそのことを出し、表示しない設定も選べる", () => {
+    const { onConfirm } = renderDialog({
+      count: 5,
+      remaining: 0,
+      overflowToBalance: true,
+      paidFromBalance: true,
+    });
+    expect(
+      screen.getByTestId("image-batch-confirm-remaining").textContent,
+    ).toBe(
+      "選んでいる画像モデルの絵は、今日の画像の枠を使わず、1 枚ごとに NanoGPT の残高から支払われます。",
+    );
+    expect(screen.queryByText(/今日の残り/)).toBeNull();
+    fireEvent.click(screen.getByLabelText("ブラウザを閉じるまで表示しない"));
+    fireEvent.click(screen.getByRole("button", { name: "生成する" }));
+    expect(onConfirm).toHaveBeenCalledWith(true);
+  });
 });

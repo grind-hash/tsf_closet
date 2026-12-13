@@ -176,6 +176,7 @@ export const SETTINGS_ITEMS = [
       "settings.nanogpt.usageCost",
       "settings.nanogpt.keyKind",
       "settings.nanogpt.keySubscriptionOnly",
+      "settings.nanogpt.keyPayg",
       "settings.nanogpt.combinedTitle",
     ],
     keywords: [
@@ -192,6 +193,9 @@ export const SETTINGS_ITEMS = [
       "settings.nanogpt.textModel",
       "settings.nanogpt.textModelDesc",
       "settings.nanogpt.textModelNote",
+      "settings.nanogpt.picker.open",
+      "settings.nanogpt.picker.textTitle",
+      "settings.nanogpt.groupCustom",
     ],
     keywords: [
       "NanoGPT",
@@ -212,6 +216,9 @@ export const SETTINGS_ITEMS = [
       "settings.nanogpt.imageModel",
       "settings.nanogpt.imageModelDesc",
       "settings.nanogpt.imageModelNote",
+      "settings.nanogpt.picker.open",
+      "settings.nanogpt.picker.imageTitle",
+      "settings.nanogpt.groupCustom",
     ],
     keywords: ["NanoGPT", "Chroma", "Z-Image Turbo", "Qwen Image", "HiDream"],
   },

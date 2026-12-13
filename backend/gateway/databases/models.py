@@ -97,9 +97,13 @@ class User(Base):
     lmstudio_base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     lmstudio_model: Mapped[str | None] = mapped_column(String(255), nullable=True)
     lmstudio_api_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    # NanoGPT で使う文章モデルと画像モデル(consts/nanogpt の一覧の ID)。NULL は既定
+    # NanoGPT で使う文章モデルと画像モデル(consts/nanogpt の一覧か、
+    # nanogpt_custom_models に控えたモデルの ID)。NULL は既定
     nanogpt_text_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     nanogpt_image_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # NanoGPT の一覧から選んだ、consts/nanogpt の一覧に無いモデルの控え(JSON)。
+    # 形は services/nanogpt_config.dump_custom_models を参照
+    nanogpt_custom_models: Mapped[str | None] = mapped_column(Text, nullable=True)
     self_profile_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     memory_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Prompt Expander 専用設定（JSON）。スキーマは services/prompt_expander_service.PromptExpanderSettings

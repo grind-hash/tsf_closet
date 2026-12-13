@@ -228,7 +228,7 @@ export const settings = {
     "When Play Memory is enabled, automatic memory is generated after each chat, so completion may take 5 seconds or more longer than before.",
   nanogptSection: "NanoGPT",
   nanogptSectionNote:
-    "Settings for generating with a NanoGPT subscription (a weekly input token allowance for text and a daily image allowance). They are used when TSF Closet generates text or images with NanoGPT, or when NanoGPT is chosen under “Auxiliary text generation”.",
+    "Settings for generating with NanoGPT (a subscription or pay-as-you-go). A subscription counts a weekly input token allowance for text and a daily image allowance. They are used when TSF Closet generates text or images with NanoGPT, or when NanoGPT is chosen under “Auxiliary text generation”.",
   nanogpt: {
     status: "Connection and usage",
     statusDesc:
@@ -266,6 +266,10 @@ export const settings = {
     keySubscriptionOnly:
       "Subscription only (nothing is paid from your balance even after the allowance runs out)",
     keyOverflow: "A key that can also pay from your balance",
+    keyPayg: "A pay-as-you-go key (text is paid from your NanoGPT balance)",
+    keyPaygNote:
+      "With this API key, text is paid from your NanoGPT balance on every generation, whichever model you use (the weekly input-token allowance is not used). Images use the daily allowance when you have a subscription and the model is included in it; otherwise each image is paid from your balance. You can check each model’s price in the model lists and under “Find other models”.",
+    usageCostPaygValue: "Charged {{charged}}",
     keyOverflowWarning:
       "With this API key, generation is paid from your NanoGPT balance once the subscription allowance runs out. To avoid charges beyond the allowance, create a “Subscription only” API key on NanoGPT and replace NANOGPT_API_KEY.",
     refresh: "Reload usage",
@@ -291,7 +295,7 @@ export const settings = {
     pricePerImage: "(pay-as-you-go: about {{amount}}/image)",
     pricePerImageShort: "~{{amount}}/image",
     imageModelNote:
-      "Only {{model}} can redraw from the current picture, and attaching a costume image works only with {{model}}. The other models draw from the prompt every time, and normal play reads the current picture to write the next prompt. Expression variants are drawn with {{model}} whichever model you choose. How adult content is handled depends on the model. The prices in the list are pay-as-you-go estimates; nothing is charged within your subscription allowance.",
+      "Only {{model}} can redraw from the current picture, and attaching a costume image works only with {{model}}. The other models draw from the prompt every time, and normal play reads the current picture to write the next prompt. Expression variants are drawn with {{model}} whichever model you choose. How adult content is handled depends on the model.",
     notInUse:
       "The current setup does not generate with NanoGPT, so this setting has no effect.",
     imageNotInUse:
@@ -301,6 +305,75 @@ export const settings = {
     modelsLoadFailed: "Could not load the model list.",
     modelsReload: "Reload the list",
     modelsReloading: "Reloading…",
+    groupVerified: "Verified models",
+    groupCustom: "Models you picked",
+    unverifiedMark: "(unverified)",
+    unverifiedNote:
+      "{{model}} has not been tested with TSF Closet. Its output may break the expected format, or it may decline the content.",
+    imageUnverifiedNote:
+      "{{model}} has not been tested with TSF Closet. It always draws from the prompt and is not used to redraw with the same seed.",
+    imagePriceNote:
+      "The prices in the list are pay-as-you-go estimates; nothing is charged within your subscription allowance.",
+    imageNotIncludedNote:
+      "{{model}} is not included in the subscription. Each image is paid from your NanoGPT balance and does not use today’s image allowance.",
+    imagePriceNotePayg:
+      "The prices in the list are per image and are paid from your NanoGPT balance.",
+    textPriceNote:
+      "{{model}} costs {{prompt}} input / {{completion}} output per million tokens.",
+    picker: {
+      open: "Find other models",
+      openUnavailable:
+        "Set the NanoGPT API key and agree to its use to search the list.",
+      textTitle: "Find a text model",
+      imageTitle: "Find an image model",
+      close: "Close",
+      search: "Search by name or ID",
+      sort: "Sort order",
+      sortName: "By name",
+      sortPriceText: "Cheapest input price first",
+      sortPriceImage: "Cheapest first",
+      filter: "Filter",
+      filterAll: "All",
+      filterVerified: "Verified",
+      filterIncluded: "In the subscription",
+      filterSelectable: "Can be chosen",
+      chip: "{{label}} {{count}}",
+      current: "Selected",
+      verified: "Verified",
+      unverified: "Unverified",
+      defaultModel: "Default",
+      inputMultiplier: "Input ×{{multiplier}}",
+      edit: "Edits pictures",
+      paidFromBalance: "Paid from balance",
+      textPrice: "In {{prompt}} / out {{completion}}",
+      imagePrice: "{{amount}}/image",
+      reasonPrice: "Cannot be chosen: its price could not be read.",
+      reasonSizes:
+        "Cannot be chosen: its portrait, landscape and square sizes could not be read.",
+      reasonNeedsImage:
+        "Cannot be chosen: it needs an input picture (an editing or upscaling model).",
+      reasonVector: "Cannot be chosen: it returns vector images.",
+      reasonNotIncluded:
+        "Not in the subscription. It cannot be used with a “Subscription only” API key.",
+      noteUnverified:
+        "“Unverified” models have not been tested with TSF Closet. Their output may break the expected format, or they may decline the content. How adult content is handled also depends on the model.",
+      noteTextPrice: "Prices are pay-as-you-go rates per million tokens.",
+      noteImage:
+        "Unverified image models draw from the prompt every time (they are not used for redrawing with the same seed or for editing the current picture). Prices are pay-as-you-go rates per image.",
+      noteSubscription:
+        "Nothing is charged within your subscription allowance.",
+      loading: "Loading the list…",
+      loadFailed:
+        "Could not load the NanoGPT list. Only the verified models are shown.",
+      stale: "Could not reload the list. Showing the list as of {{time}}.",
+      fetchedAt: "The list as of {{time}}.",
+      reload: "Reload the list",
+      reloading: "Reloading…",
+      empty: "No models match.",
+      more: "Show more ({{count}} left)",
+      saveFailed:
+        "Could not choose this model. Reload the list and choose again.",
+    },
   },
   auxTextProvider: "Auxiliary text generation",
   auxTextProviderDesc:

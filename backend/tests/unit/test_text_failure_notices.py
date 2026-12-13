@@ -59,6 +59,12 @@ def test_nanogpt_errors_carry_a_user_message_and_whether_to_retry() -> None:
     assert isinstance(filtered, LLMTextFilteredError)
     assert filtered.user_message
 
+    # 本文が 1 字も届かなかった(考えるだけで出力の上限に達したモデルなど)
+    empty = _nanogpt_llm_error(nanogpt_client.NanoGPTError("empty", "no content"))
+    assert empty.user_message
+    assert "本文を返しませんでした" in empty.user_message
+    assert empty.retryable is True
+
 
 def test_other_errors_have_no_user_message() -> None:
     error = LLMServiceError("NovelAI API error: 500")

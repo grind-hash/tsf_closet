@@ -285,4 +285,60 @@ describe("NanoGptStatusItem", () => {
       screen.getByTestId("nanogpt-settings-refresh-result").textContent,
     ).toMatch(/時点の数字です。$/);
   });
+  it("従量課金専用のキーでは、入力トークンの行を出さず、文章を残高から支払うことを伝える", () => {
+    useNanogpt({
+      imageProvider: "nanogpt",
+      nanogptImageInUse: true,
+      nanogptTextInUse: true,
+    });
+    settings.value.nanogpt.usage = {
+      ...USAGE,
+      billing_mode: "payg_only",
+      subscription_only: false,
+      payg_only: true,
+    };
+    settings.value.nanogpt.chargedUsd = 0.34;
+    render(<NanoGptStatusItem />);
+
+    const usage = screen.getByTestId("nanogpt-settings-usage");
+    expect(within(usage).queryByText("入力トークン（今週）")).toBeNull();
+    // 画像は、サブスクリプションの対象のモデルなら 1 日の枠を使う
+    expect(within(usage).getByText("画像の残り（今日）")).toBeTruthy();
+    expect(usage.textContent).toContain("請求 $0.34");
+    expect(usage.textContent).not.toContain("従量課金なら");
+    expect(usage.textContent).toContain(
+      "従量課金のキー（文章は NanoGPT の残高から支払われます）",
+    );
+    const note = screen.getByTestId("nanogpt-settings-payg").textContent;
+    expect(note).toContain(
+      "文章はどのモデルでも、生成のたびに NanoGPT の残高から支払われます",
+    );
+    expect(note).toContain("対象のモデルなら 1 日の枠を使い");
+    // 「枠を使い切ると残高から」の注意は、文章も枠を使うキーだけに出す
+    expect(screen.queryByTestId("nanogpt-settings-overflow")).toBeNull();
+  });
+
+  it("従量課金専用のキーでサブスクリプションが有効でないときは、画像の枠の行も出さない", () => {
+    useNanogpt({
+      imageProvider: "nanogpt",
+      nanogptImageInUse: true,
+      nanogptTextInUse: true,
+    });
+    settings.value.nanogpt.usage = {
+      ...USAGE,
+      active: false,
+      state: "inactive",
+      billing_mode: "payg_only",
+      subscription_only: false,
+      payg_only: true,
+    };
+    render(<NanoGptStatusItem />);
+
+    const usage = screen.getByTestId("nanogpt-settings-usage");
+    expect(within(usage).queryByText("入力トークン（今週）")).toBeNull();
+    expect(within(usage).queryByText("画像の残り（今日）")).toBeNull();
+    expect(
+      screen.queryByText(/サブスクリプションが有効ではありません/),
+    ).toBeNull();
+  });
 });

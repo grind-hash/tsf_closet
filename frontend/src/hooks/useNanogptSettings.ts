@@ -28,8 +28,9 @@ export interface NanogptSettingsData {
   saving: NanogptModelKind | null;
   /** 直近の保存が失敗した */
   saveFailed: boolean;
-  selectTextModel: (id: string) => void;
-  selectImageModel: (id: string) => void;
+  /** モデルを選んで保存する。保存できたら true(保存中に重ねた呼び出しは false) */
+  selectTextModel: (id: string) => Promise<boolean>;
+  selectImageModel: (id: string) => Promise<boolean>;
 }
 
 export type NanogptModelKind = "text" | "image";
@@ -85,13 +86,14 @@ export function useNanogptSettings(): NanogptSettingsData {
   }, [canLoadModels, catalog, loadModels]);
 
   const select = useCallback(
-    async (kind: NanogptModelKind, id: string) => {
+    async (kind: NanogptModelKind, id: string): Promise<boolean> => {
       // 保存中に選び直すと、応答の届く順で保存した値と表示が食い違うので受け付けない
-      if (savingRef.current) return;
+      if (savingRef.current) return false;
       savingRef.current = true;
       setPending((current) => ({ ...current, [kind]: id }));
       setSaving(kind);
       setSaveFailed(false);
+      let savedOk = false;
       try {
         const saved = await updateUserSettings(
           kind === "text"
@@ -100,7 +102,8 @@ export function useNanogptSettings(): NanogptSettingsData {
         );
         // 選んだモデルと、画像モデルで変わる「いまの絵を元に描き変えられるか」を映す
         syncNanogptStatus(saved);
-        // 絵を読むモデルは、選んだ文章モデルで変わる
+        savedOk = true;
+        // 絵を読むモデルは選んだ文章モデルで変わり、一覧から選んだモデルは選択肢に加わる
         void loadModels();
       } catch (error) {
         console.error("Failed to save the NanoGPT model:", error);
@@ -115,16 +118,17 @@ export function useNanogptSettings(): NanogptSettingsData {
           setSaving((current) => (current === kind ? null : current));
         }
       }
+      return savedOk;
     },
     [loadModels, syncNanogptStatus],
   );
 
   const selectTextModel = useCallback(
-    (id: string) => void select("text", id),
+    (id: string) => select("text", id),
     [select],
   );
   const selectImageModel = useCallback(
-    (id: string) => void select("image", id),
+    (id: string) => select("image", id),
     [select],
   );
   const reloadModels = useCallback(() => void loadModels(), [loadModels]);

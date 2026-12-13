@@ -47,7 +47,6 @@ from ..consts.nanogpt import (
     NANOGPT_THINKING_EXTRA_TOKENS,
     NANOGPT_VISION_MAX_SIDE,
     NanoGPTImageModel,
-    find_text_model,
 )
 from ..settings.config import settings
 from . import nanogpt_usage
@@ -59,6 +58,7 @@ from .nanogpt_config import (
     nanogpt_image_model,
     nanogpt_image_size,
     nanogpt_text_model,
+    resolve_text_model,
 )
 
 logger = logging.getLogger(__name__)
@@ -68,9 +68,16 @@ _IMAGE_PATH = "/v1/images/generations"
 _USAGE_PATH = "/api/subscription/v1/usage"
 _TEXT_CATALOG_PATH = "/api/v1/models?detailed=true"
 _IMAGE_CATALOG_PATH = "/api/subscription/v1/image-models"
+# サブスクリプションの対象でない文章モデル。契約中のキーでは _TEXT_CATALOG_PATH が対象の
+# モデルだけを返すことがあるため、全件を出すときはこちらも読んで合わせる
+_PAID_TEXT_CATALOG_PATH = "/api/paid/v1/models?detailed=true"
+# 画像モデルの全件(サブスクリプションの対象でないものを含む)
+_ALL_IMAGE_CATALOG_PATH = "/api/v1/image-models"
 
 # 利用状況・モデル一覧の取得(すぐ返る通信)
 _PROBE_TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+# モデル一覧の全件(数百件・数 MB)の取得
+_FULL_CATALOG_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
 # Retry-After が無い 429 で待つ秒数
 _DEFAULT_RETRY_AFTER_SECONDS = 2.0
 # URL で返った画像を取りに行くときの大きさの上限
@@ -134,6 +141,11 @@ _FAILURE_HINTS: dict[str, str] = {
         "NanoGPT の内容フィルターが、文章の生成を途中で止めました。"
         "もう一度生成すると、最後まで書けることがあります。"
     ),
+    "empty": (
+        "NanoGPT のモデルが本文を返しませんでした。考えてから書くモデルでは、"
+        "考えるだけで出力の上限に達することがあります。"
+        "もう一度生成するか、ほかのモデルをお試しください。"
+    ),
     "timeout": "NanoGPT の応答が時間内に返りませんでした。",
     "unreachable": "NanoGPT に接続できません。",
 }
@@ -189,7 +201,7 @@ def _headers() -> dict[str, str]:
 def _max_tokens(requested: int | None, model_id: str) -> int:
     """送る出力の上限。思考するモデルは、思考に使うぶんを足す。"""
     limit = max(int(requested or 0), NANOGPT_MIN_MAX_TOKENS)
-    model = find_text_model(model_id)
+    model = resolve_text_model(model_id)
     if model is not None and model.thinks:
         limit += NANOGPT_THINKING_EXTRA_TOKENS
     return limit
@@ -404,6 +416,8 @@ async def chat_stream(
     temperature を省くと送らない(提供元の既定)。
     内容フィルターに途中で止められたら、届いた分を流し終えてから
     NanoGPTError(text_filtered) を送出する(やり直すかどうかは受け側が決める)。
+    本文が 1 字も届かずに終わったら NanoGPTError(empty) を送出する
+    (思考するモデルが、考えるだけで出力の上限を使い切ったときなど)。
     """
     model_id = model or nanogpt_text_model().id
     payload: dict[str, Any] = {
@@ -433,6 +447,7 @@ async def chat_stream(
                         raise _http_error(resp.status_code, body, "text")
                     finish_reason: object = None
                     done = False
+                    received = False
                     async for line in resp.aiter_lines():
                         if not line.startswith("data:"):
                             continue
@@ -450,6 +465,7 @@ async def chat_stream(
                         if choices:
                             content = (choices[0].get("delta") or {}).get("content")
                             if content:
+                                received = True
                                 yield content
                             finish_reason = (
                                 choices[0].get("finish_reason") or finish_reason
@@ -478,6 +494,10 @@ async def chat_stream(
                             "NanoGPT text stream ended without a terminal marker: "
                             "model=%s",
                             model_id,
+                        )
+                    if not received:
+                        raise NanoGPTError(
+                            "empty", "NanoGPT returned an empty response."
                         )
                     return
             except httpx.RequestError as exc:
@@ -655,5 +675,29 @@ async def fetch_image_catalog() -> list[dict[str, Any]]:
     return _catalog_items(
         await _request_json(
             "GET", _IMAGE_CATALOG_PATH, timeout=_PROBE_TIMEOUT, scope="probe"
+        )
+    )
+
+
+async def fetch_paid_text_catalog() -> list[dict[str, Any]]:
+    """サブスクリプションの対象でない文章モデルの一覧(単価つき)。"""
+    return _catalog_items(
+        await _request_json(
+            "GET",
+            _PAID_TEXT_CATALOG_PATH,
+            timeout=_FULL_CATALOG_TIMEOUT,
+            scope="probe",
+        )
+    )
+
+
+async def fetch_all_image_catalog() -> list[dict[str, Any]]:
+    """画像モデルの全件の一覧(単価・受け付ける大きさつき)。"""
+    return _catalog_items(
+        await _request_json(
+            "GET",
+            _ALL_IMAGE_CATALOG_PATH,
+            timeout=_FULL_CATALOG_TIMEOUT,
+            scope="probe",
         )
     )

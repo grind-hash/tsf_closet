@@ -352,4 +352,58 @@ describe("useNanogptStatus", () => {
     await expect(result.current.confirmImageBatch(3)).resolves.toBe(true);
     expect(result.current.pendingImageBatch).toBeNull();
   });
+  it("サブスクリプションの対象外の画像モデルでは、今日の残りと比べずに表示しない設定に従う", async () => {
+    // 1 枚ごとに残高から支払うモデルは枠を使わないので、枠の残りが 0 でも生成は止まらない
+    api.fetchNanogptUsage.mockResolvedValue({
+      ...usage(0),
+      billing_mode: "payg_only",
+      subscription_only: false,
+      payg_only: true,
+      image_model_included: false,
+    });
+    const { result } = renderHook(() => useNanogptStatus(true, "nanogpt"));
+    let first: Promise<boolean> | null = null;
+    await act(async () => {
+      first = result.current.confirmImageBatch(3);
+    });
+    await waitFor(() =>
+      expect(result.current.pendingImageBatch).not.toBeNull(),
+    );
+    act(() => result.current.resolveImageBatch(true, true));
+    await expect(first).resolves.toBe(true);
+
+    await expect(result.current.confirmImageBatch(3)).resolves.toBe(true);
+    expect(result.current.pendingImageBatch).toBeNull();
+  });
+
+  it("従量課金専用のキーでも、対象の画像モデルで残りを超えるときは毎回確かめる", async () => {
+    // 対象の画像モデルは 1 日の枠を使うので、残りと比べる
+    api.fetchNanogptUsage.mockResolvedValue({
+      ...usage(2),
+      billing_mode: "payg_only",
+      subscription_only: false,
+      payg_only: true,
+      image_model_included: true,
+    });
+    const { result } = renderHook(() => useNanogptStatus(true, "nanogpt"));
+    let first: Promise<boolean> | null = null;
+    await act(async () => {
+      first = result.current.confirmImageBatch(3);
+    });
+    await waitFor(() =>
+      expect(result.current.pendingImageBatch?.remaining).toBe(2),
+    );
+    act(() => result.current.resolveImageBatch(true, true));
+    await expect(first).resolves.toBe(true);
+
+    let second: Promise<boolean> | null = null;
+    await act(async () => {
+      second = result.current.confirmImageBatch(3);
+    });
+    await waitFor(() =>
+      expect(result.current.pendingImageBatch).not.toBeNull(),
+    );
+    act(() => result.current.resolveImageBatch(false, false));
+    await expect(second).resolves.toBe(false);
+  });
 });

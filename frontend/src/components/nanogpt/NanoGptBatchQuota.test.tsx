@@ -64,6 +64,44 @@ describe("NanoGptBatchQuota", () => {
     expect(screen.getByText(/超えた分は残高から支払われます/)).toBeTruthy();
   });
 
+  it("サブスクリプションの対象外の画像モデルでは、残りの代わりに残高から支払うことを出す", () => {
+    settings.value.nanogpt.usage = {
+      ...usage(0, false),
+      image_model_included: false,
+    };
+    render(<NanoGptBatchQuota count={3} />);
+    expect(screen.getByTestId("nanogpt-batch-quota").textContent).toBe(
+      "選んでいる画像モデルの絵は、今日の画像の枠を使わず、1 枚ごとに NanoGPT の残高から支払われます。",
+    );
+    expect(screen.queryByText(/今日の残り/)).toBeNull();
+  });
+
+  it("従量課金専用のキーでも、対象の画像モデルなら今日の残りを出す", () => {
+    settings.value.nanogpt.usage = {
+      ...usage(92, false),
+      active: true,
+      payg_only: true,
+      image_model_included: true,
+    };
+    const { unmount } = render(<NanoGptBatchQuota count={3} />);
+    expect(screen.getByTestId("nanogpt-batch-quota").textContent).toBe(
+      "今日の残りは 92 枚です。",
+    );
+    unmount();
+
+    // サブスクリプションが有効でなければ枠が無いので、残高から支払う
+    settings.value.nanogpt.usage = {
+      ...usage(92, false),
+      active: false,
+      payg_only: true,
+      image_model_included: true,
+    };
+    render(<NanoGptBatchQuota count={3} />);
+    expect(screen.getByTestId("nanogpt-batch-quota").textContent).toContain(
+      "1 枚ごとに NanoGPT の残高から支払われます",
+    );
+  });
+
   it("画像が NanoGPT 以外のときは何も出さず、利用状況も読まない", () => {
     settings.value.state.imageProvider = "novelai";
     const { container } = render(<NanoGptBatchQuota count={3} />);

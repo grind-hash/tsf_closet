@@ -186,3 +186,22 @@ export function formatNanogptUnitUsd(value: number): string {
   if (amount === 0 || amount >= 0.1) return `$${amount.toFixed(2)}`;
   return `$${amount.toPrecision(2)}`;
 }
+
+/**
+ * サブスクリプションの枠が無く、すべて残高から支払うか
+ * (従量課金専用のキーで、サブスクリプションが有効でない)。
+ */
+export function nanogptHasNoAllowance(usage: NanogptUsage | null): boolean {
+  return usage?.payg_only === true && !usage.active;
+}
+
+/**
+ * 選んでいる画像モデルの絵が、1 枚ごとに残高から支払われるか。
+ * サブスクリプションの対象外のモデルは、今日の画像の枠を使わない。
+ */
+export function nanogptImagesPaidFromBalance(
+  usage: NanogptUsage | null,
+): boolean {
+  if (!usage || usage.subscription_only === true) return false;
+  return usage.image_model_included === false || nanogptHasNoAllowance(usage);
+}

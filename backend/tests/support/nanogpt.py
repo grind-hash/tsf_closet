@@ -24,6 +24,8 @@ IMAGE_PATH = "/v1/images/generations"
 USAGE_PATH = "/api/subscription/v1/usage"
 MODELS_PATH = "/api/v1/models"
 IMAGE_MODELS_PATH = "/api/subscription/v1/image-models"
+PAID_MODELS_PATH = "/api/paid/v1/models"
+ALL_IMAGE_MODELS_PATH = "/api/v1/image-models"
 
 
 def jpeg_bytes(size: tuple[int, int] = (8, 12)) -> bytes:
@@ -90,6 +92,9 @@ class FakeNanoGPT:
         self.usage_status = 200
         self.models: list[dict[str, Any]] = []
         self.image_models: list[dict[str, Any]] = []
+        # サブスクリプションの対象でない文章モデルと、画像モデルの全件
+        self.paid_models: list[dict[str, Any]] = []
+        self.all_image_models: list[dict[str, Any]] = []
         self.connect_error: Exception | None = None
         self.download_body: bytes = jpeg_bytes()
 
@@ -202,5 +207,13 @@ class FakeNanoGPT:
         if path == IMAGE_MODELS_PATH:
             return httpx.Response(
                 200, json={"object": "list", "data": self.image_models}
+            )
+        if path == PAID_MODELS_PATH:
+            return httpx.Response(
+                200, json={"object": "list", "data": self.paid_models}
+            )
+        if path == ALL_IMAGE_MODELS_PATH:
+            return httpx.Response(
+                200, json={"object": "list", "data": self.all_image_models}
             )
         return httpx.Response(404, json={"error": {"message": "not found"}})
