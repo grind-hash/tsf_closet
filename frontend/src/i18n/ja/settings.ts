@@ -347,7 +347,8 @@ export const settings = {
       textPrice: "入力 {{prompt}}／出力 {{completion}}",
       imagePrice: "{{amount}}/枚",
       reasonPrice: "単価を読み取れないため選べません。",
-      reasonSizes: "縦長・横長・正方形の大きさを読み取れないため選べません。",
+      reasonSizes:
+        "縦長・横長・正方形の大きさを読み取れないか、4K 以上の大きな絵しか描けないため選べません。",
       reasonNeedsImage:
         "絵の入力が要るモデル（描き変え・拡大用）のため選べません。",
       reasonVector: "ベクター画像を返すモデルのため選べません。",

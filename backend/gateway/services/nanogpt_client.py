@@ -55,6 +55,7 @@ from .lmstudio_client import strip_reasoning
 from .nanogpt_config import (
     nanogpt_api_key,
     nanogpt_base_url,
+    nanogpt_image_aspect_ratio,
     nanogpt_image_model,
     nanogpt_image_size,
     nanogpt_text_model,
@@ -612,6 +613,10 @@ async def generate_image(
         "size": nanogpt_image_size(size, target),
         "response_format": "b64_json",
     }
+    # 大きさを段階と縦横比で決めるモデルには、向きを縦横比で伝える
+    aspect_ratio = nanogpt_image_aspect_ratio(size, target)
+    if aspect_ratio:
+        payload["aspect_ratio"] = aspect_ratio
     if editing:
         assert source_image is not None
         source_url = jpeg_data_url(source_image, max_side=NANOGPT_EDIT_SOURCE_MAX_SIDE)

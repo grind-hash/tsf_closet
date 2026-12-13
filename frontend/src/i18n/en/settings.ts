@@ -349,7 +349,7 @@ export const settings = {
       imagePrice: "{{amount}}/image",
       reasonPrice: "Cannot be chosen: its price could not be read.",
       reasonSizes:
-        "Cannot be chosen: its portrait, landscape and square sizes could not be read.",
+        "Cannot be chosen: its portrait, landscape and square sizes could not be read, or it only draws very large pictures (4K and up).",
       reasonNeedsImage:
         "Cannot be chosen: it needs an input picture (an editing or upscaling model).",
       reasonVector: "Cannot be chosen: it returns vector images.",

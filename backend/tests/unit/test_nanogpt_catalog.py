@@ -27,6 +27,7 @@ from gateway.services.settings_service import settings_service
 from tests.support.nanogpt import (
     ALL_IMAGE_MODELS_PATH,
     API_KEY,
+    IMAGE_PATH,
     PAID_MODELS_PATH,
     FakeNanoGPT,
     usage_payload,
@@ -58,6 +59,19 @@ SEEDREAM = {
         "resolutions": ["1024x1024", "1024x1536", "1536x1024", "2048x2048"],
     },
     "tags": ["text-to-image", "image-edit"],
+}
+# 大きさを段階("1k" など)と縦横比で決めるモデル(Nano Banana・GPT Image の形)
+BANANA = {
+    "id": "banana-lite",
+    "name": "Banana Lite",
+    "architecture": {"input_modalities": ["text", "image"]},
+    "pricing": {"per_image": {"1k": 0.08, "2k": 0.12, "4k": 0.16}},
+    "supported_parameters": {
+        "max_prompt_characters": None,
+        "resolutions": ["1k", "2k", "4k"],
+        "aspect_ratio": ["auto", "1:1", "3:2", "2:3", "3:4", "4:3", "9:16", "16:9"],
+    },
+    "tags": ["text-to-image", "image-edit", "4k"],
 }
 AUTO_ONLY = {
     "id": "auto-only",
@@ -161,6 +175,69 @@ def test_sizes_need_all_three_shapes(resolutions: object) -> None:
     assert nanogpt_catalog.derive_image_sizes(resolutions) is None
 
 
+RATIOS = ["auto", "1:1", "3:2", "2:3", "3:4", "4:3", "9:16", "16:9"]
+
+
+def test_tiers_take_the_smallest_tier_and_the_two_to_three_ratios() -> None:
+    derived = nanogpt_catalog.derive_aspect_sizes(["4k", "1k", "2k"], RATIOS)
+
+    # size はどのプリセットも同じ段階で、向きは縦横比で伝える
+    assert derived == (
+        {"portrait": "1k", "landscape": "1k", "square": "1k"},
+        {"portrait": "2:3", "landscape": "3:2", "square": "1:1"},
+    )
+
+
+def test_tiers_keep_the_spelling_of_the_list_and_fall_back_to_auto() -> None:
+    def tier(resolutions: list[str]) -> str | None:
+        derived = nanogpt_catalog.derive_aspect_sizes(resolutions, RATIOS)
+        return derived[0]["portrait"] if derived else None
+
+    # 一覧の書き方のまま送る。段階でない書き方(1080p など)は見ない
+    assert tier(["1080p", "2K", "4K"]) == "2K"
+    assert tier(["2k", "1.5k"]) == "1.5k"
+    # 段階が無ければ auto
+    assert tier(["auto"]) == "auto"
+    # 上限を超える段階しか無いモデルは、auto があっても選ばない
+    assert tier(["4k", "8k"]) is None
+    assert tier(["4k", "auto"]) is None
+    assert tier(["1mp", "4mp"]) is None
+
+
+def test_ratios_take_the_nearest_when_two_to_three_is_missing() -> None:
+    derived = nanogpt_catalog.derive_aspect_sizes(
+        ["1k"], ["1:1", "3:4", "4:3", "9:16", "16:9", "wide"]
+    )
+
+    assert derived is not None
+    assert derived[1] == {"portrait": "3:4", "landscape": "4:3", "square": "1:1"}
+
+
+@pytest.mark.parametrize(
+    ("resolutions", "ratios"),
+    [
+        (["1k"], ["2:3", "3:2"]),  # 正方形が無い
+        (["1k"], ["1:1", "2:3"]),  # 横長が無い
+        (["1k"], ["auto"]),
+        (["1k"], None),
+        (None, RATIOS),
+    ],
+)
+def test_tiers_need_all_three_ratios(resolutions: object, ratios: object) -> None:
+    assert nanogpt_catalog.derive_aspect_sizes(resolutions, ratios) is None
+
+
+def test_image_price_reads_the_price_of_the_chosen_tier() -> None:
+    per_image = {"1k": 0.08, "2k": 0.12, "4k": 0.16}
+
+    # 選んだ段階の単価を出す(上の段階の単価は見ない)。大文字・小文字の違いは同じ段階
+    assert nanogpt_catalog.image_price(per_image, dict.fromkeys(["p", "l"], "1k")) == (
+        0.08
+    )
+    assert nanogpt_catalog.image_price(per_image, {"portrait": "2K"}) == 0.12
+    assert nanogpt_catalog.image_price({"auto": 0.039}, {"portrait": "auto"}) == 0.039
+
+
 def test_image_price_is_the_highest_of_the_chosen_sizes() -> None:
     per_image = {"1024*1024": 0.02, "1024*1536": 0.03, "4096*4096": 0.4, "auto": 0.5}
     sizes = {"portrait": "1024x1536", "landscape": "1536x1024", "square": "1024x1024"}
@@ -212,6 +289,16 @@ def test_image_models_report_why_they_cannot_be_chosen() -> None:
             item("vector", tags=["text-to-vector", "svg"]),
             item("no-price", pricing={}),
             item("no-tags", tags=None),
+            BANANA,
+            {**BANANA, "id": "banana-edit", "name": "Banana Edit", "tags": None},
+            {
+                **BANANA,
+                "id": "banana-ultra",
+                "supported_parameters": {
+                    "resolutions": ["4k", "8k"],
+                    "aspect_ratio": RATIOS,
+                },
+            },
         ],
         {"seedream-lite"},
     )
@@ -234,7 +321,22 @@ def test_image_models_report_why_they_cannot_be_chosen() -> None:
         "no-price": nanogpt_catalog.UNSUPPORTED_PRICE,
         # タグが無いモデルは見分けられないので選べる
         "no-tags": None,
+        "banana-lite": None,
+        # タグが無くても、名前が「… Edit」なら描き変え用として外す
+        "banana-edit": nanogpt_catalog.UNSUPPORTED_NEEDS_IMAGE,
+        # 4k 以上しか無いモデルは選べない
+        "banana-ultra": nanogpt_catalog.UNSUPPORTED_SIZES,
     }
+    banana = models["banana-lite"]
+    assert banana.sizes == {"portrait": "1k", "landscape": "1k", "square": "1k"}
+    assert banana.aspect_ratios == {
+        "portrait": "2:3",
+        "landscape": "3:2",
+        "square": "1:1",
+    }
+    # 単価は選んだ段階(1k)のもの
+    assert banana.usd_per_image == 0.08
+    assert seedream.aspect_ratios is None
     assert models["auto-only"].included is False
     assert models["auto-only"].max_prompt_chars == NANOGPT_UNVERIFIED_MAX_PROMPT_CHARS
 
@@ -256,11 +358,12 @@ def test_custom_models_round_trip_and_drop_verified_ids() -> None:
         seedream,
     )
 
-    restored = nanogpt_config.parse_custom_models(
-        nanogpt_config.dump_custom_models(custom)
-    )
+    dumped = nanogpt_config.dump_custom_models(custom)
+    restored = nanogpt_config.parse_custom_models(dumped)
 
     assert restored == custom
+    # 画素数で大きさを決めるモデルの控えには、縦横比の項目を足さない
+    assert dumped is not None and "aspect_ratios" not in dumped
     # 確かめていないモデルは、絵を読む生成・seed・描き変えに使わない
     assert (kimi.vision, kimi.thinks) == (False, True)
     assert (seedream.seed, seedream.edit, seedream.prompt_style) == (False, False, None)
@@ -278,6 +381,42 @@ def test_custom_models_round_trip_and_drop_verified_ids() -> None:
     )
     assert (
         nanogpt_config.dump_custom_models(nanogpt_config.NanoGPTCustomModels()) is None
+    )
+
+
+def test_custom_models_keep_the_aspect_ratios() -> None:
+    banana = nanogpt_catalog.custom_image_model(
+        nanogpt_catalog.parse_image_models([BANANA], set())["banana-lite"]
+    )
+    custom = nanogpt_config.with_custom_image_model(
+        nanogpt_config.NanoGPTCustomModels(), banana
+    )
+
+    restored = nanogpt_config.parse_custom_models(
+        nanogpt_config.dump_custom_models(custom)
+    )
+
+    assert restored == custom
+    model = restored.image[0]
+    assert nanogpt_config.nanogpt_image_size("landscape", model) == "1k"
+    assert nanogpt_config.nanogpt_image_aspect_ratio("landscape", model) == "3:2"
+    # 知らないプリセット名は縦長
+    assert nanogpt_config.nanogpt_image_aspect_ratio("wide", model) == "2:3"
+    # 縦横比が 3 つそろっていない控えは、縦横比を送らない
+    broken = nanogpt_config.parse_custom_models(
+        {
+            "image": [
+                {
+                    "id": "banana-lite",
+                    "sizes": dict(model.sizes),
+                    "aspect_ratios": {"portrait": "2:3"},
+                }
+            ]
+        }
+    )
+    assert broken.image[0].aspect_ratios == {}
+    assert nanogpt_config.nanogpt_image_aspect_ratio("portrait", broken.image[0]) is (
+        None
     )
 
 
@@ -353,6 +492,33 @@ async def test_picked_models_are_saved_and_used(isolated_db, fake: FakeNanoGPT) 
     assert nanogpt_config.nanogpt_image_size("square") == "1024x1024"
     assert nanogpt_usage.text_pricing("moonshotai/kimi-k2.6") == (0.6, 2.5, 2)
     assert nanogpt_usage.image_pricing("seedream-lite") == 0.03
+
+
+async def test_tier_model_sends_the_tier_and_the_aspect_ratio(
+    isolated_db, fake: FakeNanoGPT
+) -> None:
+    fake.all_image_models = [SEEDREAM, BANANA]
+    fake.usage = usage_payload(billing_mode="payg_only")
+    await settings_service.update_user_settings(nanogpt_image_model="banana-lite")
+
+    await nanogpt_client.generate_image(prompt="tree", size="landscape", seed=5)
+
+    # 向きは縦横比で伝える。seed は、受け付けるかを確かめていないので送らない
+    assert fake.bodies(IMAGE_PATH)[0] == {
+        "model": "banana-lite",
+        "prompt": "tree",
+        "n": 1,
+        "size": "1k",
+        "aspect_ratio": "3:2",
+        "response_format": "b64_json",
+    }
+    assert nanogpt_usage.image_pricing("banana-lite") == 0.08
+
+    # 起動時の読み込みで、一覧を読み直さなくても控えから戻る
+    nanogpt_config.set_nanogpt_config()
+    nanogpt_usage.reset_state()
+    await settings_service.load_generation_settings()
+    assert nanogpt_config.nanogpt_image_aspect_ratio("portrait") == "2:3"
 
 
 async def test_models_api_lists_picked_models_after_the_verified(

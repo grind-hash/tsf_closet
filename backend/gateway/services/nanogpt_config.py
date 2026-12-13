@@ -103,6 +103,16 @@ def _image_model_from_spec(spec: object) -> NanoGPTImageModel | None:
     if not all(sizes.values()):
         return None
     max_chars = int(_positive(spec.get("max_prompt_chars")))
+    # 縦横比は、大きさを段階と縦横比で決めるモデルだけが持つ。3 つそろわなければ送らない
+    raw_ratios = spec.get("aspect_ratios")
+    ratios = (
+        {
+            preset: str(raw_ratios.get(preset) or "").strip()
+            for preset in NANOGPT_SIZE_PRESETS
+        }
+        if isinstance(raw_ratios, dict)
+        else {}
+    )
     return NanoGPTImageModel(
         id=model_id,
         label=str(spec.get("label") or "").strip() or model_id,
@@ -112,6 +122,7 @@ def _image_model_from_spec(spec: object) -> NanoGPTImageModel | None:
         seed=False,
         max_prompt_chars=max_chars or NANOGPT_UNVERIFIED_MAX_PROMPT_CHARS,
         sizes=sizes,
+        aspect_ratios=ratios if all(ratios.values()) else {},
     )
 
 
@@ -176,6 +187,11 @@ def dump_custom_models(models: NanoGPTCustomModels) -> str | None:
                     "usd_per_image": model.usd_per_image,
                     "max_prompt_chars": model.max_prompt_chars,
                     "sizes": dict(model.sizes),
+                    **(
+                        {"aspect_ratios": dict(model.aspect_ratios)}
+                        if model.aspect_ratios
+                        else {}
+                    ),
                 }
                 for model in models.image
             ],
@@ -327,3 +343,17 @@ def nanogpt_image_size(preset: object, model: NanoGPTImageModel | None = None) -
     if key not in NANOGPT_SIZE_PRESETS:
         key = NANOGPT_DEFAULT_SIZE_PRESET
     return target.sizes[key]
+
+
+def nanogpt_image_aspect_ratio(
+    preset: object, model: NanoGPTImageModel | None = None
+) -> str | None:
+    """サイズのプリセット名を、モデルへ送る aspect_ratio にする。
+
+    大きさを段階と縦横比で決めるモデルだけが値を持つ。ほかのモデルは None(送らない)。
+    """
+    target = model or nanogpt_image_model()
+    key = str(preset or "").strip().lower()
+    if key not in NANOGPT_SIZE_PRESETS:
+        key = NANOGPT_DEFAULT_SIZE_PRESET
+    return target.aspect_ratios.get(key) or None
