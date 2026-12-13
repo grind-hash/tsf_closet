@@ -2001,8 +2001,12 @@ test("adventure setup can start from a Prompt Expander entry", async ({
   );
   await sourceCard.getByRole("button", { name: "変更" }).click();
   const picker = page.getByRole("dialog", { name: "開始セッション" });
-  const tabs = picker.getByRole("tab");
-  await expect(tabs).toHaveCount(3);
+  await expect(picker.getByRole("tab")).toHaveText([
+    "セッション",
+    "お気に入り",
+    "Prompt Expander",
+    "キャラクター",
+  ]);
   await picker.getByRole("tab", { name: "Prompt Expander" }).click();
   await picker.getByRole("button", { name: ENTRY_INSTRUCTION }).click();
   await expect(picker).toBeHidden();
@@ -2048,7 +2052,8 @@ test("adventure deep link preselects the Prompt Expander entry", async ({
   ).toBeEnabled();
 });
 
-test("romance player picker does not offer the Prompt Expander tab", async ({
+// 主人公の選択は Prompt Expander のエントリも選べる(キャラクターのタブは出さない)
+test("romance player picker offers Prompt Expander entries but not characters", async ({
   page,
 }) => {
   await enableFeatures(page, {
@@ -2057,7 +2062,7 @@ test("romance player picker does not offer the Prompt Expander tab", async ({
   });
   await mockPromptExpanderApis(page);
   await mockGameApis(page);
-  await mockAdventureApis(page);
+  const state = await mockAdventureApis(page);
   await page.goto("/adventure");
 
   await page.getByRole("button", { name: /^恋愛シミュレーション/ }).click();
@@ -2068,10 +2073,28 @@ test("romance player picker does not offer the Prompt Expander tab", async ({
   );
   await playerSource.getByRole("button", { name: "変更" }).click();
   const picker = page.getByRole("dialog", { name: "主人公にするセッション" });
-  await expect(picker.getByRole("tab")).toHaveCount(2);
-  await expect(
-    picker.getByRole("tab", { name: "Prompt Expander" }),
-  ).toHaveCount(0);
+  await expect(picker.getByRole("tab")).toHaveText([
+    "セッション",
+    "お気に入り",
+    "Prompt Expander",
+  ]);
+  await picker.getByRole("tab", { name: "Prompt Expander" }).click();
+  await picker.getByRole("button", { name: ENTRY_INSTRUCTION }).click();
+  await expect(picker).toBeHidden();
+  await expect(playerSource.getByRole("group")).toContainText(
+    "Prompt Expander",
+  );
+  await expect(playerSource.getByRole("group")).toContainText(
+    ENTRY_INSTRUCTION,
+  );
+
+  await page.getByRole("button", { name: "ミッション案を自動生成" }).click();
+  await expect.poll(() => state.setupBodies.length).toBe(1);
+  await page.getByRole("button", { name: "シナリオを開始" }).click();
+  await expect(page).toHaveURL(/\/adventure\/run-1$/);
+  expect(state.createBodies[0]).toMatchObject({
+    romance_player_prompt_expander_entry_id: ENTRY_ID,
+  });
 });
 
 // 画面全体へのドロップ用: PNG 1 枚を含む DataTransfer をブラウザ側で作る
