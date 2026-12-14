@@ -352,4 +352,55 @@ describe("ProviderStatusBar: NanoGPT の利用状況", () => {
     render(<ProviderStatusBar />);
     expect(screen.getByText("利用状況を読み込み中…")).toBeTruthy();
   });
+  it("従量課金専用のキーでは、入力トークンの枠と参考額を出さず、画像の枠と請求額を出す", () => {
+    // 文章は毎回残高から支払う。画像は、サブスクリプションの対象のモデルなら 1 日の枠を使う
+    settings.value.nanogpt.usage = usage({
+      billing_mode: "payg_only",
+      subscription_only: false,
+      payg_only: true,
+      weekly_input_tokens: {
+        used: 60_000_000,
+        limit: 60_000_000,
+        remaining: 0,
+        reset_at: 1,
+      },
+    });
+    settings.value.nanogpt.chargedUsd = 0.34;
+    render(<ProviderStatusBar />);
+
+    expect(screen.queryByTestId("nanogpt-usage-tokens")).toBeNull();
+    expect(screen.getByTestId("nanogpt-usage-images").textContent).toBe(
+      "画像 残り 92 枚",
+    );
+    expect(screen.queryByTestId("nanogpt-usage-reference")).toBeNull();
+    const charged = screen.getByTestId("nanogpt-usage-charged");
+    expect(charged.textContent).toBe("請求 $0.34");
+    expect(charged.title).toContain("従量課金のキー");
+    // 入力トークンの枠は使わないので、尽きていても知らせない
+    expect(screen.queryByText(/使い切/)).toBeNull();
+  });
+
+  it("従量課金専用のキーでサブスクリプションが有効でないときは、枠を出さない", () => {
+    // 枠が無く、すべて残高から支払うので、契約が有効でなくても生成できる
+    settings.value.nanogpt.usage = usage({
+      billing_mode: "payg_only",
+      subscription_only: false,
+      payg_only: true,
+      active: false,
+      state: "inactive",
+      daily_images: { used: 100, limit: 100, remaining: 0, reset_at: 1 },
+    });
+    settings.value.nanogpt.chargedUsd = 0.34;
+    render(<ProviderStatusBar />);
+
+    expect(screen.queryByTestId("nanogpt-usage-tokens")).toBeNull();
+    expect(screen.queryByTestId("nanogpt-usage-images")).toBeNull();
+    expect(screen.getByTestId("nanogpt-usage-charged").textContent).toBe(
+      "請求 $0.34",
+    );
+    expect(
+      screen.queryByText(/サブスクリプションが有効ではありません/),
+    ).toBeNull();
+    expect(screen.queryByText(/使い切/)).toBeNull();
+  });
 });

@@ -39,6 +39,17 @@ export interface NanogptUsage {
   billing_mode: string | null;
   /** キーがサブスクリプション専用(残高を使わない)か。分からなければ null */
   subscription_only: boolean | null;
+  /**
+   * キーが従量課金専用か。分からなければ null。
+   * 文章はどのモデルでも毎回残高から支払い、今週の入力トークンの枠を使わない。
+   * 画像は、サブスクリプションの対象のモデルなら 1 日の枠を使う
+   */
+  payg_only?: boolean | null;
+  /**
+   * 選んでいる画像モデルがサブスクリプションの対象か(省略は対象)。
+   * 対象外のモデルの絵は、1 枚ごとに残高から支払われる
+   */
+  image_model_included?: boolean | null;
   /** 数えられなかった枠がある */
   degraded: boolean;
   /** NanoGPT から読めた時刻(エポック秒)。まだ読めていなければ null */
@@ -58,6 +69,11 @@ export interface NanogptTextModel {
   /** 従量課金の単価(USD / 100 万トークン) */
   prompt_usd: number;
   completion_usd: number;
+  /**
+   * 受け付ける項目を実機で確かめたモデルか(省略は確認済み)。
+   * false は NanoGPT の一覧から選んだモデル
+   */
+  verified?: boolean;
 }
 
 export interface NanogptImageModel {
@@ -67,9 +83,14 @@ export interface NanogptImageModel {
   usd_per_image: number;
   /** いまの絵を入力にして描き変えられるか */
   edit: boolean;
+  /** 受け付ける項目を実機で確かめたモデルか(省略は確認済み) */
+  verified?: boolean;
+  /** サブスクリプションの対象か(省略は対象)。対象外は 1 枚ごとに残高から支払われる */
+  included?: boolean;
 }
 
 export interface NanogptModels {
+  /** 確認済みのモデル、続けて自分で選んだモデル(verified が false) */
   text_models: NanogptTextModel[];
   image_models: NanogptImageModel[];
   default_text_model: string;
@@ -94,5 +115,51 @@ export async function fetchNanogptModels(
 ): Promise<NanogptModels> {
   return requestJson<NanogptModels>(
     `${API_BASE}/nanogpt/models${catalog ? "" : "?catalog=false"}`,
+  );
+}
+
+export type NanogptCatalogKind = "text" | "image";
+
+/**
+ * 一覧のモデルを選べない理由。
+ * price: 単価を読み取れない / sizes: 縦長・横長・正方形の大きさを読み取れない /
+ * needs_image: 絵の入力が要る / vector: ベクター画像を返す /
+ * not_included: サブスクリプション専用のキーで、対象外のモデル
+ */
+export type NanogptCatalogReason =
+  | "price"
+  | "sizes"
+  | "needs_image"
+  | "vector"
+  | "not_included";
+
+interface NanogptCatalogRow {
+  /** サブスクリプションの対象か */
+  included: boolean;
+  selectable: boolean;
+  /** 選べない理由。選べるなら null */
+  reason: NanogptCatalogReason | null;
+}
+
+export type NanogptCatalogTextModel = NanogptTextModel & NanogptCatalogRow;
+export type NanogptCatalogImageModel = NanogptImageModel & NanogptCatalogRow;
+
+/** NanoGPT のモデル一覧の全件。求めた種類のほうだけが入る */
+export interface NanogptCatalog {
+  text_models: NanogptCatalogTextModel[];
+  image_models: NanogptCatalogImageModel[];
+  /** NanoGPT から読めた時刻(エポック秒)。読めていなければ null(確認済みのモデルだけが入る) */
+  fetched_at: number | null;
+  /** 直近の読み直しに失敗した(fetched_at があれば、前に読めた一覧) */
+  failed: boolean;
+}
+
+/** refresh は「いますぐ NanoGPT から読み直す」。一覧の取得は API キーを使う */
+export async function fetchNanogptCatalog(
+  kind: NanogptCatalogKind,
+  refresh = false,
+): Promise<NanogptCatalog> {
+  return requestJson<NanogptCatalog>(
+    `${API_BASE}/nanogpt/catalog?kind=${kind}${refresh ? "&refresh=true" : ""}`,
   );
 }

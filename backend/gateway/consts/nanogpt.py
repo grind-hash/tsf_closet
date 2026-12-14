@@ -142,10 +142,13 @@ class NanoGPTImageModel:
     seed: bool
     # プロンプトの長さの上限(文字)
     max_prompt_chars: int
-    # プリセット名 -> API へ送る size
+    # プリセット名 -> API へ送る size("1024x1536" のような画素数か、"1k" のような段階)
     sizes: dict[str, str] = field(default_factory=dict)
     # 英文の説明で描かせるモデルの書き方。None ならタグの並びのまま送る
     prompt_style: NanoGPTPromptStyle | None = None
+    # プリセット名 -> API へ送る aspect_ratio("2:3" など)。大きさを段階と縦横比で
+    # 決めるモデルだけが持つ。空なら送らない
+    aspect_ratios: dict[str, str] = field(default_factory=dict)
 
 
 NANOGPT_IMAGE_MODELS: tuple[NanoGPTImageModel, ...] = (
@@ -250,6 +253,23 @@ NANOGPT_PROSE_MAX_CHARS = 700
 
 # モデル名の長さの上限(users の列の長さ)
 NANOGPT_MODEL_MAX_LENGTH = 100
+
+# 上の一覧に無いモデル(NanoGPT の一覧から選んだ、実機で確かめていないモデル)を、
+# 文章・画像それぞれで残しておく数。超えたら古いものから外す
+NANOGPT_CUSTOM_MODELS_MAX = 8
+# 確かめていない画像モデルで、NanoGPT の一覧にプロンプトの長さの上限が無いときの上限(文字)
+NANOGPT_UNVERIFIED_MAX_PROMPT_CHARS = 1200
+# 確かめていない画像モデルの大きさを選ぶときの、長辺の上限(px)。これ以下の大きさを優先する
+# (大きさで単価が変わるモデルがあり、2048 以上は高い)
+NANOGPT_UNVERIFIED_MAX_SIDE = 1536
+# 同じく画素数の上限。比が同じ候補からは、これ以下でいちばん大きいものを選ぶ
+NANOGPT_UNVERIFIED_MAX_PIXELS = 1024 * 1536
+# 確かめていない画像モデルの大きさを選ぶときに近づける、長辺 / 短辺の比(縦長・横長)
+NANOGPT_UNVERIFIED_ASPECT = 1.5
+# 大きさを段階("1k" "2k" …)と縦横比で決める画像モデルで、選んでよい段階の上限(k)。
+# いちばん小さい段階を選び、これより大きい段階しか無いモデルは選べなくする
+# (段階が上がると単価も画像の容量も大きくなる)
+NANOGPT_UNVERIFIED_MAX_TIER = 2.0
 
 
 def find_text_model(model_id: object) -> NanoGPTTextModel | None:

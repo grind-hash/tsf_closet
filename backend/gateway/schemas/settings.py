@@ -71,7 +71,7 @@ class UserSettingsResponse(BaseModel):
     lmstudio_model: str = ""
     # 設定画面でトークンを入れてあるか。トークンの中身は返さない
     lmstudio_api_key_set: bool = False
-    # NanoGPT で使う文章モデルと画像モデル(consts/nanogpt の一覧の ID)
+    # NanoGPT で使う文章モデルと画像モデル(確認済みの一覧か、自分で選んだモデルの ID)
     nanogpt_text_model: str = NANOGPT_DEFAULT_TEXT_MODEL
     nanogpt_image_model: str = NANOGPT_DEFAULT_IMAGE_MODEL
     # いまの構成で NanoGPT へ生成を送ることがあるか(読み取り専用)。利用状況の表示に使う
@@ -151,7 +151,7 @@ class UserSettingsUpdateRequest(BaseModel):
     lmstudio_api_key: str | None = Field(
         default=None, max_length=LMSTUDIO_VALUE_MAX_LENGTH
     )
-    # 一覧に無い ID は 400
+    # 確認済みの一覧にも NanoGPT の一覧にも無い ID、選べないモデルの ID は 400
     nanogpt_text_model: str | None = Field(
         default=None, max_length=NANOGPT_MODEL_MAX_LENGTH
     )

@@ -15,11 +15,13 @@ import type {
 } from "../../hooks/useNanogptSettings";
 import { useNanogptUsageView } from "../../hooks/useNanogptUsageView";
 import { formatNanogptResetTime } from "../../utils/nanogptUsage";
+import NanoGptModelPicker from "../nanogpt/NanoGptModelPickerModal";
 import {
   NanoGptImageModelSelect,
   NanoGptModelsLoadError,
   NanoGptTextModelSelect,
   nanogptEditModelLabel,
+  useNanogptImageModelNote,
   useNanogptTextModelNote,
 } from "../nanogpt/NanoGptModelSelect";
 import NanoGptResetCostConfirm from "../nanogpt/NanoGptResetCostConfirm";
@@ -162,21 +164,27 @@ export function NanoGptStatusItem() {
           className="nanogpt-settings__usage"
           data-testid="nanogpt-settings-usage"
         >
-          <div>
-            <dt>{t("settings.nanogpt.usageTokens")}</dt>
-            <dd>
-              {usageText(
-                view.tokens &&
-                  t("settings.nanogpt.usageTokensValue", {
-                    used: view.tokens.used,
-                    limit: view.tokens.limit ?? "-",
-                    reset: view.tokens.reset ?? "-",
-                  }),
-              )}
-            </dd>
-          </div>
-          {/* 絵を NanoGPT で描かない構成では、画像の枠は生成に関わらないので出さない */}
-          {view.imagesInUse && (
+          {/* 従量課金専用のキーでは、文章は入力トークンの枠を使わないので出さない */}
+          {!view.paygOnly && (
+            <div>
+              <dt>{t("settings.nanogpt.usageTokens")}</dt>
+              <dd>
+                {usageText(
+                  view.tokens &&
+                    t("settings.nanogpt.usageTokensValue", {
+                      used: view.tokens.used,
+                      limit: view.tokens.limit ?? "-",
+                      reset: view.tokens.reset ?? "-",
+                    }),
+                )}
+              </dd>
+            </div>
+          )}
+          {/*
+            絵を NanoGPT で描かない構成では、画像の枠は生成に関わらないので出さない。
+            従量課金専用のキーでは、サブスクリプションが有効で枠を読めたときだけ出す
+          */}
+          {view.imagesInUse && (!view.paygOnly || view.images) && (
             <div>
               <dt>{t("settings.nanogpt.usageImages")}</dt>
               <dd>
@@ -194,35 +202,52 @@ export function NanoGptStatusItem() {
           <div>
             <dt>{t("settings.nanogpt.usageCost")}</dt>
             <dd>
-              {t("settings.nanogpt.usageCostValue", {
-                reference: view.reference,
-                charged: view.charged,
-              })}
+              {view.paygOnly
+                ? t("settings.nanogpt.usageCostPaygValue", {
+                    charged: view.charged,
+                  })
+                : t("settings.nanogpt.usageCostValue", {
+                    reference: view.reference,
+                    charged: view.charged,
+                  })}
             </dd>
           </div>
           <div>
             <dt>{t("settings.nanogpt.keyKind")}</dt>
             <dd>
               {usageText(
-                usage?.subscription_only === true
-                  ? t("settings.nanogpt.keySubscriptionOnly")
-                  : usage?.subscription_only === false
-                    ? t("settings.nanogpt.keyOverflow")
-                    : null,
+                view.paygOnly
+                  ? t("settings.nanogpt.keyPayg")
+                  : usage?.subscription_only === true
+                    ? t("settings.nanogpt.keySubscriptionOnly")
+                    : usage?.subscription_only === false
+                      ? t("settings.nanogpt.keyOverflow")
+                      : null,
               )}
             </dd>
           </div>
         </dl>
       )}
 
-      {configured && inUse && usage?.subscription_only === false && (
+      {configured && inUse && view.paygOnly && (
         <p
-          className="settings-screen__item-note nanogpt-settings__warning"
-          data-testid="nanogpt-settings-overflow"
+          className="settings-screen__item-note"
+          data-testid="nanogpt-settings-payg"
         >
-          {t("settings.nanogpt.keyOverflowWarning")}
+          {t("settings.nanogpt.keyPaygNote")}
         </p>
       )}
+      {configured &&
+        inUse &&
+        !view.paygOnly &&
+        usage?.subscription_only === false && (
+          <p
+            className="settings-screen__item-note nanogpt-settings__warning"
+            data-testid="nanogpt-settings-overflow"
+          >
+            {t("settings.nanogpt.keyOverflowWarning")}
+          </p>
+        )}
       {view.notices.map((notice) => (
         <p
           key={notice.text}
@@ -384,6 +409,13 @@ export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
           className="settings-screen__select"
           testId="nanogpt-text-model"
         />
+        {/* 項目は 2 列の格子になるので、ボタンは選択欄と同じマスに入れる */}
+        <NanoGptModelPicker
+          kind="text"
+          data={data}
+          buttonClassName="speech-settings__button nanogpt-picker-open"
+          testId="nanogpt-text-model-picker"
+        />
       </div>
       <NanoGptModelsLoadError
         data={data}
@@ -405,6 +437,12 @@ export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
 export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
   const { t } = useTranslation();
   const { state } = useSettings();
+  const note = useNanogptImageModelNote(
+    data,
+    t("settings.nanogpt.imageModelNote", {
+      model: nanogptEditModelLabel(data),
+    }),
+  );
 
   return (
     <div className="settings-screen__item nanogpt-settings__model">
@@ -422,6 +460,12 @@ export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
           className="settings-screen__select"
           testId="nanogpt-image-model"
         />
+        <NanoGptModelPicker
+          kind="image"
+          data={data}
+          buttonClassName="speech-settings__button nanogpt-picker-open"
+          testId="nanogpt-image-model-picker"
+        />
       </div>
       <NanoGptModelsLoadError
         data={data}
@@ -429,11 +473,7 @@ export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
         buttonClassName="speech-settings__button"
         testId="nanogpt-image-model-load-error"
       />
-      <p className="settings-screen__choice-desc">
-        {t("settings.nanogpt.imageModelNote", {
-          model: nanogptEditModelLabel(data),
-        })}
-      </p>
+      <p className="settings-screen__choice-desc">{note}</p>
       {state.imageProvider !== "nanogpt" && (
         <p className="settings-screen__item-note">
           {t("settings.nanogpt.imageNotInUse")}

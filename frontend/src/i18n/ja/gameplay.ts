@@ -63,6 +63,8 @@ export const gameplay = {
   nanogptCharged: "請求 {{amount}}",
   nanogptChargedTitle:
     "NanoGPT が実際に請求した額です。サブスクリプションの枠の中なら $0 です。",
+  nanogptChargedPaygTitle:
+    "このブラウザで見てきた NanoGPT の生成で、実際に請求された額です。従量課金のキーでは、文章は生成のたびに NanoGPT の残高から支払われます。",
   nanogptResetCost: "料金の表示を 0 に戻す",
   nanogptResetCostConfirmTitle: "料金の表示を 0 に戻しますか",
   nanogptResetCostConfirmBody:
@@ -97,6 +99,8 @@ export const gameplay = {
   imageBatchExceeds: "今日の残りを超えるため、途中から生成できなくなります。",
   imageBatchExceedsOverflow:
     "今日の残りを超えるため、超えた分は残高から支払われます。",
+  imageBatchPaidFromBalance:
+    "選んでいる画像モデルの絵は、今日の画像の枠を使わず、1 枚ごとに NanoGPT の残高から支払われます。",
   imageBatchProceed: "生成する",
   imageBatchCancel: "やめる",
   imageBatchDoNotShowAgain: "ブラウザを閉じるまで表示しない",

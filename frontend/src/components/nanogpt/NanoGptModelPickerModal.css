@@ -1,0 +1,380 @@
+/* NanoGPT のモデルを探す画面(通常プレイの共通テーマの色を使う) */
+.nanogpt-picker-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.nanogpt-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: min(92vw, 760px);
+  max-height: min(90vh, 820px);
+  padding: 1.25rem;
+  box-sizing: border-box;
+  background: var(--bg-secondary, #2a2a2a);
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+  color: var(--text-color, #eee);
+  text-align: left;
+}
+
+.nanogpt-picker__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.nanogpt-picker__title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.nanogpt-picker__close {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--border-color, #444);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-color, #eee);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.nanogpt-picker__close:hover {
+  border-color: var(--accent-color, #e94560);
+}
+
+.nanogpt-picker__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.nanogpt-picker__search,
+.nanogpt-picker__sort {
+  padding: 0.55rem 0.75rem;
+  background-color: var(--bg-color, #1a1a2e);
+  border: 1px solid var(--border-color, #444);
+  border-radius: 8px;
+  color: var(--text-color, #eee);
+  font-size: 0.9rem;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.nanogpt-picker__search {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.nanogpt-picker__sort {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.nanogpt-picker__search:focus,
+.nanogpt-picker__sort:focus {
+  outline: none;
+  border-color: var(--accent-color, #e94560);
+  box-shadow: 0 0 0 2px rgba(233, 69, 96, 0.2);
+}
+
+.nanogpt-picker__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.nanogpt-picker__chip {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border-color, #444);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-color, #eee);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.nanogpt-picker__chip:hover {
+  border-color: var(--accent-color, #e94560);
+}
+
+.nanogpt-picker__chip.is-active {
+  border-color: var(--accent-color, #e94560);
+  background: rgba(233, 69, 96, 0.18);
+}
+
+.nanogpt-picker__note {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-muted, #aaa);
+}
+
+.nanogpt-picker__current {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.nanogpt-picker__current-label {
+  font-size: 0.75rem;
+  color: var(--text-muted, #aaa);
+}
+
+.nanogpt-picker__list-wrap {
+  flex: 1 1 auto;
+  min-height: 6rem;
+  overflow-y: auto;
+  border: 1px solid var(--border-color, #444);
+  border-radius: 8px;
+  background: var(--bg-color, #1a1a2e);
+}
+
+.nanogpt-picker__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nanogpt-picker__list > li + li {
+  border-top: 1px solid var(--border-color, #333);
+}
+
+/* 1 行: 名前と ID(と選べない理由)、単価、札。幅の変わる札は行末に寄せる */
+.nanogpt-picker__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 0.75rem;
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border: none;
+  background: transparent;
+  color: var(--text-color, #eee);
+  font-family: inherit;
+  font-size: 0.875rem;
+  text-align: left;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.nanogpt-picker__row:hover:not(:disabled) {
+  background: var(--hover-bg, #1f2f50);
+}
+
+.nanogpt-picker__row:focus-visible {
+  outline: 2px solid var(--accent-color, #e94560);
+  outline-offset: -2px;
+}
+
+.nanogpt-picker__row:disabled {
+  cursor: not-allowed;
+}
+
+.nanogpt-picker__row:disabled .nanogpt-picker__row-name,
+.nanogpt-picker__row:disabled .nanogpt-picker__row-id,
+.nanogpt-picker__row:disabled .nanogpt-picker__row-price {
+  opacity: 0.55;
+}
+
+.nanogpt-picker__row.is-selected {
+  background: rgba(233, 69, 96, 0.12);
+}
+
+.nanogpt-picker__row--static {
+  border: 1px solid var(--accent-color, #e94560);
+  border-radius: 8px;
+  background: rgba(233, 69, 96, 0.08);
+  cursor: default;
+}
+
+.nanogpt-picker__row-main {
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.nanogpt-picker__row-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nanogpt-picker__row-id {
+  font-size: 0.75rem;
+  color: var(--text-muted, #aaa);
+  overflow-wrap: anywhere;
+}
+
+.nanogpt-picker__row-reason {
+  font-size: 0.75rem;
+  color: #efb85a;
+}
+
+.nanogpt-picker__row-price {
+  justify-self: end;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nanogpt-picker__row-badges {
+  justify-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.25rem;
+}
+
+.nanogpt-picker__badge {
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--border-color, #444);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  white-space: nowrap;
+  color: var(--text-muted, #bbb);
+}
+
+.nanogpt-picker__badge--verified {
+  border-color: #4caf7d;
+  color: #7fd3a4;
+}
+
+.nanogpt-picker__badge--warning {
+  border-color: #b8893a;
+  color: #efb85a;
+}
+
+.nanogpt-picker__status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 1.5rem 0.75rem;
+  font-size: 0.85rem;
+  color: var(--text-muted, #aaa);
+}
+
+.nanogpt-picker__spinner {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid var(--border-color, #444);
+  border-top-color: var(--accent-color, #e94560);
+  border-radius: 50%;
+  animation: nanogpt-picker-spin 0.8s linear infinite;
+}
+
+@keyframes nanogpt-picker-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nanogpt-picker__spinner {
+    animation: none;
+  }
+}
+
+.nanogpt-picker__more {
+  display: block;
+  width: 100%;
+  padding: 0.6rem;
+  border: none;
+  border-top: 1px solid var(--border-color, #333);
+  background: transparent;
+  color: var(--text-color, #eee);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.nanogpt-picker__more:hover {
+  background: var(--hover-bg, #1f2f50);
+}
+
+.nanogpt-picker__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+.nanogpt-picker__footer-text {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.nanogpt-picker__footer-text p {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.nanogpt-picker__fetched {
+  color: var(--text-muted, #aaa);
+}
+
+.nanogpt-picker__error {
+  color: #ef8a8a;
+}
+
+.nanogpt-picker__reload {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--border-color, #444);
+  border-radius: 8px;
+  background: var(--bg-color, #1a1a2e);
+  color: var(--text-color, #eee);
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.nanogpt-picker__reload:hover:not(:disabled) {
+  border-color: var(--accent-color, #e94560);
+}
+
+.nanogpt-picker__reload:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+/* 選択欄の下に置く「ほかのモデルを探す」ボタンの余白(置く場所ごとの見た目に足す) */
+.nanogpt-picker-open {
+  margin-top: 0.4rem;
+}
+
+@media (max-width: 560px) {
+  .nanogpt-picker {
+    padding: 0.9rem;
+  }
+
+  /* 幅が狭いあいだは、単価と札を名前の下に並べる */
+  .nanogpt-picker__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .nanogpt-picker__row-main {
+    grid-row: auto;
+  }
+
+  .nanogpt-picker__row-price,
+  .nanogpt-picker__row-badges {
+    justify-self: start;
+    justify-content: flex-start;
+  }
+}

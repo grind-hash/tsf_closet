@@ -19,6 +19,7 @@ from ..consts.novelai_models import DEFAULT_NSFW_IMAGE_MODEL, DEFAULT_SFW_IMAGE_
 from ..consts.novelai_text_models import DEFAULT_NOVELAI_TEXT_MODEL
 from ..databases.base import async_session_factory
 from ..databases.models import User
+from . import nanogpt_usage
 from .aux_text_routing import (
     AUX_TEXT_PROVIDER_CHOICES,
     AUX_TEXT_PROVIDER_DEFAULT,
@@ -33,9 +34,15 @@ from .lmstudio_config import (
     set_lmstudio_config,
 )
 from .nanogpt_config import (
+    dump_custom_models,
     normalize_nanogpt_image_model,
     normalize_nanogpt_text_model,
+    parse_custom_models,
+    resolve_image_model,
+    resolve_text_model,
     set_nanogpt_config,
+    with_custom_image_model,
+    with_custom_text_model,
 )
 from .novelai_generation_guard import (
     novelai_auto_generation_available,
@@ -89,6 +96,9 @@ class SettingsService:
 
     @staticmethod
     def _serialize_user_settings(user: User) -> dict:
+        nanogpt_custom = parse_custom_models(
+            getattr(user, "nanogpt_custom_models", None)
+        )
         return {
             "nsfw_mode": bool(user.nsfw_mode),
             "difficulty": user.difficulty or "normal",
@@ -135,12 +145,13 @@ class SettingsService:
             "lmstudio_api_key_set": bool(
                 decrypt_secret(getattr(user, "lmstudio_api_key", None))
             ),
-            # 一覧から外れた保存値は既定のモデルとして返す
+            # 確認済みの一覧にも、自分で選んだモデルの控えにも無い保存値は、
+            # 既定のモデルとして返す
             "nanogpt_text_model": normalize_nanogpt_text_model(
-                getattr(user, "nanogpt_text_model", None)
+                getattr(user, "nanogpt_text_model", None), nanogpt_custom
             ),
             "nanogpt_image_model": normalize_nanogpt_image_model(
-                getattr(user, "nanogpt_image_model", None)
+                getattr(user, "nanogpt_image_model", None), nanogpt_custom
             ),
         }
 
@@ -340,34 +351,63 @@ class SettingsService:
                 user.lmstudio_api_key = encrypt_secret(token) if token else None
 
             if nanogpt_text_model is not None:
-                if find_text_model(nanogpt_text_model) is None:
-                    raise ValueError(
-                        f"Unknown NanoGPT text model '{nanogpt_text_model}'."
-                    )
-                user.nanogpt_text_model = nanogpt_text_model.strip()
+                text_id = nanogpt_text_model.strip()
+                if find_text_model(text_id) is None:
+                    await self._keep_custom_nanogpt_text_model(user, text_id)
+                user.nanogpt_text_model = text_id
             if nanogpt_image_model is not None:
-                if find_image_model(nanogpt_image_model) is None:
-                    raise ValueError(
-                        f"Unknown NanoGPT image model '{nanogpt_image_model}'."
-                    )
-                user.nanogpt_image_model = nanogpt_image_model.strip()
+                image_id = nanogpt_image_model.strip()
+                if find_image_model(image_id) is None:
+                    await self._keep_custom_nanogpt_image_model(user, image_id)
+                user.nanogpt_image_model = image_id
 
             if has_updates:
                 await session.commit()
 
             serialized = self._serialize_user_settings(user)
             if user_id == DEFAULT_USER_ID:
-                self._apply_generation_settings(serialized)
+                self._apply_generation_settings(serialized, user)
                 self._apply_lmstudio_settings(user)
             return serialized
 
     @staticmethod
-    def _apply_generation_settings(current: dict) -> None:
+    async def _keep_custom_nanogpt_text_model(user: User, model_id: str) -> None:
+        """確認済みの一覧に無い文章モデルを、NanoGPT の一覧で確かめて控える。
+
+        一覧に無い・選べないモデルは ValueError。一覧を読めないときは、前に選んだ
+        控えがあるモデルだけを選び直せる。
+        """
+        custom = parse_custom_models(user.nanogpt_custom_models)
+        model = await nanogpt_usage.catalog_text_model(model_id)
+        if model is None:
+            model = resolve_text_model(model_id, custom)
+        if model is None:
+            raise ValueError(f"Unknown NanoGPT text model '{model_id}'.")
+        user.nanogpt_custom_models = dump_custom_models(
+            with_custom_text_model(custom, model)
+        )
+
+    @staticmethod
+    async def _keep_custom_nanogpt_image_model(user: User, model_id: str) -> None:
+        """確認済みの一覧に無い画像モデルを、NanoGPT の一覧で確かめて控える。"""
+        custom = parse_custom_models(user.nanogpt_custom_models)
+        model = await nanogpt_usage.catalog_image_model(model_id)
+        if model is None:
+            model = resolve_image_model(model_id, custom)
+        if model is None:
+            raise ValueError(f"Unknown NanoGPT image model '{model_id}'.")
+        user.nanogpt_custom_models = dump_custom_models(
+            with_custom_image_model(custom, model)
+        )
+
+    @staticmethod
+    def _apply_generation_settings(current: dict, user: User | None) -> None:
         set_novelai_auto_generation(current["novelai_auto_generation"])
         set_aux_text_provider(current["aux_text_provider"])
         set_nanogpt_config(
             text_model=current["nanogpt_text_model"],
             image_model=current["nanogpt_image_model"],
+            custom_models=getattr(user, "nanogpt_custom_models", None),
         )
         # LM Studio へ送るタグ変換の指示に、成人向けの文を足すかどうか
         set_lmstudio_adult_content(current["nsfw_mode"])
@@ -403,7 +443,7 @@ class SettingsService:
                 if user is None
                 else self._serialize_user_settings(user)
             )
-            self._apply_generation_settings(current)
+            self._apply_generation_settings(current, user)
             self._apply_lmstudio_settings(user)
             await self._encrypt_plain_lmstudio_api_key(session, user)
 

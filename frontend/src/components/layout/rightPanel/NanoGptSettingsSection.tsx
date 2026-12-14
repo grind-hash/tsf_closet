@@ -1,11 +1,13 @@
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../../contexts/SettingsContext";
 import { useNanogptSettings } from "../../../hooks/useNanogptSettings";
+import NanoGptModelPicker from "../../nanogpt/NanoGptModelPickerModal";
 import {
   NanoGptImageModelSelect,
   NanoGptModelsLoadError,
   NanoGptTextModelSelect,
   nanogptEditModelLabel,
+  useNanogptImageModelNote,
   useNanogptTextModelNote,
 } from "../../nanogpt/NanoGptModelSelect";
 
@@ -26,6 +28,12 @@ export default function NanoGptSettingsSection({
   const { state } = useSettings();
   const data = useNanogptSettings();
   const textModelNote = useNanogptTextModelNote(data);
+  const imageModelNote = useNanogptImageModelNote(
+    data,
+    t("rightPanel.nanogptImageModelHint", {
+      model: nanogptEditModelLabel(data),
+    }),
+  );
   const drawsImages = state.imageProvider === "nanogpt";
 
   return (
@@ -44,6 +52,12 @@ export default function NanoGptSettingsSection({
           testId="right-panel-nanogpt-text-model"
           compact
         />
+        <NanoGptModelPicker
+          kind="text"
+          data={data}
+          buttonClassName="right-panel__btn-secondary nanogpt-picker-open"
+          testId="right-panel-nanogpt-text-picker"
+        />
         <small className="right-panel__hint">{textModelNote}</small>
       </div>
 
@@ -58,11 +72,13 @@ export default function NanoGptSettingsSection({
             testId="right-panel-nanogpt-image-model"
             compact
           />
-          <small className="right-panel__hint">
-            {t("rightPanel.nanogptImageModelHint", {
-              model: nanogptEditModelLabel(data),
-            })}
-          </small>
+          <NanoGptModelPicker
+            kind="image"
+            data={data}
+            buttonClassName="right-panel__btn-secondary nanogpt-picker-open"
+            testId="right-panel-nanogpt-image-picker"
+          />
+          <small className="right-panel__hint">{imageModelNote}</small>
         </div>
       )}
 

@@ -13,6 +13,7 @@ import {
   NanoGptImageModelSelect,
   NanoGptModelsLoadError,
   NanoGptTextModelSelect,
+  useNanogptImageModelNote,
   useNanogptTextModelNote,
 } from "./NanoGptModelSelect";
 
@@ -193,5 +194,209 @@ describe("NanoGPT のモデルの選択欄", () => {
       />,
     );
     expect(container.textContent).toBe("");
+  });
+  describe("自分で選んだモデル", () => {
+    function dataWithCustom(textModel: string): NanogptSettingsData {
+      const data = dataWith(textModel);
+      data.models?.text_models.push({
+        id: "vendor/alpha",
+        label: "Alpha",
+        input_multiplier: 1,
+        vision: false,
+        prompt_usd: 3,
+        completion_usd: 15,
+        verified: false,
+      });
+      data.models?.image_models.push(
+        { id: "chroma", label: "Chroma", usd_per_image: 0.0255, edit: false },
+        {
+          id: "seed-lite",
+          label: "Seed Lite",
+          usd_per_image: 0.03,
+          edit: false,
+          verified: false,
+        },
+      );
+      return data;
+    }
+
+    const groups = (testId: string) =>
+      Array.from(
+        screen.getByTestId(testId).querySelectorAll("optgroup"),
+        (group) => [
+          group.label,
+          Array.from(
+            group.querySelectorAll("option"),
+            (option) => option.value,
+          ),
+        ],
+      );
+
+    it("確認済みのモデルと分けて並べ、未確認の印を付ける", () => {
+      const data = dataWithCustom("vendor/alpha");
+      render(
+        <>
+          <NanoGptTextModelSelect data={data} className="" testId="text" />
+          <NanoGptImageModelSelect data={data} className="" testId="image" />
+        </>,
+      );
+
+      expect(groups("text")).toEqual([
+        ["確認済みのモデル", ["z-ai/glm-5.4", "z-ai/glm-4.6"]],
+        ["自分で選んだモデル", ["vendor/alpha"]],
+      ]);
+      expect(groups("image")).toEqual([
+        ["確認済みのモデル", ["chroma"]],
+        ["自分で選んだモデル", ["seed-lite"]],
+      ]);
+      expect(
+        screen.getByTestId<HTMLSelectElement>("text").selectedOptions[0]
+          .textContent,
+      ).toBe("Alpha （未確認）");
+    });
+
+    it("自分で選んだモデルが無ければ、グループに分けない", () => {
+      render(
+        <NanoGptTextModelSelect
+          data={dataWith("z-ai/glm-4.6")}
+          className=""
+          testId="text"
+        />,
+      );
+      expect(groups("text")).toEqual([]);
+    });
+
+    it("未確認の文章モデルを選んでいるときは、確かめていないことを伝える", () => {
+      const { result } = renderHook(() =>
+        useNanogptTextModelNote(dataWithCustom("vendor/alpha")),
+      );
+      expect(result.current).toContain(
+        "Alpha は、TSF Closet で動作を確かめていないモデルです",
+      );
+      // 残高から支払うキーと分かるまでは、単価を書かない
+      expect(result.current).not.toContain("単価");
+    });
+
+    it("画像モデルの注記は、未確認であることと、料金の意味を添える", () => {
+      const data = {
+        ...dataWithCustom("z-ai/glm-4.6"),
+        imageModel: "seed-lite",
+      };
+      const subscription = renderHook(() =>
+        useNanogptImageModelNote(data, "場所ごとの説明。"),
+      );
+      expect(subscription.result.current).toBe(
+        "Seed Lite は、TSF Closet で動作を確かめていないモデルです。毎回プロンプトから描き、同じ seed での描き直しには使いません。 場所ごとの説明。 選択肢の料金は従量課金のときの目安で、サブスクリプションの枠の中なら請求されません。",
+      );
+
+      // 従量課金専用のキーでも、対象の画像モデルは 1 日の枠を使う
+      settings.value = {
+        state: { imageProvider: "nanogpt" },
+        nanogpt: { usage: { payg_only: true, active: true } },
+      } as typeof settings.value;
+      const payg = renderHook(() =>
+        useNanogptImageModelNote(
+          { ...data, imageModel: "chroma" },
+          "場所ごとの説明。",
+        ),
+      );
+      expect(payg.result.current).toBe(
+        "場所ごとの説明。 選択肢の料金は従量課金のときの目安で、サブスクリプションの枠の中なら請求されません。",
+      );
+
+      // サブスクリプションが有効でなければ枠が無いので、どのモデルも残高から支払う
+      settings.value = {
+        state: { imageProvider: "nanogpt" },
+        nanogpt: { usage: { payg_only: true, active: false } },
+      } as typeof settings.value;
+      const noAllowance = renderHook(() =>
+        useNanogptImageModelNote(
+          { ...data, imageModel: "chroma" },
+          "場所ごとの説明。",
+        ),
+      );
+      expect(noAllowance.result.current).toBe(
+        "場所ごとの説明。 選択肢の料金は 1 枚あたりの料金で、NanoGPT の残高から支払われます。",
+      );
+    });
+
+    it("サブスクリプションの対象外の画像モデルを選んでいるときは、1 枚ごとに残高から支払うことを伝える", () => {
+      const data = {
+        ...dataWithCustom("z-ai/glm-4.6"),
+        imageModel: "seed-lite",
+      };
+      const seedLite = data.models?.image_models.find(
+        (model) => model.id === "seed-lite",
+      );
+      if (seedLite) seedLite.included = false;
+      const text =
+        "Seed Lite はサブスクリプションの対象外のモデルです。1 枚ごとに NanoGPT の残高から支払われ、今日の画像の枠は使いません。";
+
+      settings.value = {
+        state: { imageProvider: "nanogpt" },
+        nanogpt: { usage: { subscription_only: false, active: true } },
+      } as typeof settings.value;
+      const overflow = renderHook(() =>
+        useNanogptImageModelNote(data, "場所ごとの説明。"),
+      );
+      expect(overflow.result.current).toContain(text);
+
+      // 対象のモデルには添えない
+      const included = renderHook(() =>
+        useNanogptImageModelNote(
+          { ...data, imageModel: "chroma" },
+          "場所ごとの説明。",
+        ),
+      );
+      expect(included.result.current).not.toContain("対象外");
+    });
+
+    it("従量課金専用のキーでは、選択肢に入力トークンの倍率を添えない", () => {
+      const labels = () =>
+        Array.from(
+          screen.getByTestId("text").querySelectorAll("option"),
+          (option) => option.textContent,
+        );
+      const { unmount } = render(
+        <NanoGptTextModelSelect
+          data={dataWith("z-ai/glm-4.6")}
+          className=""
+          testId="text"
+        />,
+      );
+      expect(labels()).toEqual([
+        "GLM 5.4 （既定） （入力トークン 2 倍）",
+        "GLM 4.6",
+      ]);
+      unmount();
+
+      settings.value = {
+        state: { imageProvider: "nanogpt" },
+        nanogpt: { usage: { payg_only: true } },
+      } as typeof settings.value;
+      render(
+        <NanoGptTextModelSelect
+          data={dataWith("z-ai/glm-4.6")}
+          className=""
+          testId="text"
+        />,
+      );
+      expect(labels()).toEqual(["GLM 5.4 （既定）", "GLM 4.6"]);
+    });
+
+    it("残高から支払うキーでは、選んでいる文章モデルの単価を伝える", () => {
+      settings.value = {
+        state: { imageProvider: "nanogpt" },
+        nanogpt: { usage: { payg_only: true } },
+      } as typeof settings.value;
+      const { result } = renderHook(() =>
+        useNanogptTextModelNote(dataWithCustom("z-ai/glm-5.4")),
+      );
+      expect(result.current).toContain(
+        "GLM 5.4 の単価は、100 万トークンあたり入力",
+      );
+      // 従量課金専用のキーでは、サブスクリプションの枠の数え方は関わらない
+      expect(result.current).not.toContain("2 倍で数える");
+    });
   });
 });

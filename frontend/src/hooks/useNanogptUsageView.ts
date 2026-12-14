@@ -10,6 +10,7 @@ import {
   formatNanogptResetTime,
   formatNanogptUsd,
   formatTokenCount,
+  nanogptHasNoAllowance,
   nanogptImageQuotaExhausted,
   nanogptImagesRemaining,
   nanogptTextQuotaExhausted,
@@ -41,6 +42,11 @@ export interface NanogptUsageView {
   images: NanogptQuotaView | null;
   /** 画像を NanoGPT で描く構成か。そうでなければ、画像の枠は生成に関わらない */
   imagesInUse: boolean;
+  /**
+   * 従量課金専用のキーか。文章は毎回残高から支払うので、入力トークンの枠(tokens)と
+   * 参考額は出さず、請求額を出す。画像の枠(images)は、サブスクリプションが有効なら出す
+   */
+  paygOnly: boolean;
   /** 従量課金に換算した参考額 */
   reference: string;
   /** 実際に請求された額 */
@@ -57,8 +63,13 @@ export function useNanogptUsageView(): NanogptUsageView {
   const imagesInUse = state.nanogptImageInUse;
 
   return useMemo(() => {
-    const weekly = usage?.weekly_input_tokens ?? null;
-    const daily = usage?.daily_images ?? null;
+    const paygOnly = usage?.payg_only === true;
+    // 従量課金専用のキーでは、文章は入力トークンの枠を使わない。画像の枠は、
+    // サブスクリプションが有効なら対象のモデルで使う
+    const weekly = paygOnly ? null : (usage?.weekly_input_tokens ?? null);
+    const daily = nanogptHasNoAllowance(usage ?? null)
+      ? null
+      : (usage?.daily_images ?? null);
     const reset = (quota: NanogptQuota | null) =>
       quota?.reset_at ? formatNanogptResetTime(quota.reset_at) : null;
     const tokens: NanogptQuotaView | null = weekly
@@ -89,7 +100,13 @@ export function useNanogptUsageView(): NanogptUsageView {
       notices.push({ kind: "error", text: t("gameplay.nanogptNotConfigured") });
     } else if (usage?.error === "unauthorized") {
       notices.push({ kind: "error", text: t("gameplay.nanogptUnauthorized") });
-    } else if (usage && usage.fetched_at !== null && !usage.active) {
+    } else if (
+      usage &&
+      usage.fetched_at !== null &&
+      !usage.active &&
+      // 従量課金専用のキーは残高で支払うので、契約が有効でなくても生成できる
+      !paygOnly
+    ) {
       notices.push({ kind: "error", text: t("gameplay.nanogptInactive") });
     } else if (
       (usage === null && fetchFailed) ||
@@ -142,6 +159,7 @@ export function useNanogptUsageView(): NanogptUsageView {
       tokens,
       images,
       imagesInUse,
+      paygOnly,
       reference: formatNanogptUsd(referenceUsd),
       charged: formatNanogptUsd(chargedUsd),
       notices,

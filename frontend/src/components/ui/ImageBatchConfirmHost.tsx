@@ -1,4 +1,5 @@
 import { useSettings } from "../../contexts/SettingsContext";
+import { nanogptImagesPaidFromBalance } from "../../utils/nanogptUsage";
 import ImageBatchConfirmDialog from "./ImageBatchConfirmDialog";
 
 /**
@@ -15,6 +16,7 @@ export default function ImageBatchConfirmHost() {
       upTo={request?.upTo ?? false}
       remaining={request?.remaining ?? null}
       overflowToBalance={nanogpt.usage?.subscription_only === false}
+      paidFromBalance={nanogptImagesPaidFromBalance(nanogpt.usage)}
       onConfirm={(suppress) => nanogpt.resolveImageBatch(true, suppress)}
       onCancel={() => nanogpt.resolveImageBatch(false, false)}
     />

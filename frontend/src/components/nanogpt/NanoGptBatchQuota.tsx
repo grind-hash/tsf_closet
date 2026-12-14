@@ -1,6 +1,9 @@
 import { useEffect } from "react";
 import { useSettings } from "../../contexts/SettingsContext";
-import { nanogptImagesRemaining } from "../../utils/nanogptUsage";
+import {
+  nanogptImagesPaidFromBalance,
+  nanogptImagesRemaining,
+} from "../../utils/nanogptUsage";
 import ImageBatchQuotaLines from "../ui/ImageBatchQuotaLines";
 
 interface NanoGptBatchQuotaProps {
@@ -29,6 +32,7 @@ export default function NanoGptBatchQuota({ count }: NanoGptBatchQuotaProps) {
       count={count}
       remaining={nanogptImagesRemaining(nanogpt.usage)}
       overflowToBalance={nanogpt.usage?.subscription_only === false}
+      paidFromBalance={nanogptImagesPaidFromBalance(nanogpt.usage)}
       testId="nanogpt-batch-quota"
     />
   );

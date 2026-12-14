@@ -226,7 +226,7 @@ export const settings = {
     "プレイメモを有効にすると、チャットごとに自動メモを生成するため、従来より完了まで5秒以上長くかかる場合があります。",
   nanogptSection: "NanoGPT",
   nanogptSectionNote:
-    "NanoGPT のサブスクリプション（文章は週ごとの入力トークン、画像は 1 日ごとの枚数の枠）で生成するための設定です。NanoGPT で文章か画像を生成する構成のとき、または「補助の文章生成」の送り先に NanoGPT を選んでいるときに使われます。",
+    "NanoGPT（サブスクリプションか従量課金）で生成するための設定です。サブスクリプションでは、文章は週ごとの入力トークン、画像は 1 日ごとの枚数の枠で数えます。NanoGPT で文章か画像を生成する構成のとき、または「補助の文章生成」の送り先に NanoGPT を選んでいるときに使われます。",
   nanogpt: {
     status: "接続と利用状況",
     statusDesc:
@@ -264,6 +264,10 @@ export const settings = {
     keySubscriptionOnly:
       "Subscription only（枠を使い切っても残高から支払われません）",
     keyOverflow: "残高からも支払うキー",
+    keyPayg: "従量課金のキー（文章は NanoGPT の残高から支払われます）",
+    keyPaygNote:
+      "この API キーでは、文章はどのモデルでも、生成のたびに NanoGPT の残高から支払われます（今週の入力トークンの枠は使いません）。画像は、サブスクリプションを契約していて対象のモデルなら 1 日の枠を使い、それ以外は 1 枚ごとに残高から支払われます。モデルごとの単価は、モデルの選択欄と「ほかのモデルを探す」で確かめられます。",
+    usageCostPaygValue: "請求 {{charged}}",
     keyOverflowWarning:
       "この API キーは、サブスクリプションの枠を使い切ると NanoGPT の残高から支払われます。枠を超えた請求を避けたいときは、NanoGPT で「Subscription only」の API キーを作り直し、NANOGPT_API_KEY を書き換えてください。",
     refresh: "利用状況を読み直す",
@@ -290,7 +294,7 @@ export const settings = {
     pricePerImage: "（従量課金なら 1 枚 約 {{amount}}）",
     pricePerImageShort: "約 {{amount}}/枚",
     imageModelNote:
-      "いまの絵を元に描き変えられるのは {{model}} だけで、衣装の画像を添える機能も {{model}} のときだけ使えます。ほかのモデルは毎回プロンプトから絵を描き、通常プレイではいまの絵を読んで次のプロンプトを作ります。表情の差分は、どのモデルを選んでいても {{model}} で描きます。成人向けの扱いはモデルによって違います。選択肢の料金は従量課金のときの目安で、サブスクリプションの枠の中なら請求されません。",
+      "いまの絵を元に描き変えられるのは {{model}} だけで、衣装の画像を添える機能も {{model}} のときだけ使えます。ほかのモデルは毎回プロンプトから絵を描き、通常プレイではいまの絵を読んで次のプロンプトを作ります。表情の差分は、どのモデルを選んでいても {{model}} で描きます。成人向けの扱いはモデルによって違います。",
     notInUse:
       "いまの構成では NanoGPT で生成していないため、この設定は効きません。",
     imageNotInUse:
@@ -300,6 +304,75 @@ export const settings = {
     modelsLoadFailed: "モデルの一覧を読み込めませんでした。",
     modelsReload: "一覧を読み直す",
     modelsReloading: "読み直しています…",
+    groupVerified: "確認済みのモデル",
+    groupCustom: "自分で選んだモデル",
+    unverifiedMark: "（未確認）",
+    unverifiedNote:
+      "{{model}} は、TSF Closet で動作を確かめていないモデルです。形式が崩れたり、内容を断られたりすることがあります。",
+    imageUnverifiedNote:
+      "{{model}} は、TSF Closet で動作を確かめていないモデルです。毎回プロンプトから描き、同じ seed での描き直しには使いません。",
+    imagePriceNote:
+      "選択肢の料金は従量課金のときの目安で、サブスクリプションの枠の中なら請求されません。",
+    imageNotIncludedNote:
+      "{{model}} はサブスクリプションの対象外のモデルです。1 枚ごとに NanoGPT の残高から支払われ、今日の画像の枠は使いません。",
+    imagePriceNotePayg:
+      "選択肢の料金は 1 枚あたりの料金で、NanoGPT の残高から支払われます。",
+    textPriceNote:
+      "{{model}} の単価は、100 万トークンあたり入力 {{prompt}}／出力 {{completion}} です。",
+    picker: {
+      open: "ほかのモデルを探す",
+      openUnavailable:
+        "NanoGPT の API キーを設定し、利用に同意すると、一覧から探せます。",
+      textTitle: "文章モデルを探す",
+      imageTitle: "画像モデルを探す",
+      close: "閉じる",
+      search: "名前や ID で検索",
+      sort: "並び順",
+      sortName: "名前順",
+      sortPriceText: "入力の単価が安い順",
+      sortPriceImage: "単価が安い順",
+      filter: "絞り込み",
+      filterAll: "すべて",
+      filterVerified: "確認済み",
+      filterIncluded: "サブスクリプションの対象",
+      filterSelectable: "選べるモデル",
+      chip: "{{label}} {{count}}",
+      current: "選択中",
+      verified: "確認済み",
+      unverified: "未確認",
+      defaultModel: "既定",
+      inputMultiplier: "入力 {{multiplier}} 倍",
+      edit: "描き変え",
+      paidFromBalance: "残高から支払い",
+      textPrice: "入力 {{prompt}}／出力 {{completion}}",
+      imagePrice: "{{amount}}/枚",
+      reasonPrice: "単価を読み取れないため選べません。",
+      reasonSizes:
+        "縦長・横長・正方形の大きさを読み取れないか、4K 以上の大きな絵しか描けないため選べません。",
+      reasonNeedsImage:
+        "絵の入力が要るモデル（描き変え・拡大用）のため選べません。",
+      reasonVector: "ベクター画像を返すモデルのため選べません。",
+      reasonNotIncluded:
+        "サブスクリプションの対象外です。Subscription only の API キーでは使えません。",
+      noteUnverified:
+        "「未確認」は、TSF Closet で動作を確かめていないモデルです。形式が崩れたり、内容を断られたりすることがあります。成人向けの扱いもモデルによって違います。",
+      noteTextPrice: "単価は、100 万トークンあたりの従量課金の料金です。",
+      noteImage:
+        "未確認の画像モデルは毎回プロンプトから描きます（同じ seed での描き直しと、いまの絵を元にした描き変えには使いません）。単価は 1 枚あたりの従量課金の料金です。",
+      noteSubscription: "サブスクリプションの枠の中なら請求されません。",
+      loading: "一覧を読み込んでいます…",
+      loadFailed:
+        "NanoGPT の一覧を読み込めませんでした。確認済みのモデルだけを表示しています。",
+      stale:
+        "一覧を読み直せませんでした。{{time}} 時点の一覧を表示しています。",
+      fetchedAt: "{{time}} 時点の一覧です。",
+      reload: "一覧を読み直す",
+      reloading: "読み直しています…",
+      empty: "当てはまるモデルがありません。",
+      more: "さらに表示（残り {{count}} 件）",
+      saveFailed:
+        "このモデルを選べませんでした。一覧を読み直してから、もう一度選んでください。",
+    },
   },
   auxTextProvider: "補助の文章生成",
   auxTextProviderDesc:

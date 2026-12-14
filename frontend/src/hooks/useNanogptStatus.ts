@@ -23,6 +23,7 @@ import {
   IMAGE_BATCH_CONFIRM_SUPPRESSED_KEY,
   loadNanogptCostTotals,
   type NanogptCostTotals,
+  nanogptImagesPaidFromBalance,
   nanogptImagesRemaining,
   saveNanogptCostTotals,
 } from "../utils/nanogptUsage";
@@ -223,7 +224,10 @@ export function useNanogptStatus(
       const remaining = latest.fresh
         ? nanogptImagesRemaining(latest.usage)
         : null;
-      const withinRemaining = remaining !== null && count <= remaining;
+      // 1 枚ごとに残高から支払う画像モデルは枠を使わないので、残りと比べない
+      const withinRemaining =
+        nanogptImagesPaidFromBalance(latest.usage) ||
+        (remaining !== null && count <= remaining);
       if (
         withinRemaining &&
         readStorageFlag("session", IMAGE_BATCH_CONFIRM_SUPPRESSED_KEY)

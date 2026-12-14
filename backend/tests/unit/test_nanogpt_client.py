@@ -362,6 +362,27 @@ async def test_stream_that_ends_normally_logs_no_warning(
 
 
 @pytest.mark.asyncio
+async def test_stream_without_any_content_is_reported_as_empty(
+    fake: FakeNanoGPT,
+) -> None:
+    # 思考するモデルが、考えるだけで出力の上限を使い切った形(本文が 1 字も届かない)
+    fake.stream_pieces = []
+    fake.chat_finish_reasons = ["length"]
+    fake.chat_usage = {"prompt_tokens": 200, "completion_tokens": 8192, "cost": 0.0}
+    charged: list[float | None] = []
+
+    with pytest.raises(nanogpt_client.NanoGPTError) as excinfo:
+        async for _ in nanogpt_client.chat_stream(MESSAGES, on_usage=charged.append):
+            pass
+
+    assert excinfo.value.kind == "empty"
+    assert "本文を返しませんでした" in nanogpt_client.failure_message(excinfo.value)
+    # 本文が無くても、使った量は数える
+    assert charged == [0.0]
+    assert fake.count(CHAT_PATH) == 1
+
+
+@pytest.mark.asyncio
 async def test_stream_error_before_content_is_classified(fake: FakeNanoGPT) -> None:
     fake.errors = [(402, {"error": {"message": "Insufficient balance"}}, {})]
 

@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -20,14 +21,28 @@ from ..consts.nanogpt import (
     NANOGPT_TEXT_MODELS,
     NANOGPT_USAGE_MAX_AGE_SECONDS,
     NANOGPT_USAGE_MIN_INTERVAL_SECONDS,
+    NanoGPTImageModel,
+    NanoGPTTextModel,
     find_image_model,
     find_text_model,
 )
-from .nanogpt_config import nanogpt_configured
+from . import nanogpt_catalog
+from .nanogpt_config import (
+    custom_models,
+    nanogpt_configured,
+    resolve_image_model,
+    resolve_text_model,
+)
 
 logger = logging.getLogger(__name__)
 
 _SUBSCRIPTION_ONLY = "subscription_only"
+# 従量課金専用のキー。文章は対象のモデルでも生成のたびに残高から支払われる。
+# 画像は、対象のモデルなら 1 日の枠を使い、対象外のモデルは 1 枚ごとに残高から支払われる
+# (2026-12-13 に残高の増減で確認)
+_PAYG_ONLY = "payg_only"
+# 一覧から選べない理由のうち、キーの種類によるもの(サブスクリプション専用のキーで対象外)
+UNSUPPORTED_NOT_INCLUDED = "not_included"
 
 
 @dataclass
@@ -51,6 +66,8 @@ _ledger = _Ledger(boot_id=uuid.uuid4().hex)
 _text_catalog: dict[str, tuple[float, float, int]] = {}
 _image_catalog: dict[str, float] = {}
 _catalog_at: float | None = None
+# 一覧の全件(nanogpt_catalog)を読んだ時刻
+_full_catalog_at: float | None = None
 
 # 直近に NanoGPT から読んだ利用状況(整形済み)
 _snapshot: dict[str, Any] | None = None
@@ -67,10 +84,13 @@ def reset_state() -> None:
     """台帳と読み込み済みの値を捨てる(テスト用)。"""
     global _ledger, _catalog_at, _snapshot, _snapshot_at, _snapshot_revision
     global _snapshot_images, _snapshot_weighted_tokens, _last_error
+    global _full_catalog_at
     _ledger = _Ledger(boot_id=uuid.uuid4().hex)
     _text_catalog.clear()
     _image_catalog.clear()
     _catalog_at = None
+    _full_catalog_at = None
+    nanogpt_catalog.reset_state()
     _snapshot = None
     _snapshot_at = 0.0
     _snapshot_revision = -1
@@ -90,7 +110,8 @@ def text_pricing(model_id: str) -> tuple[float, float, int]:
     cached = _text_catalog.get(model_id)
     if cached is not None:
         return cached
-    model = find_text_model(model_id)
+    # 一覧を読めていないあいだは、確認済みの定数か、選んだ時点の控えの値を使う
+    model = resolve_text_model(model_id)
     if model is not None:
         return model.prompt_usd, model.completion_usd, model.input_multiplier
     return 0.0, 0.0, 1
@@ -101,7 +122,12 @@ def image_pricing(model_id: str) -> float:
     cached = _image_catalog.get(model_id)
     if cached is not None:
         return cached
-    model = find_image_model(model_id)
+    if find_image_model(model_id) is None:
+        # 確かめていないモデルは、送る大きさの単価(全件の一覧から導いた値)を使う
+        entry = nanogpt_catalog.find_image(model_id)
+        if entry is not None and entry.usd_per_image > 0:
+            return entry.usd_per_image
+    model = resolve_image_model(model_id)
     return model.usd_per_image if model is not None else 0.0
 
 
@@ -138,9 +164,12 @@ def ledger_snapshot() -> dict[str, Any]:
 
 
 def apply_text_catalog(items: list[dict[str, Any]]) -> None:
-    """モデル一覧(/api/v1/models?detailed=true の data)から単価と倍率を読む。"""
+    """モデル一覧(/api/v1/models?detailed=true の data)から単価と倍率を読む。
+
+    確認済みの一覧に無いモデルの値も持つ(自分で選んだモデルの参考額に使う)。
+    """
     for item in items:
-        if not isinstance(item, dict) or find_text_model(item.get("id")) is None:
+        if not isinstance(item, dict) or not str(item.get("id") or "").strip():
             continue
         pricing = item.get("pricing") if isinstance(item.get("pricing"), dict) else {}
         prompt = _number(pricing.get("prompt"))
@@ -162,7 +191,11 @@ def apply_text_catalog(items: list[dict[str, Any]]) -> None:
 
 
 def apply_image_catalog(items: list[dict[str, Any]]) -> None:
-    """画像モデルの一覧から単価(いちばん高い解像度の値)を読む。"""
+    """画像モデルの一覧から単価(いちばん高い解像度の値)を読む。
+
+    確認済みのモデルだけを対象にする。確かめていないモデルは、送る大きさの単価を
+    全件の一覧(nanogpt_catalog)から引く。
+    """
     for item in items:
         if not isinstance(item, dict) or find_image_model(item.get("id")) is None:
             continue
@@ -202,35 +235,213 @@ async def refresh_catalog(*, force: bool = False) -> bool:
     return True
 
 
-def text_model_entries() -> list[dict[str, Any]]:
-    """設定画面に出す文章モデルの一覧。"""
-    entries = []
-    for model in NANOGPT_TEXT_MODELS:
-        prompt_usd, completion_usd, multiplier = text_pricing(model.id)
-        entries.append(
-            {
-                "id": model.id,
-                "label": model.label,
-                "input_multiplier": multiplier,
-                "vision": model.vision,
-                "prompt_usd": prompt_usd,
-                "completion_usd": completion_usd,
-            }
+async def refresh_full_catalog(*, force: bool = False) -> bool:
+    """モデルを探す画面に出す、一覧の全件を読み直す。読めたら True。
+
+    読めないときは前に読んだ一覧を使い続ける。単価と倍率(refresh_catalog が読む値)も
+    同じ応答から読み直す。
+    """
+    global _catalog_at, _full_catalog_at
+    if not nanogpt_configured():
+        return False
+    now = time.monotonic()
+    fresh = (
+        _full_catalog_at is not None
+        and now - _full_catalog_at < NANOGPT_CATALOG_MAX_AGE_SECONDS
+    )
+    if fresh and not force:
+        return True
+    from . import nanogpt_client
+
+    try:
+        text_items, paid_items, image_items, included_images = await asyncio.gather(
+            nanogpt_client.fetch_text_catalog(),
+            nanogpt_client.fetch_paid_text_catalog(),
+            nanogpt_client.fetch_all_image_catalog(),
+            nanogpt_client.fetch_image_catalog(),
         )
-    return entries
+    except nanogpt_client.NanoGPTError as exc:
+        logger.warning("NanoGPT full catalog fetch failed: %s (%s)", exc.kind, exc)
+        return False
+    apply_text_catalog(text_items)
+    apply_text_catalog(paid_items)
+    apply_image_catalog(included_images)
+    nanogpt_catalog.store(
+        text=nanogpt_catalog.parse_text_models(text_items, paid_items),
+        image=nanogpt_catalog.parse_image_models(
+            image_items,
+            {str(item.get("id") or "").strip() for item in included_images},
+        ),
+    )
+    _catalog_at = now
+    _full_catalog_at = now
+    return True
+
+
+def _text_entry(model: NanoGPTTextModel) -> dict[str, Any]:
+    prompt_usd, completion_usd, multiplier = text_pricing(model.id)
+    return {
+        "id": model.id,
+        "label": model.label,
+        "input_multiplier": multiplier,
+        "vision": model.vision,
+        "prompt_usd": prompt_usd,
+        "completion_usd": completion_usd,
+        "verified": find_text_model(model.id) is not None,
+    }
+
+
+def image_model_included(model_id: str) -> bool:
+    """画像モデルがサブスクリプションの対象か。
+
+    対象のモデルは 1 日の画像の枠を使い(従量課金専用のキーでも同じ)、対象外のモデルは
+    1 枚ごとに残高から支払われる。一覧を読めていないあいだは、確認済みのモデルを対象として扱う。
+    """
+    entry = nanogpt_catalog.find_image(model_id)
+    if entry is not None:
+        return entry.included
+    return find_image_model(model_id) is not None
+
+
+def _image_entry(model: NanoGPTImageModel) -> dict[str, Any]:
+    return {
+        "id": model.id,
+        "label": model.label,
+        "usd_per_image": image_pricing(model.id),
+        "edit": model.edit,
+        "verified": find_image_model(model.id) is not None,
+        "included": image_model_included(model.id),
+    }
+
+
+def text_model_entries() -> list[dict[str, Any]]:
+    """設定画面に出す文章モデルの一覧(確認済み、続けて自分で選んだモデル)。"""
+    return [
+        _text_entry(model) for model in (*NANOGPT_TEXT_MODELS, *custom_models().text)
+    ]
 
 
 def image_model_entries() -> list[dict[str, Any]]:
-    """設定画面に出す画像モデルの一覧。"""
+    """設定画面に出す画像モデルの一覧(確認済み、続けて自分で選んだモデル)。"""
     return [
-        {
-            "id": model.id,
-            "label": model.label,
-            "usd_per_image": image_pricing(model.id),
-            "edit": model.edit,
-        }
-        for model in NANOGPT_IMAGE_MODELS
+        _image_entry(model) for model in (*NANOGPT_IMAGE_MODELS, *custom_models().image)
     ]
+
+
+def _unselectable(
+    unsupported: str | None, included: bool, subscription_only: bool
+) -> str | None:
+    """一覧のモデルを選べない理由。選べるなら None。"""
+    if unsupported:
+        return unsupported
+    if subscription_only and not included:
+        return UNSUPPORTED_NOT_INCLUDED
+    return None
+
+
+def catalog_text_entries(*, subscription_only: bool = False) -> list[dict[str, Any]]:
+    """モデルを探す画面に出す文章モデル(確認済みを先に、続けて一覧の残り)。
+
+    確認済みのモデルは、一覧から読めなくても出す。subscription_only はキーが
+    サブスクリプション専用か(対象外のモデルを選べなくする)。
+    """
+    entries: dict[str, dict[str, Any]] = {}
+    for model in NANOGPT_TEXT_MODELS:
+        found = nanogpt_catalog.find_text(model.id)
+        entries[model.id] = {
+            **_text_entry(model),
+            "included": found.included if found is not None else True,
+            "selectable": True,
+            "reason": None,
+        }
+    for item in nanogpt_catalog.text_models():
+        if item.id in entries:
+            continue
+        reason = _unselectable(item.unsupported, item.included, subscription_only)
+        entries[item.id] = {
+            "id": item.id,
+            "label": item.label,
+            "input_multiplier": item.input_multiplier,
+            "vision": False,
+            "prompt_usd": item.prompt_usd,
+            "completion_usd": item.completion_usd,
+            "verified": False,
+            "included": item.included,
+            "selectable": reason is None,
+            "reason": reason,
+        }
+    return list(entries.values())
+
+
+def catalog_image_entries(*, subscription_only: bool = False) -> list[dict[str, Any]]:
+    """モデルを探す画面に出す画像モデル(確認済みを先に、続けて一覧の残り)。"""
+    entries: dict[str, dict[str, Any]] = {}
+    for model in NANOGPT_IMAGE_MODELS:
+        found = nanogpt_catalog.find_image(model.id)
+        entries[model.id] = {
+            **_image_entry(model),
+            "included": found.included if found is not None else True,
+            "selectable": True,
+            "reason": None,
+        }
+    for item in nanogpt_catalog.image_models():
+        if item.id in entries:
+            continue
+        reason = _unselectable(item.unsupported, item.included, subscription_only)
+        entries[item.id] = {
+            "id": item.id,
+            "label": item.label,
+            "usd_per_image": item.usd_per_image,
+            "edit": False,
+            "verified": False,
+            "included": item.included,
+            "selectable": reason is None,
+            "reason": reason,
+        }
+    return list(entries.values())
+
+
+async def _subscription_only() -> bool:
+    """キーがサブスクリプション専用か。分からなければ False(NanoGPT の判断に任せる)。"""
+    return bool((await get_usage()).get("subscription_only"))
+
+
+async def catalog_text_model(model_id: str) -> NanoGPTTextModel | None:
+    """一覧から選んだ文章モデルを、生成で使う形にする。
+
+    一覧を読めていなければ None。一覧に無いモデル・選べないモデルは ValueError。
+    """
+    await refresh_full_catalog()
+    if nanogpt_catalog.fetched_at() is None:
+        return None
+    entry = nanogpt_catalog.find_text(model_id)
+    if entry is None:
+        raise ValueError(f"Unknown NanoGPT text model '{model_id}'.")
+    reason = _unselectable(
+        entry.unsupported, entry.included, await _subscription_only()
+    )
+    if reason is not None:
+        raise ValueError(f"NanoGPT text model '{model_id}' cannot be used ({reason}).")
+    return nanogpt_catalog.custom_text_model(entry)
+
+
+async def catalog_image_model(model_id: str) -> NanoGPTImageModel | None:
+    """一覧から選んだ画像モデルを、生成で使う形にする。
+
+    一覧を読めていなければ None。一覧に無いモデル・選べないモデルは ValueError。
+    """
+    await refresh_full_catalog()
+    if nanogpt_catalog.fetched_at() is None:
+        return None
+    entry = nanogpt_catalog.find_image(model_id)
+    if entry is None:
+        raise ValueError(f"Unknown NanoGPT image model '{model_id}'.")
+    reason = _unselectable(
+        entry.unsupported, entry.included, await _subscription_only()
+    )
+    if reason is not None:
+        raise ValueError(f"NanoGPT image model '{model_id}' cannot be used ({reason}).")
+    return nanogpt_catalog.custom_image_model(entry)
 
 
 def _quota(raw: object, limit: object) -> dict[str, Any] | None:
@@ -269,6 +480,7 @@ def normalize_usage(payload: object) -> dict[str, Any]:
         "subscription_only": (
             billing_mode == _SUBSCRIPTION_ONLY if billing_mode else None
         ),
+        "payg_only": billing_mode == _PAYG_ONLY if billing_mode else None,
         # 数えられなかった枠がある(NanoGPT 側の一時的な不調)
         "degraded": bool(data.get("degraded")) or weekly is None or images is None,
     }
@@ -282,6 +494,7 @@ def _empty_usage() -> dict[str, Any]:
         "daily_images": None,
         "billing_mode": None,
         "subscription_only": None,
+        "payg_only": None,
         "degraded": False,
     }
 

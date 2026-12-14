@@ -128,6 +128,19 @@ export const guide = {
         ],
       },
       {
+        heading: "Finding other NanoGPT models",
+        items: [
+          "Besides the verified models (8 for text, 4 for images), you can pick other models NanoGPT offers. In Settings or the right panel, press “Find other models” below the text or image model select to open the list. Search by name or model ID, filter (all, verified, included in the subscription, selectable) and sort (by name or lowest price). Pressing a row switches to that model and closes the list.",
+          "The list is read from NanoGPT and shows the name, the model ID and the pay-as-you-go price (per 1M input and output tokens for text, per image for images). Models and prices change on NanoGPT, so “Reload the list” reads them again (reading the list is free). Some models are expensive, so check the price before picking one.",
+          "Models picked from the list stay under “Models you picked” in the select, newest first, up to 8 (the oldest drops out when you pick a 9th), so you can switch back from the select. Models that have been checked are grouped under “Verified models”.",
+          "Models marked “unverified” have not been checked with TSF Closet. The output format may break, and adult content may be toned down or refused. An unverified text model never reads the current picture. An unverified image model always draws from the prompt: no redraw with the same seed, no redraw from the current picture, no rewrite into an English description. Picture sizes come from the list.",
+          "Image models that set the size by tier (1K, 2K…) and aspect ratio, such as Nano Banana and GPT Image, can be picked too. They use the smallest tier and draw portrait at 2:3, landscape at 3:2 and square at 1:1. Model-specific settings such as quality are not sent, so the model defaults apply. For models billed by actual usage, the listed price is an estimate.",
+          "A model that thinks before writing may use up the output limit on thinking alone and return no text. A notice or an on-screen error tells you when that happens; generate again or pick another model.",
+          "Image models whose portrait, landscape and square sizes cannot be read, that only draw very large pictures (4K and up), that need an input picture (for redrawing or upscaling) or that return vector images appear in the list with the reason but cannot be picked. With a Subscription only API key, models outside the subscription cannot be picked either.",
+          "With a pay-as-you-go key, text is paid from the NanoGPT balance on every generation, whichever model you use, and the weekly token allowance is not used. Images use the daily allowance if you have a subscription and the model is included; other models are paid per image. The top bar and Settings show the amount charged. The balance itself is not shown, so check it on the NanoGPT site.",
+        ],
+      },
+      {
         heading: "LM Studio speed guide (reference values)",
         items: [
           'Rough times from sending an instruction in Normal play until the picture appears, with "Auxiliary text generation" set to LM Studio. They change with the PC, the model and the length of the instruction, so treat them only as a reference. They are also shown under "Speed guide (reference values)" in "Set up LM Studio" in the settings screen.',
