@@ -5,11 +5,16 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../contexts/SettingsContext";
-import type { NanogptSettingsData } from "../../hooks/useNanogptSettings";
+import type {
+  NanogptModelKind,
+  NanogptSettingsData,
+} from "../../hooks/useNanogptSettings";
 import {
   formatNanogptUnitUsd,
   nanogptHasNoAllowance,
+  nanogptModelBlocked,
 } from "../../utils/nanogptUsage";
+import { nanogptSaveErrorText } from "./nanogptModelReasons";
 
 interface NanoGptModelSelectProps {
   data: NanogptSettingsData;
@@ -20,15 +25,35 @@ interface NanoGptModelSelectProps {
 /**
  * 選択肢を「確認済みのモデル」と「自分で選んだモデル」(NanoGPT の一覧から選んだ、
  * 動作を確かめていないモデル)に分けて並べる。自分で選んだモデルが無ければ分けない。
+ * いまのキーでは使えないモデルも、キーを戻せばまた選べるよう、理由を添えて残す。
  */
-function ModelOptionGroups<Model extends { id: string; verified?: boolean }>({
+function ModelOptionGroups<
+  Model extends {
+    id: string;
+    label: string;
+    verified?: boolean;
+    included?: boolean | null;
+  },
+>({
   models,
-  renderOption,
+  optionText,
 }: {
   models: Model[];
-  renderOption: (model: Model) => ReactNode;
+  /** 選べるモデルの選択肢の文言 */
+  optionText: (model: Model) => string;
 }) {
   const { t } = useTranslation();
+  const { nanogpt } = useSettings();
+  const renderOption = (model: Model): ReactNode => {
+    const blocked = nanogptModelBlocked(model, nanogpt?.usage);
+    return (
+      <option key={model.id} value={model.id} disabled={blocked}>
+        {blocked
+          ? `${model.label} ${t("settings.nanogpt.notIncludedMark")}`
+          : optionText(model)}
+      </option>
+    );
+  };
   const verified = models.filter((model) => model.verified !== false);
   const custom = models.filter((model) => model.verified === false);
   if (custom.length === 0) return <>{verified.map(renderOption)}</>;
@@ -75,29 +100,27 @@ export function NanoGptTextModelSelect({
       )}
       <ModelOptionGroups
         models={models}
-        renderOption={(model) => (
-          <option key={model.id} value={model.id}>
-            {[
-              model.label,
-              model.id === data.models?.default_text_model
-                ? t("settings.nanogpt.defaultMark")
-                : "",
-              model.verified === false
-                ? t("settings.nanogpt.unverifiedMark")
-                : "",
-              showMultiplier && model.input_multiplier > 1
-                ? t(
-                    compact
-                      ? "settings.nanogpt.inputMultiplierShort"
-                      : "settings.nanogpt.inputMultiplier",
-                    { multiplier: model.input_multiplier },
-                  )
-                : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-          </option>
-        )}
+        optionText={(model) =>
+          [
+            model.label,
+            model.id === data.models?.default_text_model
+              ? t("settings.nanogpt.defaultMark")
+              : "",
+            model.verified === false
+              ? t("settings.nanogpt.unverifiedMark")
+              : "",
+            showMultiplier && model.input_multiplier > 1
+              ? t(
+                  compact
+                    ? "settings.nanogpt.inputMultiplierShort"
+                    : "settings.nanogpt.inputMultiplier",
+                  { multiplier: model.input_multiplier },
+                )
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ")
+        }
       />
     </select>
   );
@@ -131,7 +154,7 @@ export function NanoGptImageModelSelect({
       )}
       <ModelOptionGroups
         models={models}
-        renderOption={(model) => {
+        optionText={(model) => {
           const marks = [
             model.id === data.models?.default_image_model
               ? t("settings.nanogpt.defaultMark")
@@ -155,11 +178,7 @@ export function NanoGptImageModelSelect({
           const parts = compact
             ? [model.label, price, ...marks]
             : [model.label, ...marks, price];
-          return (
-            <option key={model.id} value={model.id}>
-              {parts.filter(Boolean).join(" ")}
-            </option>
-          );
+          return parts.filter(Boolean).join(" ");
         }}
       />
     </select>
@@ -201,6 +220,56 @@ export function NanoGptModelsLoadError({
         )}
       </button>
     </div>
+  );
+}
+
+/**
+ * 選択欄のすぐ下に出す知らせ(どちらも無ければ何も描画しない)。
+ * - 選んでいるモデルが、いまのキーでは使えないこと(キーを切り替えたあとに残っている場合)
+ * - 選んだモデルを保存できなかったことと、その理由
+ */
+export function NanoGptModelAlerts({
+  data,
+  kind,
+  warningClassName,
+  errorClassName,
+  testId,
+}: {
+  data: NanogptSettingsData;
+  kind: NanogptModelKind;
+  warningClassName: string;
+  errorClassName: string;
+  testId: string;
+}) {
+  const { t } = useTranslation();
+  const { nanogpt } = useSettings();
+  const models =
+    (kind === "text" ? data.models?.text_models : data.models?.image_models) ??
+    [];
+  const selectedId = kind === "text" ? data.textModel : data.imageModel;
+  const selected = models.find((model) => model.id === selectedId);
+  const error = data.saveError?.kind === kind ? data.saveError : null;
+  return (
+    <>
+      {selected && nanogptModelBlocked(selected, nanogpt?.usage) && (
+        <div className={warningClassName} data-testid={`${testId}-blocked`}>
+          {t("settings.nanogpt.notIncludedSelected", { model: selected.label })}
+        </div>
+      )}
+      {error && (
+        <div
+          className={errorClassName}
+          role="alert"
+          data-testid={`${testId}-save-error`}
+        >
+          {nanogptSaveErrorText(
+            t,
+            error,
+            models.find((model) => model.id === error.id)?.label ?? error.id,
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -275,9 +344,10 @@ export function useNanogptImageModelNote(
   const selected = data.models?.image_models.find(
     (model) => model.id === data.imageModel,
   );
-  // Subscription only のキーでは対象外のモデルを選べないので、残高から支払うことは無い
+  // Subscription only のキーでは対象外のモデルを使えないので、残高から支払うことは無い。
+  // 対象か分からない(null)ときは、思わぬ支払いを避けるため対象外と同じに扱う
   const notIncluded =
-    selected?.included === false &&
+    (selected?.included === false || selected?.included === null) &&
     !noAllowance &&
     usage?.subscription_only !== true;
 

@@ -484,6 +484,11 @@
   color: var(--text-muted, #666);
 }
 
+/* 選んでいる NanoGPT のモデルを使えないこと・選んだモデルを保存できなかったことの知らせ */
+.right-panel__nanogpt-alert {
+  color: var(--text-warning, #e0a050);
+}
+
 /* NanoGPT のモデル一覧を読めなかったときの知らせと、読み直すボタン */
 .right-panel__nanogpt-models-error {
   display: flex;

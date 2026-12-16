@@ -8,7 +8,6 @@ import { useTranslation } from "react-i18next";
 import type {
   NanogptCatalogImageModel,
   NanogptCatalogKind,
-  NanogptCatalogReason,
   NanogptCatalogTextModel,
 } from "../../apis/nanogpt";
 import { useSettings } from "../../contexts/SettingsContext";
@@ -19,6 +18,10 @@ import {
   formatNanogptUnitUsd,
   nanogptHasNoAllowance,
 } from "../../utils/nanogptUsage";
+import {
+  NANOGPT_REASON_LABELS,
+  nanogptSaveErrorText,
+} from "./nanogptModelReasons";
 import "./NanoGptModelPickerModal.css";
 
 type Row = NanogptCatalogTextModel | NanogptCatalogImageModel;
@@ -34,14 +37,6 @@ const FILTER_LABELS = {
   included: "settings.nanogpt.picker.filterIncluded",
   selectable: "settings.nanogpt.picker.filterSelectable",
 } as const;
-
-const REASON_LABELS = {
-  price: "settings.nanogpt.picker.reasonPrice",
-  sizes: "settings.nanogpt.picker.reasonSizes",
-  needs_image: "settings.nanogpt.picker.reasonNeedsImage",
-  vector: "settings.nanogpt.picker.reasonVector",
-  not_included: "settings.nanogpt.picker.reasonNotIncluded",
-} as const satisfies Record<NanogptCatalogReason, string>;
 
 // 開き直したときに戻す絞り込みと並び順(種類ごと)。ページを読み込み直すまで覚える
 const remembered: Record<
@@ -166,6 +161,8 @@ export function NanoGptModelPickerModal({
 
   const current = rows.find((row) => row.id === selectedId) ?? null;
   const busy = choosing !== null || data.saving !== null;
+  const saveError =
+    chooseFailed && data.saveError?.kind === kind ? data.saveError : null;
 
   const changeFilter = (next: FilterId) => {
     remembered[kind].filter = next;
@@ -260,7 +257,7 @@ export function NanoGptModelPickerModal({
         <span className="nanogpt-picker__row-id">{row.id}</span>
         {row.reason && (
           <span className="nanogpt-picker__row-reason">
-            {t(REASON_LABELS[row.reason])}
+            {t(NANOGPT_REASON_LABELS[row.reason])}
           </span>
         )}
       </span>
@@ -456,9 +453,14 @@ export function NanoGptModelPickerModal({
 
         <footer className="nanogpt-picker__footer">
           <div className="nanogpt-picker__footer-text">
-            {chooseFailed && (
+            {saveError && (
               <p className="nanogpt-picker__error" role="alert">
-                {t("settings.nanogpt.picker.saveFailed")}
+                {nanogptSaveErrorText(
+                  t,
+                  saveError,
+                  rows.find((row) => row.id === saveError.id)?.label ??
+                    saveError.id,
+                )}
               </p>
             )}
             {listFailed ? (

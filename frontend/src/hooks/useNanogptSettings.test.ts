@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NanogptModels } from "../apis/nanogpt";
+import { ApiError } from "../utils/http";
 import { useNanogptSettings } from "./useNanogptSettings";
 
 const api = vi.hoisted(() => ({
@@ -80,6 +81,48 @@ describe("useNanogptSettings", () => {
     act(() => result.current.reloadModels());
     await waitFor(() => expect(result.current.models).toEqual(MODELS));
     expect(result.current.modelsFailed).toBe(false);
+  });
+
+  it("保存できなかったら、どのモデルがなぜ選べなかったかを持ち、次の保存で消す", async () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    const { result } = renderHook(() => useNanogptSettings());
+    await waitFor(() => expect(result.current.models).not.toBeNull());
+
+    api.updateUserSettings.mockRejectedValueOnce(
+      new ApiError("cannot be used", 400, "not_included"),
+    );
+    await act(async () => {
+      await result.current.selectImageModel("image-b");
+    });
+    expect(result.current.saveError).toEqual({
+      kind: "image",
+      id: "image-b",
+      code: "not_included",
+    });
+    // 選んでいるモデルは元のまま
+    expect(result.current.imageModel).toBe("image-a");
+
+    // 通信の失敗では、理由のコードが無い
+    api.updateUserSettings.mockRejectedValueOnce(new TypeError("offline"));
+    await act(async () => {
+      await result.current.selectTextModel("model-b");
+    });
+    expect(result.current.saveError).toEqual({
+      kind: "text",
+      id: "model-b",
+      code: null,
+    });
+
+    api.updateUserSettings.mockResolvedValueOnce({
+      nanogpt_text_model: "model-b",
+    });
+    await act(async () => {
+      await result.current.selectTextModel("model-b");
+    });
+    expect(result.current.saveError).toBeNull();
+    consoleError.mockRestore();
   });
 
   it("保存しているあいだの選び直しは受け付けない", async () => {

@@ -7,6 +7,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchNanogptModels, type NanogptModels } from "../apis/nanogpt";
 import { updateUserSettings } from "../apis/settings";
 import { useSettings } from "../contexts/SettingsContext";
+import { ApiError } from "../utils/http";
+
+/** 保存できなかったモデルと、その理由 */
+export interface NanogptSaveError {
+  kind: NanogptModelKind;
+  /** 選ぼうとしたモデルの ID */
+  id: string;
+  /** 理由のコード(NanogptModelErrorCode)。通信の失敗などで分からなければ null */
+  code: string | null;
+}
 
 export interface NanogptSettingsData {
   /** 選べるモデル。取得前・取得失敗では null */
@@ -26,8 +36,8 @@ export interface NanogptSettingsData {
    * 保存の応答は両方のモデルを含むので、保存中はどちらの欄も選べないようにする
    */
   saving: NanogptModelKind | null;
-  /** 直近の保存が失敗した */
-  saveFailed: boolean;
+  /** 直近の保存の失敗。失敗していなければ null */
+  saveError: NanogptSaveError | null;
   /** モデルを選んで保存する。保存できたら true(保存中に重ねた呼び出しは false) */
   selectTextModel: (id: string) => Promise<boolean>;
   selectImageModel: (id: string) => Promise<boolean>;
@@ -45,7 +55,7 @@ export function useNanogptSettings(): NanogptSettingsData {
     Partial<Record<NanogptModelKind, string>>
   >({});
   const [saving, setSaving] = useState<NanogptModelKind | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveError, setSaveError] = useState<NanogptSaveError | null>(null);
   // 同意が要るかは、バックエンドの設定を読み込むまで分からない
   const canLoadModels = state.userSettingsLoaded && !nanogpt.consentRequired;
   // 単価と倍率を NanoGPT から読み直すのは API キーを使うので、同意が済んでから
@@ -92,7 +102,7 @@ export function useNanogptSettings(): NanogptSettingsData {
       savingRef.current = true;
       setPending((current) => ({ ...current, [kind]: id }));
       setSaving(kind);
-      setSaveFailed(false);
+      setSaveError(null);
       let savedOk = false;
       try {
         const saved = await updateUserSettings(
@@ -107,7 +117,10 @@ export function useNanogptSettings(): NanogptSettingsData {
         void loadModels();
       } catch (error) {
         console.error("Failed to save the NanoGPT model:", error);
-        if (mountedRef.current) setSaveFailed(true);
+        if (mountedRef.current) {
+          const code = error instanceof ApiError ? error.code : null;
+          setSaveError({ kind, id, code });
+        }
       } finally {
         savingRef.current = false;
         if (mountedRef.current) {
@@ -141,7 +154,7 @@ export function useNanogptSettings(): NanogptSettingsData {
     textModel: pending.text ?? state.nanogptTextModel,
     imageModel: pending.image ?? state.nanogptImageModel,
     saving,
-    saveFailed,
+    saveError,
     selectTextModel,
     selectImageModel,
   };
