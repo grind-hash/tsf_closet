@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import time
+from collections.abc import Set
 from dataclasses import dataclass
 from typing import Any
 
@@ -143,6 +144,21 @@ def _text_model(item: dict[str, Any], model_id: str, *, paid: bool) -> CatalogTe
         included=bool(included) if isinstance(included, bool) else not paid,
         reasoning=bool(_section(item, "capabilities").get("reasoning")),
         unsupported=None if priced else UNSUPPORTED_PRICE,
+    )
+
+
+def listed_ids(items: list[dict[str, Any]]) -> frozenset[str]:
+    """一覧に載っているモデルの ID。"""
+    return frozenset(model_id for item in items if (model_id := _model_id(item)))
+
+
+def included_text_ids(items: list[dict[str, Any]]) -> frozenset[str]:
+    """文章モデルの一覧(/api/v1/models)のうち、サブスクリプションの対象の ID。"""
+    return frozenset(
+        model_id
+        for item in items
+        if (model_id := _model_id(item))
+        and _text_model(item, model_id, paid=False).included
     )
 
 
@@ -352,7 +368,7 @@ def _image_unsupported(
 
 
 def parse_image_models(
-    items: list[dict[str, Any]], included_ids: set[str]
+    items: list[dict[str, Any]], included_ids: Set[str]
 ) -> dict[str, CatalogImageModel]:
     """画像モデルの一覧を縮める。included_ids はサブスクリプションの対象の ID。"""
     models: dict[str, CatalogImageModel] = {}

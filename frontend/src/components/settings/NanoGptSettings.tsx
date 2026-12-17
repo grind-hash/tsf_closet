@@ -15,9 +15,11 @@ import type {
 } from "../../hooks/useNanogptSettings";
 import { useNanogptUsageView } from "../../hooks/useNanogptUsageView";
 import { formatNanogptResetTime } from "../../utils/nanogptUsage";
+import NanoGptCustomModels from "../nanogpt/NanoGptCustomModels";
 import NanoGptModelPicker from "../nanogpt/NanoGptModelPickerModal";
 import {
   NanoGptImageModelSelect,
+  NanoGptModelAlerts,
   NanoGptModelsLoadError,
   NanoGptTextModelSelect,
   nanogptEditModelLabel,
@@ -360,30 +362,23 @@ export function NanoGptStatusItem() {
   );
 }
 
-/** モデルを選んだあと、保存が終わるまでの表示と、保存に失敗したときの注意 */
+/** モデルを選んだあと、保存が終わるまでの表示(保存の失敗は NanoGptModelAlerts が伝える) */
 function ModelSaveState({
   data,
   kind,
 }: NanoGptItemProps & { kind: NanogptModelKind }) {
   const { t } = useTranslation();
-  if (data.saving === kind) {
-    return (
-      <p
-        className="settings-screen__item-note nanogpt-settings__saving"
-        role="status"
-      >
-        <span
-          className="speech-settings__spinner speech-settings__spinner--sm"
-          aria-hidden="true"
-        />
-        {t("settings.nanogpt.saving")}
-      </p>
-    );
-  }
-  if (!data.saveFailed) return null;
+  if (data.saving !== kind) return null;
   return (
-    <p className="settings-screen__item-note nanogpt-settings__error">
-      {t("settings.nanogpt.saveFailed")}
+    <p
+      className="settings-screen__item-note nanogpt-settings__saving"
+      role="status"
+    >
+      <span
+        className="speech-settings__spinner speech-settings__spinner--sm"
+        aria-hidden="true"
+      />
+      {t("settings.nanogpt.saving")}
     </p>
   );
 }
@@ -416,12 +411,24 @@ export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
           buttonClassName="speech-settings__button nanogpt-picker-open"
           testId="nanogpt-text-model-picker"
         />
+        <NanoGptCustomModels
+          kind="text"
+          data={data}
+          testId="nanogpt-text-model-custom"
+        />
       </div>
       <NanoGptModelsLoadError
         data={data}
         className="settings-screen__item-note nanogpt-settings__error nanogpt-settings__models-error"
         buttonClassName="speech-settings__button"
         testId="nanogpt-text-model-load-error"
+      />
+      <NanoGptModelAlerts
+        data={data}
+        kind="text"
+        warningClassName="settings-screen__item-note nanogpt-settings__warning"
+        errorClassName="settings-screen__item-note nanogpt-settings__error"
+        testId="nanogpt-text-model"
       />
       <p className="settings-screen__choice-desc">{note}</p>
       {!state.nanogptInUse && (
@@ -466,12 +473,24 @@ export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
           buttonClassName="speech-settings__button nanogpt-picker-open"
           testId="nanogpt-image-model-picker"
         />
+        <NanoGptCustomModels
+          kind="image"
+          data={data}
+          testId="nanogpt-image-model-custom"
+        />
       </div>
       <NanoGptModelsLoadError
         data={data}
         className="settings-screen__item-note nanogpt-settings__error nanogpt-settings__models-error"
         buttonClassName="speech-settings__button"
         testId="nanogpt-image-model-load-error"
+      />
+      <NanoGptModelAlerts
+        data={data}
+        kind="image"
+        warningClassName="settings-screen__item-note nanogpt-settings__warning"
+        errorClassName="settings-screen__item-note nanogpt-settings__error"
+        testId="nanogpt-image-model"
       />
       <p className="settings-screen__choice-desc">{note}</p>
       {state.imageProvider !== "nanogpt" && (

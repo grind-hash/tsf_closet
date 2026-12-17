@@ -4,9 +4,31 @@
  * 選んでいるモデルはバックエンドの users に保存し、SettingsContext の値を正とする。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchNanogptModels, type NanogptModels } from "../apis/nanogpt";
+import {
+  deleteNanogptCustomModel,
+  fetchNanogptModels,
+  type NanogptModels,
+} from "../apis/nanogpt";
 import { updateUserSettings } from "../apis/settings";
 import { useSettings } from "../contexts/SettingsContext";
+import { ApiError } from "../utils/http";
+
+/** 保存できなかったモデルと、その理由 */
+export interface NanogptSaveError {
+  kind: NanogptModelKind;
+  /** 選ぼうとしたモデルの ID */
+  id: string;
+  /** 理由のコード(NanogptModelErrorCode)。通信の失敗などで分からなければ null */
+  code: string | null;
+}
+
+/** 消せなかったモデルと、その理由 */
+export interface NanogptRemoveError {
+  kind: NanogptModelKind;
+  id: string;
+  /** 生成に使うモデルとして選ばれていれば in_use。通信の失敗などで分からなければ null */
+  code: string | null;
+}
 
 export interface NanogptSettingsData {
   /** 選べるモデル。取得前・取得失敗では null */
@@ -26,11 +48,17 @@ export interface NanogptSettingsData {
    * 保存の応答は両方のモデルを含むので、保存中はどちらの欄も選べないようにする
    */
   saving: NanogptModelKind | null;
-  /** 直近の保存が失敗した */
-  saveFailed: boolean;
+  /** 直近の保存の失敗。失敗していなければ null */
+  saveError: NanogptSaveError | null;
   /** モデルを選んで保存する。保存できたら true(保存中に重ねた呼び出しは false) */
   selectTextModel: (id: string) => Promise<boolean>;
   selectImageModel: (id: string) => Promise<boolean>;
+  /** 選択欄から消している最中のモデル。消していなければ null */
+  removing: { kind: NanogptModelKind; id: string } | null;
+  /** 直近の、モデルを消す操作の失敗。失敗していなければ null */
+  removeError: NanogptRemoveError | null;
+  /** 自分で選んだモデルを選択欄から消す。消せたら true(保存中・削除中の呼び出しは false) */
+  removeCustomModel: (kind: NanogptModelKind, id: string) => Promise<boolean>;
 }
 
 export type NanogptModelKind = "text" | "image";
@@ -45,7 +73,14 @@ export function useNanogptSettings(): NanogptSettingsData {
     Partial<Record<NanogptModelKind, string>>
   >({});
   const [saving, setSaving] = useState<NanogptModelKind | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveError, setSaveError] = useState<NanogptSaveError | null>(null);
+  const [removing, setRemoving] =
+    useState<NanogptSettingsData["removing"]>(null);
+  const [removeError, setRemoveError] = useState<NanogptRemoveError | null>(
+    null,
+  );
+  // モデルを消すたびに増やす。消す前に読み始めた一覧で、消したモデルを戻さないため
+  const removalsRef = useRef(0);
   // 同意が要るかは、バックエンドの設定を読み込むまで分からない
   const canLoadModels = state.userSettingsLoaded && !nanogpt.consentRequired;
   // 単価と倍率を NanoGPT から読み直すのは API キーを使うので、同意が済んでから
@@ -65,7 +100,12 @@ export function useNanogptSettings(): NanogptSettingsData {
   const loadModels = useCallback(async () => {
     setModelsLoading(true);
     try {
-      const next = await fetchNanogptModels(catalogRef.current);
+      let next: NanogptModels;
+      let removals: number;
+      do {
+        removals = removalsRef.current;
+        next = await fetchNanogptModels(catalogRef.current);
+      } while (removals !== removalsRef.current);
       if (mountedRef.current) {
         setModels(next);
         setLoadFailed(false);
@@ -92,7 +132,8 @@ export function useNanogptSettings(): NanogptSettingsData {
       savingRef.current = true;
       setPending((current) => ({ ...current, [kind]: id }));
       setSaving(kind);
-      setSaveFailed(false);
+      setSaveError(null);
+      setRemoveError(null);
       let savedOk = false;
       try {
         const saved = await updateUserSettings(
@@ -107,7 +148,10 @@ export function useNanogptSettings(): NanogptSettingsData {
         void loadModels();
       } catch (error) {
         console.error("Failed to save the NanoGPT model:", error);
-        if (mountedRef.current) setSaveFailed(true);
+        if (mountedRef.current) {
+          const code = error instanceof ApiError ? error.code : null;
+          setSaveError({ kind, id, code });
+        }
       } finally {
         savingRef.current = false;
         if (mountedRef.current) {
@@ -121,6 +165,34 @@ export function useNanogptSettings(): NanogptSettingsData {
       return savedOk;
     },
     [loadModels, syncNanogptStatus],
+  );
+
+  const removeCustomModel = useCallback(
+    async (kind: NanogptModelKind, id: string): Promise<boolean> => {
+      // 選んで保存している最中のモデルを消さないよう、保存とは重ねない
+      if (savingRef.current) return false;
+      savingRef.current = true;
+      setRemoving({ kind, id });
+      setSaveError(null);
+      setRemoveError(null);
+      try {
+        const next = await deleteNanogptCustomModel(kind, id);
+        removalsRef.current += 1;
+        if (mountedRef.current) setModels(next);
+        return true;
+      } catch (error) {
+        console.error("Failed to remove the NanoGPT model:", error);
+        if (mountedRef.current) {
+          const code = error instanceof ApiError ? error.code : null;
+          setRemoveError({ kind, id, code });
+        }
+        return false;
+      } finally {
+        savingRef.current = false;
+        if (mountedRef.current) setRemoving(null);
+      }
+    },
+    [],
   );
 
   const selectTextModel = useCallback(
@@ -141,8 +213,11 @@ export function useNanogptSettings(): NanogptSettingsData {
     textModel: pending.text ?? state.nanogptTextModel,
     imageModel: pending.image ?? state.nanogptImageModel,
     saving,
-    saveFailed,
+    saveError,
     selectTextModel,
     selectImageModel,
+    removing,
+    removeError,
+    removeCustomModel,
   };
 }

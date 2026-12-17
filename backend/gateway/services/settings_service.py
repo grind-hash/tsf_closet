@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +44,7 @@ from .nanogpt_config import (
     set_nanogpt_config,
     with_custom_image_model,
     with_custom_text_model,
+    without_custom_model,
 )
 from .novelai_generation_guard import (
     novelai_auto_generation_available,
@@ -374,7 +376,7 @@ class SettingsService:
     async def _keep_custom_nanogpt_text_model(user: User, model_id: str) -> None:
         """確認済みの一覧に無い文章モデルを、NanoGPT の一覧で確かめて控える。
 
-        一覧に無い・選べないモデルは ValueError。一覧を読めないときは、前に選んだ
+        一覧に無い・選べないモデルは NanoGPTModelError。一覧を読めないときは、前に選んだ
         控えがあるモデルだけを選び直せる。
         """
         custom = parse_custom_models(user.nanogpt_custom_models)
@@ -382,7 +384,10 @@ class SettingsService:
         if model is None:
             model = resolve_text_model(model_id, custom)
         if model is None:
-            raise ValueError(f"Unknown NanoGPT text model '{model_id}'.")
+            raise nanogpt_usage.NanoGPTModelError(
+                nanogpt_usage.MODEL_LIST_UNAVAILABLE,
+                f"Unknown NanoGPT text model '{model_id}'.",
+            )
         user.nanogpt_custom_models = dump_custom_models(
             with_custom_text_model(custom, model)
         )
@@ -395,10 +400,48 @@ class SettingsService:
         if model is None:
             model = resolve_image_model(model_id, custom)
         if model is None:
-            raise ValueError(f"Unknown NanoGPT image model '{model_id}'.")
+            raise nanogpt_usage.NanoGPTModelError(
+                nanogpt_usage.MODEL_LIST_UNAVAILABLE,
+                f"Unknown NanoGPT image model '{model_id}'.",
+            )
         user.nanogpt_custom_models = dump_custom_models(
             with_custom_image_model(custom, model)
         )
+
+    async def remove_nanogpt_custom_model(
+        self,
+        kind: Literal["text", "image"],
+        model_id: str,
+        user_id: str = DEFAULT_USER_ID,
+    ) -> None:
+        """自分で選んだモデルを選択欄から消す。控えに無いモデルでは何もしない。
+
+        生成に使うモデルとして選んでいるあいだは消さない(NanoGPTModelError)。消すと
+        知らないうちに既定のモデルへ変わり、料金も変わることがあるため。
+        """
+        async with async_session_factory() as session:
+            result = await session.execute(select(User).where(User.id == user_id))
+            user = result.scalar_one_or_none()
+            if user is None:
+                return
+            custom = parse_custom_models(user.nanogpt_custom_models)
+            remaining = without_custom_model(custom, kind, model_id)
+            if remaining == custom:
+                return
+            selected = (
+                user.nanogpt_text_model if kind == "text" else user.nanogpt_image_model
+            )
+            if model_id == selected:
+                raise nanogpt_usage.NanoGPTModelError(
+                    nanogpt_usage.MODEL_IN_USE,
+                    f"NanoGPT {kind} model '{model_id}' is in use.",
+                )
+            user.nanogpt_custom_models = dump_custom_models(remaining)
+            await session.commit()
+            if user_id == DEFAULT_USER_ID:
+                self._apply_generation_settings(
+                    self._serialize_user_settings(user), user
+                )
 
     @staticmethod
     def _apply_generation_settings(current: dict, user: User | None) -> None:

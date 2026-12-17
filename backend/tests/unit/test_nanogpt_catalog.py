@@ -16,6 +16,7 @@ from gateway.consts.nanogpt import (
     NANOGPT_UNVERIFIED_MAX_PROMPT_CHARS,
 )
 from gateway.routes.nanogpt_router import router as nanogpt_router
+from gateway.routes.settings_router import router as settings_router
 from gateway.services import (
     nanogpt_catalog,
     nanogpt_client,
@@ -96,6 +97,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeNanoGPT:
 def _client() -> TestClient:
     app = FastAPI()
     app.include_router(nanogpt_router, prefix="/api")
+    app.include_router(settings_router, prefix="/api")
     return TestClient(app)
 
 
@@ -550,6 +552,61 @@ async def test_models_api_lists_picked_models_after_the_verified(
     assert image["usd_per_image"] == 0.03
 
 
+async def test_picked_models_can_be_removed_unless_in_use(
+    isolated_db, fake: FakeNanoGPT
+) -> None:
+    fake.usage = usage_payload(billing_mode="payg_only")
+    for model_id in ("vendor/paid-model", "moonshotai/kimi-k2.6"):
+        await settings_service.update_user_settings(nanogpt_text_model=model_id)
+    await settings_service.update_user_settings(nanogpt_image_model="seedream-lite")
+    await settings_service.update_user_settings(nanogpt_image_model="chroma")
+    fake.requests.clear()
+
+    def remove(client: TestClient, kind: str, model_id: str) -> httpx.Response:
+        return client.delete(
+            "/api/nanogpt/models/custom", params={"kind": kind, "model_id": model_id}
+        )
+
+    def picked(body: dict[str, Any], kind: str) -> list[str]:
+        return [row["id"] for row in body[f"{kind}_models"] if not row["verified"]]
+
+    with _client() as client:
+        # 生成に使っているモデルは消せない
+        in_use = remove(client, "text", "moonshotai/kimi-k2.6")
+        assert in_use.status_code == 409
+        assert in_use.json()["detail"]["code"] == "in_use"
+
+        # 種類が違えば、同じ ID でも消さない
+        other_kind = remove(client, "image", "vendor/paid-model")
+        assert picked(other_kind.json(), "text") == [
+            "moonshotai/kimi-k2.6",
+            "vendor/paid-model",
+        ]
+
+        removed = remove(client, "text", "vendor/paid-model")
+        assert removed.status_code == 200
+        assert picked(removed.json(), "text") == ["moonshotai/kimi-k2.6"]
+        assert picked(removed.json(), "image") == ["seedream-lite"]
+        # 確認済みのモデルは残る
+        assert any(row["id"] == "z-ai/glm-5.3" for row in removed.json()["text_models"])
+
+        # もう無いモデルを消しても失敗にしない
+        assert remove(client, "text", "vendor/paid-model").status_code == 200
+        assert picked(remove(client, "image", "seedream-lite").json(), "image") == []
+        assert remove(client, "video", "x").status_code == 422
+
+    # 消すのに NanoGPT へは問い合わせない。選んでいるモデルはそのまま
+    assert fake.requests == []
+    assert nanogpt_config.nanogpt_text_model().id == "moonshotai/kimi-k2.6"
+
+    # 起動し直しても戻らない
+    nanogpt_config.set_nanogpt_config()
+    await settings_service.load_generation_settings()
+    custom = nanogpt_config.custom_models()
+    assert [model.id for model in custom.text] == ["moonshotai/kimi-k2.6"]
+    assert custom.image == ()
+
+
 async def test_usage_tells_whether_the_selected_image_model_uses_the_allowance(
     isolated_db, fake: FakeNanoGPT
 ) -> None:
@@ -593,6 +650,79 @@ async def test_models_that_cannot_be_used_are_not_saved(
     assert current["nanogpt_text_model"] == "z-ai/glm-5.3"
     assert current["nanogpt_image_model"] == "chroma"
     assert nanogpt_config.custom_models() == nanogpt_config.NanoGPTCustomModels()
+
+
+def _save_error_code(body: dict[str, str]) -> str:
+    with _client() as client:
+        response = client.put("/api/settings/user", json=body)
+    assert response.status_code == 400
+    return response.json()["detail"]["code"]
+
+
+async def test_settings_api_tells_why_a_model_cannot_be_chosen(
+    isolated_db, fake: FakeNanoGPT
+) -> None:
+    assert _save_error_code({"nanogpt_text_model": "vendor/paid-model"}) == (
+        "not_included"
+    )
+    assert _save_error_code({"nanogpt_image_model": "seedream-lite"}) == "not_included"
+    assert _save_error_code({"nanogpt_image_model": "auto-only"}) == "sizes"
+    assert _save_error_code({"nanogpt_image_model": "gone"}) == "not_found"
+
+    # サブスクリプション専用のキーでは、対象外の文章モデルは一覧そのものに載らない
+    nanogpt_usage.reset_state()
+    fake.paid_models = []
+    assert _save_error_code({"nanogpt_text_model": "vendor/paid-model"}) == (
+        "not_included"
+    )
+
+    # 全件が載るキーで見つからなければ、対象外とは言わない
+    nanogpt_usage.reset_state()
+    fake.usage = usage_payload(billing_mode="payg_only")
+    assert _save_error_code({"nanogpt_text_model": "vendor/paid-model"}) == "not_found"
+
+    nanogpt_usage.reset_state()
+    fake.connect_error = httpx.ConnectError("offline")
+    assert _save_error_code({"nanogpt_text_model": "vendor/paid-model"}) == (
+        "list_unavailable"
+    )
+
+
+async def test_models_api_tells_which_picked_models_are_outside_the_subscription(
+    isolated_db, fake: FakeNanoGPT
+) -> None:
+    fake.usage = usage_payload(billing_mode="payg_only")
+    fake.all_image_models = [SEEDREAM, BANANA]
+    # 対象の画像モデル
+    fake.image_models = [BANANA]
+    for text_id in ("moonshotai/kimi-k2.6", "vendor/paid-model"):
+        await settings_service.update_user_settings(nanogpt_text_model=text_id)
+    for image_id in ("banana-lite", "seedream-lite"):
+        await settings_service.update_user_settings(nanogpt_image_model=image_id)
+
+    def picked(path: str) -> dict[str, bool | None]:
+        with _client() as client:
+            models = client.get(path).json()
+        return {
+            entry["id"]: entry["included"]
+            for entry in (*models["text_models"], *models["image_models"])
+            if not entry["verified"]
+        }
+
+    # 起動し直した直後で、まだ一覧を読んでいない: 対象外とは決めつけない
+    nanogpt_usage.reset_state()
+    fake.usage = usage_payload(billing_mode="subscription_only")
+    fake.paid_models = []
+    assert set(picked("/api/nanogpt/models?catalog=false").values()) == {None}
+
+    # 設定画面が読む一覧だけで(全件を読まなくても)対象かどうかが分かる
+    assert picked("/api/nanogpt/models") == {
+        "moonshotai/kimi-k2.6": True,
+        "vendor/paid-model": False,
+        "banana-lite": True,
+        "seedream-lite": False,
+    }
+    assert fake.count(PAID_MODELS_PATH) == 1
 
 
 async def test_pay_as_you_go_key_can_pick_models_outside_the_subscription(

@@ -147,9 +147,12 @@ function makeData(
     textModel: "z-ai/glm-5.3",
     imageModel: "chroma",
     saving: null,
-    saveFailed: false,
+    saveError: null,
     selectTextModel: vi.fn().mockResolvedValue(true),
     selectImageModel: vi.fn().mockResolvedValue(true),
+    removing: null,
+    removeError: null,
+    removeCustomModel: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }
@@ -307,16 +310,21 @@ describe("NanoGptModelPicker", () => {
     );
   });
 
-  it("保存できなかったら閉じずに知らせる", async () => {
+  it("保存できなかったら閉じずに、モデルの名前と理由を知らせる", async () => {
     const data = makeData({
       selectTextModel: vi.fn().mockResolvedValue(false),
+      saveError: {
+        kind: "text",
+        id: "vendor/beta-mini",
+        code: "not_included",
+      },
     });
     await openPicker("text", data);
 
     fireEvent.click(screen.getByTestId("nanogpt-picker-row-vendor/beta-mini"));
 
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "選べませんでした",
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Beta Mini を選べませんでした。サブスクリプションの対象外です。Subscription only の API キーでは使えません。",
     );
     expect(screen.getByTestId("nanogpt-picker-text")).toBeTruthy();
   });

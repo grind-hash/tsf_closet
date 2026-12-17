@@ -1,0 +1,116 @@
+/* 「自分で選んだモデル」を選択欄から消すための一覧(選択欄の下に置く) */
+.nanogpt-custom {
+  width: 100%;
+  margin-top: 0.4rem;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.nanogpt-custom__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #aaa);
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nanogpt-custom__toggle:hover {
+  color: var(--text-color, #eee);
+}
+
+.nanogpt-custom__toggle:focus-visible,
+.nanogpt-custom__delete:focus-visible {
+  outline: 2px solid var(--accent-color, #e94560);
+  outline-offset: 2px;
+}
+
+.nanogpt-custom__chevron {
+  flex: none;
+  width: 0.8rem;
+}
+
+.nanogpt-custom__body {
+  margin-top: 0.25rem;
+}
+
+.nanogpt-custom__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border-color, #444);
+  border-radius: 8px;
+  background: var(--bg-color, #1a1a2e);
+}
+
+.nanogpt-custom__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0.3rem 0.2rem 0.6rem;
+}
+
+.nanogpt-custom__row + .nanogpt-custom__row {
+  border-top: 1px solid var(--border-color, #333);
+}
+
+.nanogpt-custom__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-color, #eee);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.nanogpt-custom__selected {
+  flex: none;
+  color: var(--text-muted, #aaa);
+  font-size: 0.72rem;
+}
+
+/* 削除: 普段は控えめ、ホバーで赤 */
+.nanogpt-custom__delete {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #aaa);
+  cursor: pointer;
+}
+
+.nanogpt-custom__delete:hover:not(:disabled) {
+  background: rgba(233, 69, 96, 0.15);
+  color: var(--accent-color, #e94560);
+}
+
+.nanogpt-custom__delete:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.nanogpt-custom__note,
+.nanogpt-custom__error {
+  margin: 0.3rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.nanogpt-custom__note {
+  color: var(--text-muted, #aaa);
+}
+
+.nanogpt-custom__error {
+  color: #ef8a8a;
+}

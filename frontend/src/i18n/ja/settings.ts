@@ -299,14 +299,31 @@ export const settings = {
       "いまの構成では NanoGPT で生成していないため、この設定は効きません。",
     imageNotInUse:
       "いまの構成では NanoGPT で画像を生成していないため、この設定は効きません。",
-    saveFailed: "保存できませんでした。もう一度選び直してください。",
+    saveFailed:
+      "保存できませんでした。TSF Closet のサーバーにつながらなかった可能性があります。少し待ってから、もう一度選んでください。",
+    saveRejected: "{{model}} を選べませんでした。{{reason}}",
+    reasonNotFound:
+      "NanoGPT の一覧に見つかりません。提供が終わった可能性があります。",
+    reasonListUnavailable:
+      "NanoGPT の一覧を読み込めず、使えるモデルかを確かめられませんでした。少し待ってから、もう一度選んでください。",
     saving: "保存しています…",
     modelsLoadFailed: "モデルの一覧を読み込めませんでした。",
     modelsReload: "一覧を読み直す",
     modelsReloading: "読み直しています…",
     groupVerified: "確認済みのモデル",
     groupCustom: "自分で選んだモデル",
+    manageCustom: "自分で選んだモデルを整理（{{count}}）",
+    removeCustom: "{{model}} を選択欄から消す",
+    removeCustomNote: "消したモデルは「ほかのモデルを探す」からまた選べます。",
+    removeCustomInUse: "選択中のモデルは、ほかのモデルに切り替えると消せます。",
+    removeCustomFailed:
+      "{{model}} を消せませんでした。TSF Closet のサーバーにつながらなかった可能性があります。少し待ってから、もう一度お試しください。",
+    removeCustomRejected:
+      "{{model}} は生成に使うモデルとして選ばれているため、消せませんでした。このページを読み込み直し、ほかのモデルに切り替えてから消してください。",
     unverifiedMark: "（未確認）",
+    notIncludedMark: "（サブスクリプション対象外）",
+    notIncludedSelected:
+      "{{model}} はサブスクリプションの対象外のため、いまの API キー（Subscription only）では使えません。ほかのモデルを選んでください。",
     unverifiedNote:
       "{{model}} は、TSF Closet で動作を確かめていないモデルです。形式が崩れたり、内容を断られたりすることがあります。",
     imageUnverifiedNote:
@@ -370,8 +387,6 @@ export const settings = {
       reloading: "読み直しています…",
       empty: "当てはまるモデルがありません。",
       more: "さらに表示（残り {{count}} 件）",
-      saveFailed:
-        "このモデルを選べませんでした。一覧を読み直してから、もう一度選んでください。",
     },
   },
   auxTextProvider: "補助の文章生成",

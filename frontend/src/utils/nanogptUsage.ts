@@ -6,7 +6,11 @@
  * 増分として足す。積み上げた値はブラウザに保存し、複数のタブで二重に数えないよう
  * 「最後に見た台帳の値」も一緒に持つ。
  */
-import type { NanogptLedger, NanogptUsage } from "../apis/nanogpt";
+import type {
+  NanogptLedger,
+  NanogptTextModel,
+  NanogptUsage,
+} from "../apis/nanogpt";
 import { readStorage, writeStorage } from "./storage";
 
 export interface NanogptCostTotals {
@@ -193,6 +197,21 @@ export function formatNanogptUnitUsd(value: number): string {
  */
 export function nanogptHasNoAllowance(usage: NanogptUsage | null): boolean {
   return usage?.payg_only === true && !usage.active;
+}
+
+/**
+ * サブスクリプションの対象外なので、いまのキー(Subscription only)では使えないモデルか。
+ * 対象かどうかやキーの種類が分からないあいだは、使えるものとして扱う。
+ */
+export function nanogptModelBlocked(
+  model: Pick<NanogptTextModel, "verified" | "included">,
+  usage: NanogptUsage | null | undefined,
+): boolean {
+  return (
+    usage?.subscription_only === true &&
+    model.verified === false &&
+    model.included === false
+  );
 }
 
 /**

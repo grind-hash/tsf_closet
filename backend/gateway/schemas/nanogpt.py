@@ -68,6 +68,8 @@ class NanoGPTTextModelEntry(BaseModel):
     completion_usd: float = 0.0
     # 受け付ける項目を実機で確かめたモデルか。False は NanoGPT の一覧から選んだモデル
     verified: bool = True
+    # サブスクリプションの対象か。一覧を読めておらず、分からなければ None
+    included: bool | None = True
 
 
 class NanoGPTImageModelEntry(BaseModel):
@@ -79,8 +81,9 @@ class NanoGPTImageModelEntry(BaseModel):
     edit: bool = False
     # 受け付ける項目を実機で確かめたモデルか。False は NanoGPT の一覧から選んだモデル
     verified: bool = True
-    # サブスクリプションの対象か。対象外のモデルは 1 枚ごとに残高から支払われる
-    included: bool = True
+    # サブスクリプションの対象か。対象外のモデルは 1 枚ごとに残高から支払われる。
+    # 一覧を読めておらず、分からなければ None
+    included: bool | None = True
 
 
 class NanoGPTModelsResponse(BaseModel):

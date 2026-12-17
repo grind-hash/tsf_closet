@@ -9,6 +9,7 @@ from ..schemas.settings import (
     UserSettingsUpdateRequest,
 )
 from ..services.lmstudio_config import LMStudioConfigError
+from ..services.nanogpt_usage import NanoGPTModelError
 from ..services.novelai_generation_guard import novelai_auto_generation_available
 from ..services.providers import (
     aux_text_provider_details,
@@ -90,7 +91,7 @@ async def update_user_settings(
             nanogpt_image_model=request.nanogpt_image_model,
         )
         return UserSettingsResponse(**updated, **_read_only_fields())
-    except LMStudioConfigError as exc:
+    except (LMStudioConfigError, NanoGPTModelError) as exc:
         # 画面が文言を選べるよう、理由のコードを付けて返す
         raise HTTPException(
             status_code=400, detail={"message": str(exc), "code": exc.code}

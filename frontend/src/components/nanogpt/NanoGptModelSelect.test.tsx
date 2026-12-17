@@ -11,6 +11,7 @@ import type { NanogptSettingsData } from "../../hooks/useNanogptSettings";
 import i18n from "../../i18n";
 import {
   NanoGptImageModelSelect,
+  NanoGptModelAlerts,
   NanoGptModelsLoadError,
   NanoGptTextModelSelect,
   useNanogptImageModelNote,
@@ -57,9 +58,12 @@ function dataWith(textModel: string): NanogptSettingsData {
     textModel,
     imageModel: "chroma",
     saving: null,
-    saveFailed: false,
+    saveError: null,
     selectTextModel: vi.fn(),
     selectImageModel: vi.fn(),
+    removing: null,
+    removeError: null,
+    removeCustomModel: vi.fn(),
   };
 }
 
@@ -349,6 +353,142 @@ describe("NanoGPT のモデルの選択欄", () => {
         ),
       );
       expect(included.result.current).not.toContain("対象外");
+    });
+
+    describe("サブスクリプションの対象外のモデル", () => {
+      function excludedData(
+        overrides: Partial<NanogptSettingsData> = {},
+      ): NanogptSettingsData {
+        const data = dataWithCustom("z-ai/glm-4.6");
+        for (const model of [
+          ...(data.models?.text_models ?? []),
+          ...(data.models?.image_models ?? []),
+        ]) {
+          model.included = model.verified !== false;
+        }
+        return { ...data, ...overrides };
+      }
+
+      function useKey(usage: object | null) {
+        settings.value = {
+          state: { imageProvider: "nanogpt" },
+          nanogpt: { usage },
+        } as typeof settings.value;
+      }
+
+      function renderSelects(data: NanogptSettingsData) {
+        render(
+          <>
+            <NanoGptTextModelSelect data={data} className="" testId="text" />
+            <NanoGptImageModelSelect data={data} className="" testId="image" />
+          </>,
+        );
+      }
+
+      function renderAlerts(data: NanogptSettingsData) {
+        render(
+          <>
+            <NanoGptModelAlerts
+              data={data}
+              kind="text"
+              warningClassName=""
+              errorClassName=""
+              testId="text-alert"
+            />
+            <NanoGptModelAlerts
+              data={data}
+              kind="image"
+              warningClassName=""
+              errorClassName=""
+              testId="image-alert"
+            />
+          </>,
+        );
+      }
+
+      const option = (testId: string, id: string) => {
+        const found = Array.from(
+          screen.getByTestId<HTMLSelectElement>(testId).options,
+        ).find((item) => item.value === id);
+        return [found?.textContent, found?.disabled];
+      };
+
+      it("Subscription only のキーでは、理由を添えて選べなくする", () => {
+        useKey({ subscription_only: true, active: true });
+        renderSelects(excludedData());
+        expect(option("text", "vendor/alpha")).toEqual([
+          "Alpha （サブスクリプション対象外）",
+          true,
+        ]);
+        expect(option("image", "seed-lite")).toEqual([
+          "Seed Lite （サブスクリプション対象外）",
+          true,
+        ]);
+        expect(option("text", "z-ai/glm-4.6")).toEqual(["GLM 4.6", false]);
+      });
+
+      it.each([
+        ["残高からも支払うキー", { subscription_only: false, active: true }],
+        ["キーの種類が分からないあいだ", null],
+      ])("%sでは選べる", (_name, usage) => {
+        useKey(usage);
+        renderSelects(excludedData());
+        expect(option("text", "vendor/alpha")).toEqual([
+          "Alpha （未確認）",
+          false,
+        ]);
+        expect(option("image", "seed-lite")[1]).toBe(false);
+      });
+
+      it("対象かどうかが分からないモデルは、選べるままにする", () => {
+        useKey({ subscription_only: true, active: true });
+        const data = excludedData();
+        for (const model of data.models?.text_models ?? []) {
+          if (model.verified === false) model.included = null;
+        }
+        renderSelects(data);
+        expect(option("text", "vendor/alpha")).toEqual([
+          "Alpha （未確認）",
+          false,
+        ]);
+      });
+
+      it("選んだままのモデルが使えないときは、その欄だけに知らせる", () => {
+        useKey({ subscription_only: true, active: true });
+        renderAlerts(excludedData({ textModel: "vendor/alpha" }));
+        expect(screen.getByTestId("text-alert-blocked").textContent).toBe(
+          "Alpha はサブスクリプションの対象外のため、いまの API キー（Subscription only）では使えません。ほかのモデルを選んでください。",
+        );
+        expect(screen.queryByTestId("image-alert-blocked")).toBeNull();
+      });
+
+      it("残高から支払えるキーでは、選んだままでも知らせない", () => {
+        useKey({ subscription_only: false, active: true });
+        renderAlerts(excludedData({ textModel: "vendor/alpha" }));
+        expect(screen.queryByTestId("text-alert-blocked")).toBeNull();
+      });
+
+      it.each([
+        [
+          "not_included",
+          "Seed Lite を選べませんでした。サブスクリプションの対象外です。Subscription only の API キーでは使えません。",
+        ],
+        [
+          "not_found",
+          "Seed Lite を選べませんでした。NanoGPT の一覧に見つかりません。提供が終わった可能性があります。",
+        ],
+        [null, "保存できませんでした。"],
+        // 知らないコードでも、コードをそのまま見せない
+        ["something_new", "保存できませんでした。"],
+      ])("保存できなかった理由(%s)を、選んだ欄だけに出す", (code, text) => {
+        renderAlerts(
+          excludedData({ saveError: { kind: "image", id: "seed-lite", code } }),
+        );
+        expect(screen.getAllByRole("alert")).toHaveLength(1);
+        expect(
+          screen.getByTestId("image-alert-save-error").textContent,
+        ).toContain(text);
+      });
     });
 
     it("従量課金専用のキーでは、選択肢に入力トークンの倍率を添えない", () => {

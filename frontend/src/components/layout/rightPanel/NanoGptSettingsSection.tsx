@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../../contexts/SettingsContext";
 import { useNanogptSettings } from "../../../hooks/useNanogptSettings";
+import NanoGptCustomModels from "../../nanogpt/NanoGptCustomModels";
 import NanoGptModelPicker from "../../nanogpt/NanoGptModelPickerModal";
 import {
   NanoGptImageModelSelect,
+  NanoGptModelAlerts,
   NanoGptModelsLoadError,
   NanoGptTextModelSelect,
   nanogptEditModelLabel,
@@ -58,6 +60,18 @@ export default function NanoGptSettingsSection({
           buttonClassName="right-panel__btn-secondary nanogpt-picker-open"
           testId="right-panel-nanogpt-text-picker"
         />
+        <NanoGptCustomModels
+          kind="text"
+          data={data}
+          testId="right-panel-nanogpt-text-custom"
+        />
+        <NanoGptModelAlerts
+          data={data}
+          kind="text"
+          warningClassName="right-panel__hint right-panel__nanogpt-alert"
+          errorClassName="right-panel__hint right-panel__nanogpt-alert"
+          testId="right-panel-nanogpt-text"
+        />
         <small className="right-panel__hint">{textModelNote}</small>
       </div>
 
@@ -78,6 +92,18 @@ export default function NanoGptSettingsSection({
             buttonClassName="right-panel__btn-secondary nanogpt-picker-open"
             testId="right-panel-nanogpt-image-picker"
           />
+          <NanoGptCustomModels
+            kind="image"
+            data={data}
+            testId="right-panel-nanogpt-image-custom"
+          />
+          <NanoGptModelAlerts
+            data={data}
+            kind="image"
+            warningClassName="right-panel__hint right-panel__nanogpt-alert"
+            errorClassName="right-panel__hint right-panel__nanogpt-alert"
+            testId="right-panel-nanogpt-image"
+          />
           <small className="right-panel__hint">{imageModelNote}</small>
         </div>
       )}
@@ -88,15 +114,6 @@ export default function NanoGptSettingsSection({
         buttonClassName="right-panel__btn-secondary"
         testId="right-panel-nanogpt-models-error"
       />
-      {data.saveFailed && (
-        <small
-          className="right-panel__hint"
-          role="alert"
-          style={{ color: "var(--text-warning, #e0a050)" }}
-        >
-          {t("settings.nanogpt.saveFailed")}
-        </small>
-      )}
       <small className="right-panel__hint">
         {t("rightPanel.nanogptModelsHint")}
       </small>

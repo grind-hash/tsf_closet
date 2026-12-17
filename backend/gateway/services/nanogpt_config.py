@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from ..consts.nanogpt import (
     NANOGPT_CUSTOM_MODELS_MAX,
@@ -212,6 +212,21 @@ def with_custom_image_model(
 ) -> NanoGPTCustomModels:
     """画像モデルを先頭に入れる(同じ ID は置き換え、上限を超えた古いものは外す)。"""
     return NanoGPTCustomModels(text=models.text, image=_unique([model, *models.image]))
+
+
+def without_custom_model(
+    models: NanoGPTCustomModels, kind: Literal["text", "image"], model_id: str
+) -> NanoGPTCustomModels:
+    """自分で選んだモデルを控えから外す(控えに無ければそのまま)。"""
+    if kind == "text":
+        return NanoGPTCustomModels(
+            text=tuple(model for model in models.text if model.id != model_id),
+            image=models.image,
+        )
+    return NanoGPTCustomModels(
+        text=models.text,
+        image=tuple(model for model in models.image if model.id != model_id),
+    )
 
 
 def custom_models() -> NanoGPTCustomModels:

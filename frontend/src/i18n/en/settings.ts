@@ -300,14 +300,33 @@ export const settings = {
       "The current setup does not generate with NanoGPT, so this setting has no effect.",
     imageNotInUse:
       "The current setup does not generate images with NanoGPT, so this setting has no effect.",
-    saveFailed: "Could not save. Please choose again.",
+    saveFailed:
+      "Could not save. The TSF Closet server may not have been reachable. Wait a moment, then choose again.",
+    saveRejected: "Could not choose {{model}}. {{reason}}",
+    reasonNotFound:
+      "It is not in the NanoGPT list. NanoGPT may no longer offer it.",
+    reasonListUnavailable:
+      "The NanoGPT list could not be loaded to check whether the model can be used. Wait a moment, then choose again.",
     saving: "Saving…",
     modelsLoadFailed: "Could not load the model list.",
     modelsReload: "Reload the list",
     modelsReloading: "Reloading…",
     groupVerified: "Verified models",
     groupCustom: "Models you picked",
+    manageCustom: "Tidy up the models you picked ({{count}})",
+    removeCustom: "Remove {{model}} from the list",
+    removeCustomNote:
+      "You can pick a removed model again from “Find other models”.",
+    removeCustomInUse:
+      "To remove the selected model, switch to another model first.",
+    removeCustomFailed:
+      "Could not remove {{model}}. The TSF Closet server may not have been reachable. Wait a moment, then try again.",
+    removeCustomRejected:
+      "Could not remove {{model}} because it is selected for generation. Reload this page, switch to another model, then remove it.",
     unverifiedMark: "(unverified)",
+    notIncludedMark: "(not in the subscription)",
+    notIncludedSelected:
+      "{{model}} is not in the subscription, so it cannot be used with the current API key (“Subscription only”). Choose another model.",
     unverifiedNote:
       "{{model}} has not been tested with TSF Closet. Its output may break the expected format, or it may decline the content.",
     imageUnverifiedNote:
@@ -371,8 +390,6 @@ export const settings = {
       reloading: "Reloading…",
       empty: "No models match.",
       more: "Show more ({{count}} left)",
-      saveFailed:
-        "Could not choose this model. Reload the list and choose again.",
     },
   },
   auxTextProvider: "Auxiliary text generation",

@@ -74,6 +74,8 @@ export interface NanogptTextModel {
    * false は NanoGPT の一覧から選んだモデル
    */
   verified?: boolean;
+  /** サブスクリプションの対象か(省略は対象)。一覧を読めておらず、分からなければ null */
+  included?: boolean | null;
 }
 
 export interface NanogptImageModel {
@@ -85,8 +87,11 @@ export interface NanogptImageModel {
   edit: boolean;
   /** 受け付ける項目を実機で確かめたモデルか(省略は確認済み) */
   verified?: boolean;
-  /** サブスクリプションの対象か(省略は対象)。対象外は 1 枚ごとに残高から支払われる */
-  included?: boolean;
+  /**
+   * サブスクリプションの対象か(省略は対象)。対象外は 1 枚ごとに残高から支払われる。
+   * 一覧を読めておらず、分からなければ null
+   */
+  included?: boolean | null;
 }
 
 export interface NanogptModels {
@@ -121,6 +126,21 @@ export async function fetchNanogptModels(
 export type NanogptCatalogKind = "text" | "image";
 
 /**
+ * 自分で選んだモデルを選択欄から消し、残りの一覧を受け取る(NanoGPT へは問い合わせない)。
+ * 生成に使うモデルとして選んでいるあいだは、ApiError(409、code は in_use)になる
+ */
+export async function deleteNanogptCustomModel(
+  kind: NanogptCatalogKind,
+  id: string,
+): Promise<NanogptModels> {
+  const params = new URLSearchParams({ kind, model_id: id });
+  return requestJson<NanogptModels>(
+    `${API_BASE}/nanogpt/models/custom?${params}`,
+    { method: "DELETE" },
+  );
+}
+
+/**
  * 一覧のモデルを選べない理由。
  * price: 単価を読み取れない / sizes: 縦長・横長・正方形の大きさを読み取れない /
  * needs_image: 絵の入力が要る / vector: ベクター画像を返す /
@@ -132,6 +152,15 @@ export type NanogptCatalogReason =
   | "needs_image"
   | "vector"
   | "not_included";
+
+/**
+ * 選んだモデルを保存できなかった理由(設定の保存が返す detail.code)。
+ * not_found: NanoGPT の一覧に無い / list_unavailable: 一覧を読めず確かめられない
+ */
+export type NanogptModelErrorCode =
+  | NanogptCatalogReason
+  | "not_found"
+  | "list_unavailable";
 
 interface NanogptCatalogRow {
   /** サブスクリプションの対象か */

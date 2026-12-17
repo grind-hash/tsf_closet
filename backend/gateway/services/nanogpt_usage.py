@@ -43,6 +43,22 @@ _SUBSCRIPTION_ONLY = "subscription_only"
 _PAYG_ONLY = "payg_only"
 # 一覧から選べない理由のうち、キーの種類によるもの(サブスクリプション専用のキーで対象外)
 UNSUPPORTED_NOT_INCLUDED = "not_included"
+# 選んだモデルを保存できない理由のうち、一覧の行には出ないもの
+MODEL_NOT_FOUND = "not_found"  # NanoGPT の一覧に無い
+MODEL_LIST_UNAVAILABLE = "list_unavailable"  # 一覧を読めず、確かめられない
+# 自分で選んだモデルを消せない理由
+MODEL_IN_USE = "in_use"  # 生成に使うモデルとして選んでいる
+
+
+class NanoGPTModelError(ValueError):
+    """選んだモデルを使えない。code は画面の文言を選ぶためのもの。
+
+    code: nanogpt_catalog.UNSUPPORTED_* / UNSUPPORTED_NOT_INCLUDED / MODEL_*
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass
@@ -66,6 +82,9 @@ _ledger = _Ledger(boot_id=uuid.uuid4().hex)
 _text_catalog: dict[str, tuple[float, float, int]] = {}
 _image_catalog: dict[str, float] = {}
 _catalog_at: float | None = None
+# モデル一覧から読んだ、サブスクリプションの対象のモデルの ID。まだ読めていなければ None
+_included_text_ids: frozenset[str] | None = None
+_included_image_ids: frozenset[str] | None = None
 # 一覧の全件(nanogpt_catalog)を読んだ時刻
 _full_catalog_at: float | None = None
 
@@ -84,12 +103,14 @@ def reset_state() -> None:
     """台帳と読み込み済みの値を捨てる(テスト用)。"""
     global _ledger, _catalog_at, _snapshot, _snapshot_at, _snapshot_revision
     global _snapshot_images, _snapshot_weighted_tokens, _last_error
-    global _full_catalog_at
+    global _full_catalog_at, _included_text_ids, _included_image_ids
     _ledger = _Ledger(boot_id=uuid.uuid4().hex)
     _text_catalog.clear()
     _image_catalog.clear()
     _catalog_at = None
     _full_catalog_at = None
+    _included_text_ids = None
+    _included_image_ids = None
     nanogpt_catalog.reset_state()
     _snapshot = None
     _snapshot_at = 0.0
@@ -209,11 +230,11 @@ def apply_image_catalog(items: list[dict[str, Any]]) -> None:
 
 
 async def refresh_catalog(*, force: bool = False) -> bool:
-    """単価と倍率を NanoGPT のモデル一覧から読み直す。読めたら True。
+    """単価・倍率・サブスクリプションの対象を NanoGPT のモデル一覧から読み直す。読めたら True。
 
     読めないときは前に読んだ値(無ければ定数)を使い続ける。
     """
-    global _catalog_at
+    global _catalog_at, _included_text_ids, _included_image_ids
     if not nanogpt_configured():
         return False
     now = time.monotonic()
@@ -227,8 +248,12 @@ async def refresh_catalog(*, force: bool = False) -> bool:
     # 失敗しても短い間隔で繰り返さない
     _catalog_at = now
     try:
-        apply_text_catalog(await nanogpt_client.fetch_text_catalog())
-        apply_image_catalog(await nanogpt_client.fetch_image_catalog())
+        text_items = await nanogpt_client.fetch_text_catalog()
+        apply_text_catalog(text_items)
+        _included_text_ids = nanogpt_catalog.included_text_ids(text_items)
+        image_items = await nanogpt_client.fetch_image_catalog()
+        apply_image_catalog(image_items)
+        _included_image_ids = nanogpt_catalog.listed_ids(image_items)
     except nanogpt_client.NanoGPTError as exc:
         logger.warning("NanoGPT catalog fetch failed: %s (%s)", exc.kind, exc)
         return False
@@ -241,7 +266,7 @@ async def refresh_full_catalog(*, force: bool = False) -> bool:
     読めないときは前に読んだ一覧を使い続ける。単価と倍率(refresh_catalog が読む値)も
     同じ応答から読み直す。
     """
-    global _catalog_at, _full_catalog_at
+    global _catalog_at, _full_catalog_at, _included_text_ids, _included_image_ids
     if not nanogpt_configured():
         return False
     now = time.monotonic()
@@ -266,16 +291,39 @@ async def refresh_full_catalog(*, force: bool = False) -> bool:
     apply_text_catalog(text_items)
     apply_text_catalog(paid_items)
     apply_image_catalog(included_images)
+    _included_text_ids = nanogpt_catalog.included_text_ids(text_items)
+    _included_image_ids = nanogpt_catalog.listed_ids(included_images)
     nanogpt_catalog.store(
         text=nanogpt_catalog.parse_text_models(text_items, paid_items),
-        image=nanogpt_catalog.parse_image_models(
-            image_items,
-            {str(item.get("id") or "").strip() for item in included_images},
-        ),
+        image=nanogpt_catalog.parse_image_models(image_items, _included_image_ids),
     )
     _catalog_at = now
     _full_catalog_at = now
     return True
+
+
+def _text_included(model_id: str) -> bool | None:
+    """文章モデルがサブスクリプションの対象か。一覧を読めておらず、分からなければ None。
+
+    対象の一覧に載っていないモデルは対象外とする。サブスクリプション専用のキーでは、
+    対象外の文章モデルは NanoGPT の一覧そのものに載らない(2026-12-13 に実機で確認)。
+    """
+    entry = nanogpt_catalog.find_text(model_id)
+    if entry is not None:
+        return entry.included
+    if find_text_model(model_id) is not None:
+        return True
+    return None if _included_text_ids is None else model_id in _included_text_ids
+
+
+def _image_included(model_id: str) -> bool | None:
+    """画像モデルがサブスクリプションの対象か。一覧を読めておらず、分からなければ None。"""
+    entry = nanogpt_catalog.find_image(model_id)
+    if entry is not None:
+        return entry.included
+    if find_image_model(model_id) is not None:
+        return True
+    return None if _included_image_ids is None else model_id in _included_image_ids
 
 
 def _text_entry(model: NanoGPTTextModel) -> dict[str, Any]:
@@ -288,6 +336,7 @@ def _text_entry(model: NanoGPTTextModel) -> dict[str, Any]:
         "prompt_usd": prompt_usd,
         "completion_usd": completion_usd,
         "verified": find_text_model(model.id) is not None,
+        "included": _text_included(model.id),
     }
 
 
@@ -295,12 +344,9 @@ def image_model_included(model_id: str) -> bool:
     """画像モデルがサブスクリプションの対象か。
 
     対象のモデルは 1 日の画像の枠を使い(従量課金専用のキーでも同じ)、対象外のモデルは
-    1 枚ごとに残高から支払われる。一覧を読めていないあいだは、確認済みのモデルを対象として扱う。
+    1 枚ごとに残高から支払われる。一覧を読めていないあいだは、確認済みのモデルだけを対象として扱う。
     """
-    entry = nanogpt_catalog.find_image(model_id)
-    if entry is not None:
-        return entry.included
-    return find_image_model(model_id) is not None
+    return _image_included(model_id) is True
 
 
 def _image_entry(model: NanoGPTImageModel) -> dict[str, Any]:
@@ -310,7 +356,7 @@ def _image_entry(model: NanoGPTImageModel) -> dict[str, Any]:
         "usd_per_image": image_pricing(model.id),
         "edit": model.edit,
         "verified": find_image_model(model.id) is not None,
-        "included": image_model_included(model.id),
+        "included": _image_included(model.id),
     }
 
 
@@ -409,38 +455,48 @@ async def _subscription_only() -> bool:
 async def catalog_text_model(model_id: str) -> NanoGPTTextModel | None:
     """一覧から選んだ文章モデルを、生成で使う形にする。
 
-    一覧を読めていなければ None。一覧に無いモデル・選べないモデルは ValueError。
+    一覧を読めていなければ None。一覧に無いモデル・選べないモデルは NanoGPTModelError。
     """
     await refresh_full_catalog()
     if nanogpt_catalog.fetched_at() is None:
         return None
     entry = nanogpt_catalog.find_text(model_id)
+    subscription_only = await _subscription_only()
     if entry is None:
-        raise ValueError(f"Unknown NanoGPT text model '{model_id}'.")
-    reason = _unselectable(
-        entry.unsupported, entry.included, await _subscription_only()
-    )
+        # サブスクリプション専用のキーの一覧には、対象の文章モデルだけが載る
+        raise NanoGPTModelError(
+            UNSUPPORTED_NOT_INCLUDED if subscription_only else MODEL_NOT_FOUND,
+            f"Unknown NanoGPT text model '{model_id}'.",
+        )
+    reason = _unselectable(entry.unsupported, entry.included, subscription_only)
     if reason is not None:
-        raise ValueError(f"NanoGPT text model '{model_id}' cannot be used ({reason}).")
+        raise NanoGPTModelError(
+            reason, f"NanoGPT text model '{model_id}' cannot be used ({reason})."
+        )
     return nanogpt_catalog.custom_text_model(entry)
 
 
 async def catalog_image_model(model_id: str) -> NanoGPTImageModel | None:
     """一覧から選んだ画像モデルを、生成で使う形にする。
 
-    一覧を読めていなければ None。一覧に無いモデル・選べないモデルは ValueError。
+    一覧を読めていなければ None。一覧に無いモデル・選べないモデルは NanoGPTModelError。
     """
     await refresh_full_catalog()
     if nanogpt_catalog.fetched_at() is None:
         return None
     entry = nanogpt_catalog.find_image(model_id)
     if entry is None:
-        raise ValueError(f"Unknown NanoGPT image model '{model_id}'.")
+        # 画像モデルの一覧は、キーの種類によらず対象外のモデルも載る
+        raise NanoGPTModelError(
+            MODEL_NOT_FOUND, f"Unknown NanoGPT image model '{model_id}'."
+        )
     reason = _unselectable(
         entry.unsupported, entry.included, await _subscription_only()
     )
     if reason is not None:
-        raise ValueError(f"NanoGPT image model '{model_id}' cannot be used ({reason}).")
+        raise NanoGPTModelError(
+            reason, f"NanoGPT image model '{model_id}' cannot be used ({reason})."
+        )
     return nanogpt_catalog.custom_image_model(entry)
 
 
