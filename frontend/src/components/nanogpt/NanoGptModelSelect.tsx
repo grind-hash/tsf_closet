@@ -90,7 +90,10 @@ export function NanoGptTextModelSelect({
       value={data.textModel ?? ""}
       onChange={(event) => data.selectTextModel(event.target.value)}
       disabled={
-        data.saving !== null || data.textModel === null || models.length === 0
+        data.saving !== null ||
+        data.removing !== null ||
+        data.textModel === null ||
+        models.length === 0
       }
       aria-label={t("settings.nanogpt.textModel")}
       data-testid={testId}
@@ -144,7 +147,10 @@ export function NanoGptImageModelSelect({
       value={data.imageModel ?? ""}
       onChange={(event) => data.selectImageModel(event.target.value)}
       disabled={
-        data.saving !== null || data.imageModel === null || models.length === 0
+        data.saving !== null ||
+        data.removing !== null ||
+        data.imageModel === null ||
+        models.length === 0
       }
       aria-label={t("settings.nanogpt.imageModel")}
       data-testid={testId}

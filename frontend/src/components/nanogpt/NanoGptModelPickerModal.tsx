@@ -160,7 +160,8 @@ export function NanoGptModelPickerModal({
   if (!open) return null;
 
   const current = rows.find((row) => row.id === selectedId) ?? null;
-  const busy = choosing !== null || data.saving !== null;
+  const busy =
+    choosing !== null || data.saving !== null || data.removing !== null;
   const saveError =
     chooseFailed && data.saveError?.kind === kind ? data.saveError : null;
 

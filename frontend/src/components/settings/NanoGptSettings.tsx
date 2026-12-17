@@ -15,6 +15,7 @@ import type {
 } from "../../hooks/useNanogptSettings";
 import { useNanogptUsageView } from "../../hooks/useNanogptUsageView";
 import { formatNanogptResetTime } from "../../utils/nanogptUsage";
+import NanoGptCustomModels from "../nanogpt/NanoGptCustomModels";
 import NanoGptModelPicker from "../nanogpt/NanoGptModelPickerModal";
 import {
   NanoGptImageModelSelect,
@@ -410,6 +411,11 @@ export function NanoGptTextModelItem({ data }: NanoGptItemProps) {
           buttonClassName="speech-settings__button nanogpt-picker-open"
           testId="nanogpt-text-model-picker"
         />
+        <NanoGptCustomModels
+          kind="text"
+          data={data}
+          testId="nanogpt-text-model-custom"
+        />
       </div>
       <NanoGptModelsLoadError
         data={data}
@@ -466,6 +472,11 @@ export function NanoGptImageModelItem({ data }: NanoGptItemProps) {
           data={data}
           buttonClassName="speech-settings__button nanogpt-picker-open"
           testId="nanogpt-image-model-picker"
+        />
+        <NanoGptCustomModels
+          kind="image"
+          data={data}
+          testId="nanogpt-image-model-custom"
         />
       </div>
       <NanoGptModelsLoadError

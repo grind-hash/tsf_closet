@@ -66,6 +66,12 @@
   max-width: 28rem;
 }
 
+/* 「自分で選んだモデルを整理」を開くと右の列が伸びるので、見出しは選択欄の高さに留める */
+.settings-screen--v2 .settings-screen__item.nanogpt-settings__model
+  > .settings-screen__toggle-info {
+  align-self: start;
+}
+
 /* 選択肢の名前が長いので、項目の幅が狭いあいだは見出しの下に選択欄を置く */
 @media (max-width: 1200px) {
   .settings-screen--v2

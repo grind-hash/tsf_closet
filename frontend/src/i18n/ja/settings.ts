@@ -312,6 +312,14 @@ export const settings = {
     modelsReloading: "読み直しています…",
     groupVerified: "確認済みのモデル",
     groupCustom: "自分で選んだモデル",
+    manageCustom: "自分で選んだモデルを整理（{{count}}）",
+    removeCustom: "{{model}} を選択欄から消す",
+    removeCustomNote: "消したモデルは「ほかのモデルを探す」からまた選べます。",
+    removeCustomInUse: "選択中のモデルは、ほかのモデルに切り替えると消せます。",
+    removeCustomFailed:
+      "{{model}} を消せませんでした。TSF Closet のサーバーにつながらなかった可能性があります。少し待ってから、もう一度お試しください。",
+    removeCustomRejected:
+      "{{model}} は生成に使うモデルとして選ばれているため、消せませんでした。このページを読み込み直し、ほかのモデルに切り替えてから消してください。",
     unverifiedMark: "（未確認）",
     notIncludedMark: "（サブスクリプション対象外）",
     notIncludedSelected:

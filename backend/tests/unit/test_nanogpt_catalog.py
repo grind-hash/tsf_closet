@@ -552,6 +552,61 @@ async def test_models_api_lists_picked_models_after_the_verified(
     assert image["usd_per_image"] == 0.03
 
 
+async def test_picked_models_can_be_removed_unless_in_use(
+    isolated_db, fake: FakeNanoGPT
+) -> None:
+    fake.usage = usage_payload(billing_mode="payg_only")
+    for model_id in ("vendor/paid-model", "moonshotai/kimi-k2.6"):
+        await settings_service.update_user_settings(nanogpt_text_model=model_id)
+    await settings_service.update_user_settings(nanogpt_image_model="seedream-lite")
+    await settings_service.update_user_settings(nanogpt_image_model="chroma")
+    fake.requests.clear()
+
+    def remove(client: TestClient, kind: str, model_id: str) -> httpx.Response:
+        return client.delete(
+            "/api/nanogpt/models/custom", params={"kind": kind, "model_id": model_id}
+        )
+
+    def picked(body: dict[str, Any], kind: str) -> list[str]:
+        return [row["id"] for row in body[f"{kind}_models"] if not row["verified"]]
+
+    with _client() as client:
+        # 生成に使っているモデルは消せない
+        in_use = remove(client, "text", "moonshotai/kimi-k2.6")
+        assert in_use.status_code == 409
+        assert in_use.json()["detail"]["code"] == "in_use"
+
+        # 種類が違えば、同じ ID でも消さない
+        other_kind = remove(client, "image", "vendor/paid-model")
+        assert picked(other_kind.json(), "text") == [
+            "moonshotai/kimi-k2.6",
+            "vendor/paid-model",
+        ]
+
+        removed = remove(client, "text", "vendor/paid-model")
+        assert removed.status_code == 200
+        assert picked(removed.json(), "text") == ["moonshotai/kimi-k2.6"]
+        assert picked(removed.json(), "image") == ["seedream-lite"]
+        # 確認済みのモデルは残る
+        assert any(row["id"] == "z-ai/glm-5.3" for row in removed.json()["text_models"])
+
+        # もう無いモデルを消しても失敗にしない
+        assert remove(client, "text", "vendor/paid-model").status_code == 200
+        assert picked(remove(client, "image", "seedream-lite").json(), "image") == []
+        assert remove(client, "video", "x").status_code == 422
+
+    # 消すのに NanoGPT へは問い合わせない。選んでいるモデルはそのまま
+    assert fake.requests == []
+    assert nanogpt_config.nanogpt_text_model().id == "moonshotai/kimi-k2.6"
+
+    # 起動し直しても戻らない
+    nanogpt_config.set_nanogpt_config()
+    await settings_service.load_generation_settings()
+    custom = nanogpt_config.custom_models()
+    assert [model.id for model in custom.text] == ["moonshotai/kimi-k2.6"]
+    assert custom.image == ()
+
+
 async def test_usage_tells_whether_the_selected_image_model_uses_the_allowance(
     isolated_db, fake: FakeNanoGPT
 ) -> None:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from ..consts.nanogpt import NANOGPT_DEFAULT_IMAGE_MODEL, NANOGPT_DEFAULT_TEXT_MODEL
 from ..schemas.nanogpt import (
@@ -19,6 +19,7 @@ from ..schemas.nanogpt import (
 from ..services import nanogpt_catalog, nanogpt_usage
 from ..services.nanogpt_config import nanogpt_image_model, nanogpt_vision_model_id
 from ..services.providers import nanogpt_in_use
+from ..services.settings_service import settings_service
 
 router = APIRouter(prefix="/nanogpt", tags=["nanogpt"])
 
@@ -37,6 +38,17 @@ async def get_usage(force: bool = False) -> NanoGPTUsageResponse:
     )
 
 
+def _models_response() -> NanoGPTModelsResponse:
+    """いま選べるモデル。NanoGPT へは問い合わせない。"""
+    return NanoGPTModelsResponse(
+        text_models=nanogpt_usage.text_model_entries(),
+        image_models=nanogpt_usage.image_model_entries(),
+        default_text_model=NANOGPT_DEFAULT_TEXT_MODEL,
+        default_image_model=NANOGPT_DEFAULT_IMAGE_MODEL,
+        vision_model=nanogpt_vision_model_id(),
+    )
+
+
 @router.get("/models", response_model=NanoGPTModelsResponse)
 async def get_models(catalog: bool = True) -> NanoGPTModelsResponse:
     """設定画面で選べるモデル。単価と倍率は NanoGPT の一覧から読めた値を使う。
@@ -46,13 +58,25 @@ async def get_models(catalog: bool = True) -> NanoGPTModelsResponse:
     """
     if catalog:
         await nanogpt_usage.refresh_catalog()
-    return NanoGPTModelsResponse(
-        text_models=nanogpt_usage.text_model_entries(),
-        image_models=nanogpt_usage.image_model_entries(),
-        default_text_model=NANOGPT_DEFAULT_TEXT_MODEL,
-        default_image_model=NANOGPT_DEFAULT_IMAGE_MODEL,
-        vision_model=nanogpt_vision_model_id(),
-    )
+    return _models_response()
+
+
+@router.delete("/models/custom", response_model=NanoGPTModelsResponse)
+async def remove_custom_model(
+    kind: Literal["text", "image"], model_id: str
+) -> NanoGPTModelsResponse:
+    """自分で選んだモデルを選択欄から消し、残りの一覧を返す。
+
+    モデルの ID は "/" を含むので、パスではなくクエリで受ける。もう無いモデルは成功として
+    扱い、生成に使うモデルとして選んでいれば 409(detail.code は in_use)。
+    """
+    try:
+        await settings_service.remove_nanogpt_custom_model(kind, model_id)
+    except nanogpt_usage.NanoGPTModelError as exc:
+        raise HTTPException(
+            status_code=409, detail={"message": str(exc), "code": exc.code}
+        ) from exc
+    return _models_response()
 
 
 @router.get("/catalog", response_model=NanoGPTCatalogResponse)

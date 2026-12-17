@@ -313,6 +313,16 @@ export const settings = {
     modelsReloading: "Reloading…",
     groupVerified: "Verified models",
     groupCustom: "Models you picked",
+    manageCustom: "Tidy up the models you picked ({{count}})",
+    removeCustom: "Remove {{model}} from the list",
+    removeCustomNote:
+      "You can pick a removed model again from “Find other models”.",
+    removeCustomInUse:
+      "To remove the selected model, switch to another model first.",
+    removeCustomFailed:
+      "Could not remove {{model}}. The TSF Closet server may not have been reachable. Wait a moment, then try again.",
+    removeCustomRejected:
+      "Could not remove {{model}} because it is selected for generation. Reload this page, switch to another model, then remove it.",
     unverifiedMark: "(unverified)",
     notIncludedMark: "(not in the subscription)",
     notIncludedSelected:

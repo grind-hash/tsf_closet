@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useSettings } from "../../../contexts/SettingsContext";
 import { useNanogptSettings } from "../../../hooks/useNanogptSettings";
+import NanoGptCustomModels from "../../nanogpt/NanoGptCustomModels";
 import NanoGptModelPicker from "../../nanogpt/NanoGptModelPickerModal";
 import {
   NanoGptImageModelSelect,
@@ -59,6 +60,11 @@ export default function NanoGptSettingsSection({
           buttonClassName="right-panel__btn-secondary nanogpt-picker-open"
           testId="right-panel-nanogpt-text-picker"
         />
+        <NanoGptCustomModels
+          kind="text"
+          data={data}
+          testId="right-panel-nanogpt-text-custom"
+        />
         <NanoGptModelAlerts
           data={data}
           kind="text"
@@ -85,6 +91,11 @@ export default function NanoGptSettingsSection({
             data={data}
             buttonClassName="right-panel__btn-secondary nanogpt-picker-open"
             testId="right-panel-nanogpt-image-picker"
+          />
+          <NanoGptCustomModels
+            kind="image"
+            data={data}
+            testId="right-panel-nanogpt-image-custom"
           />
           <NanoGptModelAlerts
             data={data}

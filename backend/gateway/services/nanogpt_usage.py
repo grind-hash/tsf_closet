@@ -46,6 +46,8 @@ UNSUPPORTED_NOT_INCLUDED = "not_included"
 # 選んだモデルを保存できない理由のうち、一覧の行には出ないもの
 MODEL_NOT_FOUND = "not_found"  # NanoGPT の一覧に無い
 MODEL_LIST_UNAVAILABLE = "list_unavailable"  # 一覧を読めず、確かめられない
+# 自分で選んだモデルを消せない理由
+MODEL_IN_USE = "in_use"  # 生成に使うモデルとして選んでいる
 
 
 class NanoGPTModelError(ValueError):

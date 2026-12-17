@@ -150,6 +150,9 @@ function makeData(
     saveError: null,
     selectTextModel: vi.fn().mockResolvedValue(true),
     selectImageModel: vi.fn().mockResolvedValue(true),
+    removing: null,
+    removeError: null,
+    removeCustomModel: vi.fn().mockResolvedValue(true),
     ...overrides,
   };
 }

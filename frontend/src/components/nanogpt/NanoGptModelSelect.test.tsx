@@ -61,6 +61,9 @@ function dataWith(textModel: string): NanogptSettingsData {
     saveError: null,
     selectTextModel: vi.fn(),
     selectImageModel: vi.fn(),
+    removing: null,
+    removeError: null,
+    removeCustomModel: vi.fn(),
   };
 }
 
