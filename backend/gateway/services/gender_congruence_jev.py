@@ -270,7 +270,9 @@ async def evaluate_with_jev(
         attributes=attributes,
         instruction_type=instruction_type,
     )
-    decision = await ask(state, JEV_CONGRUENCE_QUESTIONS, what="congruence")
+    decision = await ask(
+        state, JEV_CONGRUENCE_QUESTIONS, what="congruence", use="congruence"
+    )
     if decision is None:
         return None
 

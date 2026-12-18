@@ -178,13 +178,18 @@ def nanogpt_in_use() -> bool:
     """いまの構成で NanoGPT へ生成を送ることがあるか(利用状況の表示を出すか)。
 
     文章・画像・画像の説明のどれかが NanoGPT のときに加え、補助の文章生成の送り先に
-    NanoGPT を選んでいて実際に回るとき。
+    NanoGPT を選んでいて実際に回るとき。構造化判定を NanoGPT で呼ぶときも含む
+    (判定も入力トークンの枠を使うため)。
     """
     return (
         resolve_text_provider() is Provider.NANOGPT
         or resolve_image_provider() is Provider.NANOGPT
         or resolve_image_description_provider() is Provider.NANOGPT
         or route_text_provider(Provider.NOVELAI, aux=True) is Provider.NANOGPT
+        or (
+            resolve_decision_transport() is DecisionTransport.NANOGPT
+            and jev_judge_enabled()
+        )
     )
 
 
@@ -400,15 +405,17 @@ def resolve_image_description_provider(override: object = None) -> Provider:
 
 
 class DecisionTransport(StrEnum):
-    """構造化判定 (TypeSafe AI Jev) の通り道。
+    """構造化判定 (TypeSafe AI Jev などの判断専用モデル) の通り道。
 
-    生成プロバイダー (Provider) とは独立した軸。Jev はテキストを生成せず
+    生成プロバイダー (Provider) とは独立した軸。判断専用モデルはテキストを生成せず
     chat/completions でも呼べないため、Provider には含めない。
+    nanogpt は NANOGPT_API_KEY を使い、Jev 以外の判断専用モデルも JEV_MODEL で選べる。
     """
 
     OFF = "off"
     OPENROUTER = "openrouter"
     TYPESAFE = "typesafe"
+    NANOGPT = "nanogpt"
 
 
 # 判定結果を実際の挙動へ反映してよい対象の識別子
@@ -442,6 +449,8 @@ def jev_judge_enabled() -> bool:
         return bool(settings.openrouter_api_key)
     if transport is DecisionTransport.TYPESAFE:
         return bool(settings.typesafe_api_key)
+    if transport is DecisionTransport.NANOGPT:
+        return nanogpt_configured()
     return False
 
 
@@ -460,11 +469,18 @@ def jev_live(target: str) -> bool:
 
 
 def cost_tracking_enabled() -> bool:
-    """料金表示を出すべき構成か。従量課金の外部 API を 1 つでも使うなら True。"""
+    """料金表示を出すべき構成か。従量課金の外部 API を 1 つでも使うなら True。
+
+    構造化判定を NanoGPT で呼ぶ構成は含めない。NanoGPT の利用量と請求額は
+    NanoGPT の利用状況 (nanogpt_usage) にまとめて出す。
+    """
     return (
         resolve_image_provider() is Provider.OPENROUTER
         or resolve_image_description_provider() is Provider.OPENROUTER
         or resolve_text_provider() is Provider.OPENROUTER
         or route_text_provider(Provider.NOVELAI, aux=True) is Provider.OPENROUTER
-        or jev_judge_enabled()
+        or (
+            jev_judge_enabled()
+            and resolve_decision_transport() is not DecisionTransport.NANOGPT
+        )
     )

@@ -2834,7 +2834,7 @@ class CharacterChatService:
         """判定 LLM を呼び、Jev が有効なら並列に意図ゲートも走らせて計画を絞る。
 
         Jev は現実世界の調べ物が提示されている手番でだけ呼ぶ(それ以外では効かず、
-        費用だけがかかるため)。ゲートは一方向で、Jev が「不要」「安全」と言っても
+        費用だけがかかるため)。JEV_MODEL_CHAT=off のときも呼ばない。ゲートは一方向で、Jev が「不要」「安全」と言っても
         既存の判定を覆すことはない。
         """
         from .character_chat_jev import (
@@ -2842,8 +2842,8 @@ class CharacterChatService:
             screen_chat_intent,
             shadow_fields,
         )
-        from .jev_client import log_shadow
-        from .providers import jev_judge_enabled, jev_live
+        from .jev_client import jev_use_enabled, log_shadow
+        from .providers import jev_live
 
         plan_call = self._plan(
             kind=thread_kind,
@@ -2855,7 +2855,7 @@ class CharacterChatService:
             real_world_kinds=real_world_kinds,
             app_info_kinds=app_info_kinds,
         )
-        if not real_world_kinds or not jev_judge_enabled():
+        if not real_world_kinds or not jev_use_enabled("chat"):
             return await plan_call
 
         plan, gate = await asyncio.gather(

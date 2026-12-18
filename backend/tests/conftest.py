@@ -212,6 +212,9 @@ def _pin_provider_settings(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     nanogpt_config.set_nanogpt_config()
     nanogpt_usage.reset_state()
     nanogpt_image_prose.clear_cache()
+    # 判断専用モデルの用途ごとの指定(off を含む)も、開発機の .env の値を使わせない
+    for use in ("chat", "congruence", "tags"):
+        monkeypatch.setattr(providers.settings, f"jev_model_{use}", "")
     yield
     lmstudio_config.set_lmstudio_config()
     lmstudio_config.set_lmstudio_adult_content(False)

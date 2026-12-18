@@ -50,8 +50,8 @@ def _decision(
 def _stub_ask(monkeypatch, decision: JevDecision | None) -> list[dict]:
     calls: list[dict] = []
 
-    async def _ask(state, questions, *, what, timeout=None):
-        calls.append({"state": state, "what": what})
+    async def _ask(state, questions, *, what, use=None, timeout=None):
+        calls.append({"state": state, "what": what, "use": use})
         return decision
 
     monkeypatch.setattr(svc, "ask", _ask)
@@ -77,6 +77,7 @@ async def test_state_only_carries_the_instruction(monkeypatch) -> None:
     await svc.classify_tags_with_jev("メイド服に着替える", rule=_RULE)
 
     assert calls[0]["what"] == "tags"
+    assert calls[0]["use"] == "tags"
     assert calls[0]["state"] == {"instruction": "メイド服に着替える"}
 
 
@@ -116,6 +117,18 @@ async def test_unreachable_judge_returns_none(monkeypatch) -> None:
 async def test_resolve_tags_uses_rules_when_the_judge_is_off(monkeypatch) -> None:
     monkeypatch.setattr(settings, "jev_provider", "off")
     monkeypatch.setattr(settings, "openrouter_api_key", "sk-openrouter")
+    calls = _stub_ask(monkeypatch, _decision())
+
+    tags = await svc.resolve_tags("水着に着替える")
+
+    assert tags == classify_tags("水着に着替える")
+    assert calls == []
+
+
+async def test_resolve_tags_uses_rules_when_the_tags_use_is_off(monkeypatch) -> None:
+    # 経路が有効で live でも、JEV_MODEL_TAGS=off なら入力を送らない
+    _enable(monkeypatch, live="tags")
+    monkeypatch.setattr(settings, "jev_model_tags", "off")
     calls = _stub_ask(monkeypatch, _decision())
 
     tags = await svc.resolve_tags("水着に着替える")
