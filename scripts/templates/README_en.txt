@@ -244,7 +244,14 @@
     December 2026. Check the NovelAI and
     NanoGPT websites for the current terms.
 
-  ── How to set up option 2 ──
+  ── How to set up option 2 (recommended) ──
+
+  In the developer's own play, this setup,
+  which generates text with NanoGPT and
+  images with NovelAI, gave the best quality.
+  On top of the NovelAI subscription,
+  subscribe to NanoGPT ($12 a month as of
+  December 18, 2026) and set it up as follows.
 
   1. Subscribe to NanoGPT and create
      an API key

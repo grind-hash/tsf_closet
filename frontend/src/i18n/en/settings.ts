@@ -232,7 +232,7 @@ export const settings = {
   nanogpt: {
     status: "Connection and usage",
     statusDesc:
-      "The API key goes in NANOGPT_API_KEY in the config file (config.env).",
+      "The API key goes in NANOGPT_API_KEY in the config file (config.env). To generate text with NanoGPT, the same file also needs the line FEELING_PROVIDER=nanogpt.",
     statusUnset: "The API key is not set",
     statusUnsetDesc: "It becomes available once you finish the steps below.",
     statusNotUsed: "NanoGPT is not in use",
@@ -254,6 +254,12 @@ export const settings = {
       'Restart TSF Closet and reload this page. The switch is complete when the bar at the top of the screen shows "Text NanoGPT".',
     combinedNote:
       'The first time you open the app after switching, it asks for consent to use the NanoGPT API key. In this setup the provider chosen under "Auxiliary text generation" is not used.',
+    setupCombinedIntro:
+      "The steps below prepare the recommended setup, where NanoGPT generates all text. Besides the API key (NANOGPT_API_KEY=), it needs the line FEELING_PROVIDER=nanogpt.",
+    setupCombinedRestartStep:
+      "Restart TSF Closet and reload this page. Setup is finished when the status above says “Generating with NanoGPT” and the bar at the top of the screen shows “Text NanoGPT”.",
+    setupCombinedNote:
+      "The first time you open the app after restarting, it asks for consent to use the NanoGPT API key. To use NanoGPT for auxiliary generation only (the main text stays on NovelAI), leave out the FEELING_PROVIDER=nanogpt line and add only NANOGPT_API_KEY=, restart, then choose NanoGPT as the provider under “Auxiliary text generation”.",
     usageTokens: "Input tokens (this week)",
     usageTokensValue: "{{used}} / {{limit}} (resets at {{reset}})",
     usageImages: "Images left (today)",

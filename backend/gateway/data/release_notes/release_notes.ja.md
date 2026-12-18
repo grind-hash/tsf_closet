@@ -6,7 +6,7 @@
 
 - NanoGPT に対応
   - NanoGPT は、月額のサブスクリプションで文章と画像を生成できるサービスです。専用の版は無く、配布版の設定ファイル（config.env）を書き換えて使います
-  - NovelAI と併用する: config.env の FEELING_PROVIDER を nanogpt に書き換え、NANOGPT_API_KEY を書いて起動し直すと、文章はすべて NanoGPT、絵は NovelAI で生成します（絵はこれまでどおり1クリックで1枚です）
+  - NovelAI と併用する（推奨）: config.env の FEELING_PROVIDER を nanogpt に書き換え、NANOGPT_API_KEY を書いて起動し直すと、文章はすべて NanoGPT、絵は NovelAI で生成します（絵はこれまでどおり1クリックで1枚です）。NovelAI の契約に加えて、NanoGPT のサブスクリプション（2026年12月18日時点で月額 $12）が要ります。開発者がプレイした印象では、この使い方がいちばん品質が良いです。書き足す内容と手順は、設定画面の「NanoGPT」の「接続と利用状況」にも出ます
   - NanoGPT だけで使う（実験的機能）: IMAGE_PROVIDER・IMAGE_DESCRIPTION_PROVIDER・FEELING_PROVIDER の3行を nanogpt に書き換えると、NovelAI の契約が無くても文章と絵を NanoGPT で生成します。インペイント・精密参照・風景の絵・Prompt Expander は使えません
   - 設定の「補助の文章生成」の送り先に NanoGPT を追加しました。本文と絵は NovelAI のまま、計画・判定・画像用のタグへの変換・要約などを NanoGPT で行います
   - 文章モデルは GLM 5.4・GLM 5.3（既定）・GLM 4.7・GLM 4.6・DeepSeek V4 Pro・DeepSeek V4 Flash・MiMo V2.6 Pro・Gemma 4 31B から、設定画面の「NanoGPT」か通常プレイの右パネルの「NanoGPT のモデル」で選べます。GLM 5.4 と DeepSeek V4 Pro は入力トークンを2倍で数えます。成人向けの扱いはモデルによって違い、控えめに書いたり断ったりすることがあります

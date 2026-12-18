@@ -34,6 +34,12 @@ import "./NanoGptSettings.css";
 
 const NANOGPT_KEY_PAGE_URL = "https://nano-gpt.com/api";
 
+/** 文章をすべて NanoGPT で作る使い方(推奨)にするとき、設定ファイルに書き足す内容 */
+const COMBINED_SETUP_LINES = [
+  "FEELING_PROVIDER=nanogpt",
+  "NANOGPT_API_KEY=",
+].join("\n");
+
 interface NanoGptItemProps {
   data: NanogptSettingsData;
 }
@@ -107,8 +113,12 @@ export function NanoGptStatusItem() {
   const inUse = state.nanogptInUse;
   // 絵を NovelAI で描き、文章はまだ NanoGPT で作っていない構成。
   // 文章をすべて NanoGPT で作る使い方(推奨)への切り替え方を案内する
-  const showCombinedSetup =
-    configured && state.imageProvider === "novelai" && !state.nanogptTextInUse;
+  const canSwitchToCombined =
+    state.imageProvider === "novelai" && !state.nanogptTextInUse;
+  // キーが設定済みなら、切り替えの行だけを別の枠で出す
+  const showCombinedSetup = configured && canSwitchToCombined;
+  // キーが未設定なら、キーの準備の手順に切り替えの行も含める(起動し直しを 1 回で済ませる)
+  const setupIncludesCombined = !configured && canSwitchToCombined;
   const usage = nanogpt.usage;
   const hasError = view.notices.some((notice) => notice.kind === "error");
   const banner = statusBanner(configured, inUse, hasError, showCombinedSetup);
@@ -308,27 +318,59 @@ export function NanoGptStatusItem() {
       )}
 
       {!configured && (
-        <ol className="setup-section__steps">
-          <li>
-            {t("settings.configSetup.nanogpt.keyStep")}
-            <div>
-              <a
-                className="speech-settings__button setup-section__link"
-                href={NANOGPT_KEY_PAGE_URL}
-                target="_blank"
-                rel="noreferrer"
+        <>
+          {setupIncludesCombined && (
+            <>
+              <p
+                className="settings-screen__choice-desc"
+                data-testid="nanogpt-settings-setup-combined"
               >
-                {t("settings.configSetup.nanogpt.openKeyPage")}
-              </a>
-            </div>
-          </li>
-          <li>
-            {t("settings.configSetup.fileStep")}
-            <CommandLine command="NANOGPT_API_KEY=" />
-          </li>
-          <li>{t("settings.configSetup.nanogpt.editStep")}</li>
-          <li>{t("settings.nanogpt.restartStep")}</li>
-        </ol>
+                {t("settings.nanogpt.setupCombinedIntro")}
+              </p>
+              <p className="settings-screen__choice-desc">
+                {t("settings.nanogpt.combinedIntro")}
+              </p>
+            </>
+          )}
+          <ol className="setup-section__steps">
+            <li>
+              {t("settings.configSetup.nanogpt.keyStep")}
+              <div>
+                <a
+                  className="speech-settings__button setup-section__link"
+                  href={NANOGPT_KEY_PAGE_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {t("settings.configSetup.nanogpt.openKeyPage")}
+                </a>
+              </div>
+            </li>
+            <li>
+              {t("settings.configSetup.fileStep")}
+              <CommandLine
+                command={
+                  setupIncludesCombined
+                    ? COMBINED_SETUP_LINES
+                    : "NANOGPT_API_KEY="
+                }
+              />
+            </li>
+            <li>{t("settings.configSetup.nanogpt.editStep")}</li>
+            <li>
+              {t(
+                setupIncludesCombined
+                  ? "settings.nanogpt.setupCombinedRestartStep"
+                  : "settings.nanogpt.restartStep",
+              )}
+            </li>
+          </ol>
+          {setupIncludesCombined && (
+            <p className="settings-screen__choice-desc">
+              {t("settings.nanogpt.setupCombinedNote")}
+            </p>
+          )}
+        </>
       )}
 
       {showCombinedSetup && (
