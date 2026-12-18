@@ -125,7 +125,28 @@ NovelAI と NanoGPT の使い方は 3 通りあります。おすすめは 2 で
 | メリット | 追加の契約が要りません<br>絵の機能をすべて使えます | 絵の機能をすべて使えます<br>文章が 1 回の操作で続けて作られます (v0.11 までと同じ流れです)<br>文章の品質が上がります | NovelAI の契約が要りません<br>文章も絵も 1 回の操作で続けて作られます<br>サブスクリプションの枠で、1 日に 100 枚まで絵を描けます |
 | デメリット | 文章の生成は 1 回の操作につき 1 回です (心境などはボタンを押して作ります)<br>絵は 1 クリックで 1 枚です<br>好みメモリの生成は使えません | NanoGPT のサブスクリプション (月額 $12) が追加でかかります<br>絵は 1 クリックで 1 枚です | インペイント、精密参照、風景の絵、Prompt Expander は使えません<br>リリースごとの実環境での動作確認は原則として行いません |
 
-料金と枠は 2026 年 12 月時点のものです。2 には、本文は NovelAI のまま、本文以外の文章生成だけを NanoGPT で行う使い方もあります。2 と 3 の設定方法、3 の制限は、[画像生成プロバイダー](#画像生成プロバイダー) の「NanoGPT 利用時の注意」を参照してください。
+料金と枠は 2026 年 12 月時点のものです。2 には、本文は NovelAI のまま、本文以外の文章生成だけを NanoGPT で行う使い方もあります。2 の設定方法はすぐ下に、3 の設定方法と制限は [画像生成プロバイダー](#画像生成プロバイダー) の「NanoGPT 利用時の注意」にあります。
+
+#### 推奨の設定 (`FEELING_PROVIDER=nanogpt`): 文章は NanoGPT、絵は NovelAI
+
+開発者がプレイした印象では、文章を NanoGPT、絵を NovelAI で生成するこの構成 (上の表の 2) が、いちばん品質が良いです。NovelAI の契約に加えて、NanoGPT のサブスクリプション (2026 年 12 月 18 日時点で月額 $12) に登録し、`config.env` を書き換えます。
+
+1. NanoGPT のサブスクリプションに登録し、<https://nano-gpt.com/api> で API キーを作成します。キーの種類は「Subscription only」をおすすめします (枠を使い切っても残高から支払われません)。
+2. `config.env` の `FEELING_PROVIDER=novelai` を `FEELING_PROVIDER=nanogpt` に書き換えます。`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` は `novelai` のままにします。
+3. 同じファイルの `# NANOGPT_API_KEY=your_api_key_here` の行の先頭の `# ` を消し、`your_api_key_here` を NanoGPT の API キーに書き換えて保存します。
+4. TSF Closet を起動し直します。文章モデルは設定画面の「NanoGPT」で選びます。
+
+書き換えたあとの `config.env` は、次のようになります (関係する行だけ)。
+
+```env
+IMAGE_PROVIDER=novelai
+IMAGE_DESCRIPTION_PROVIDER=novelai
+FEELING_PROVIDER=nanogpt
+NOVELAI_API_KEY=(NovelAI の API キー)
+NANOGPT_API_KEY=(NanoGPT の API キー)
+```
+
+ソースから起動する場合は、`.env` を同じ内容にします。
 
 > **サポート方針**
 >
@@ -271,7 +292,7 @@ NanoGPT だけで使う構成の専用パッケージは作りません。`novel
 | `novelai`    | `NOVELAI_API_KEY=pst-...`                | NovelAI API キー (Opus 推奨)          |
 | `nanogpt`    | `NANOGPT_API_KEY=...`                    | NanoGPT API キー (サブスクリプション) |
 
-テキスト生成 (心境セリフ) も同様に `FEELING_PROVIDER` で切り替え可能です。
+テキスト生成 (心境セリフ) も同様に `FEELING_PROVIDER` で切り替え可能です。NovelAI で絵を描くときは、文章を NanoGPT で生成する `FEELING_PROVIDER=nanogpt` を推奨します (手順は [配布版で遊ぶ](#配布版で遊ぶ) の「推奨の設定」を参照してください)。
 
 > **OpenRouter 利用時の注意**
 >
@@ -294,7 +315,7 @@ NanoGPT だけで使う構成の専用パッケージは作りません。`novel
 >
 > - 絵は NovelAI で描くので、インペイント、精密参照、風景の絵、Prompt Expander は NovelAI だけのときと同じように使えます。
 > - `NANOGPT_API_KEY` を設定すると、設定画面の「補助の文章生成」の送り先に NanoGPT を選べます。本文以外の文章生成を NanoGPT で行い、本文と絵は NovelAI のままです。
-> - `NANOGPT_API_KEY` を設定し、`FEELING_PROVIDER` だけを `nanogpt` にすると (`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` は `novelai` のまま)、文章はすべて NanoGPT、絵は NovelAI で生成します。絵のタグづくりも NanoGPT で行うので、NovelAI へ送るのは絵の生成と Prompt Expander だけになります。絵は 1 クリックで 1 枚です。
+> - **推奨の設定:** `NANOGPT_API_KEY` を設定し、`FEELING_PROVIDER` だけを `nanogpt` にすると (`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` は `novelai` のまま)、文章はすべて NanoGPT、絵は NovelAI で生成します。絵のタグづくりも NanoGPT で行うので、NovelAI へ送るのは絵の生成と Prompt Expander だけになります。絵は 1 クリックで 1 枚です。
 >
 > **NanoGPT だけで使うとき (実験的)**
 >
@@ -565,12 +586,15 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 
 ### NanoGPT
 
-| 変数名                  | デフォルト     |
-| ----------------------- | -------------- |
-| `NANOGPT_API_KEY`       | (必須)         |
-| `NANOGPT_TEXT_TIMEOUT`  | `120`          |
-| `NANOGPT_IMAGE_TIMEOUT` | `180`          |
-| `NANOGPT_VISION_MODEL`  | `z-ai/glm-5.4` |
+NanoGPT で文章を生成するには、`NANOGPT_API_KEY` に加えて `FEELING_PROVIDER=nanogpt` が必要です (推奨の設定。`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` は `novelai` のままにして、絵は NovelAI で描きます)。`NANOGPT_API_KEY` を書いただけでは、本文は NovelAI のままです (設定画面の「補助の文章生成」の送り先に NanoGPT を選べるようになります)。絵も NanoGPT で描くとき (実験的) は、`IMAGE_PROVIDER` と `IMAGE_DESCRIPTION_PROVIDER` も `nanogpt` にします。
+
+| 変数名                  | デフォルト        |
+| ----------------------- | ----------------- |
+| `FEELING_PROVIDER`      | (必須: `nanogpt`) |
+| `NANOGPT_API_KEY`       | (必須)            |
+| `NANOGPT_TEXT_TIMEOUT`  | `120`             |
+| `NANOGPT_IMAGE_TIMEOUT` | `180`             |
+| `NANOGPT_VISION_MODEL`  | `z-ai/glm-5.4`    |
 
 文章モデルと画像モデルは環境変数ではなく、設定画面の「NanoGPT」で選びます。`NANOGPT_VISION_MODEL` は、選んだ文章モデルが画像を読めないときに、絵を読む生成で使うモデルです。
 

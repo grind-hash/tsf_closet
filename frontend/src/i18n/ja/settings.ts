@@ -230,7 +230,7 @@ export const settings = {
   nanogpt: {
     status: "接続と利用状況",
     statusDesc:
-      "API キーは、設定ファイル（config.env）の NANOGPT_API_KEY に書きます。",
+      "API キーは、設定ファイル（config.env）の NANOGPT_API_KEY に書きます。文章を NanoGPT で作るには、同じファイルに FEELING_PROVIDER=nanogpt の行も要ります。",
     statusUnset: "API キーが未設定です",
     statusUnsetDesc: "下の手順を済ませると使えるようになります。",
     statusNotUsed: "NanoGPT は使っていません",
@@ -252,6 +252,12 @@ export const settings = {
       "TSF Closet を起動し直し、このページを読み込み直します。画面の上端の帯が「文章 NanoGPT」になれば切り替えは完了です。",
     combinedNote:
       "切り替えたあと最初に開いたときに、NanoGPT の API キー利用の同意を確かめます。この使い方では、「補助の文章生成」の送り先の設定は使われません。",
+    setupCombinedIntro:
+      "下の手順で、文章をすべて NanoGPT で作る使い方（推奨）の準備ができます。API キー（NANOGPT_API_KEY=）に加えて、FEELING_PROVIDER=nanogpt の行が要ります。",
+    setupCombinedRestartStep:
+      "TSF Closet を起動し直し、このページを読み込み直します。上の表示が「NanoGPT で生成しています」に、画面の上端の帯が「文章 NanoGPT」になれば準備は完了です。",
+    setupCombinedNote:
+      "起動し直したあと最初に開いたときに、NanoGPT の API キー利用の同意を確かめます。補助の生成だけを NanoGPT で行うとき（本文は NovelAI のまま）は、FEELING_PROVIDER=nanogpt の行を書かずに NANOGPT_API_KEY= だけを書き足し、起動し直してから「補助の文章生成」の送り先に NanoGPT を選びます。",
     usageTokens: "入力トークン（今週）",
     usageTokensValue: "{{used}} / {{limit}}（リセットは {{reset}}）",
     usageImages: "画像の残り（今日）",

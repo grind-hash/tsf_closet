@@ -141,7 +141,7 @@ describe("NanoGptStatusItem", () => {
     expect(usage.textContent).toContain("92 / 100 枚");
   });
 
-  it("使っていない構成でキーが無ければ、赤くせずにキーの準備の手順だけを出す", () => {
+  it("NovelAI だけの構成でキーが無ければ、赤くせずに、キーと FEELING_PROVIDER の行をまとめて案内する", () => {
     settings.value.state.nanogptConfigured = false;
     render(<NanoGptStatusItem />);
 
@@ -149,13 +149,40 @@ describe("NanoGptStatusItem", () => {
     expect(status.className).toContain("speech-settings__banner--idle");
     expect(status.textContent).toContain("NanoGPT は使っていません");
     expect(status.textContent).toContain("API キーは未設定です");
+    // 切り替えだけの枠は出さず、キーの準備の手順に切り替えの行も含める
     expect(screen.queryByTestId("nanogpt-settings-combined")).toBeNull();
     expect(document.querySelector("code")?.textContent).toBe(
-      "NANOGPT_API_KEY=",
+      "FEELING_PROVIDER=nanogpt\nNANOGPT_API_KEY=",
+    );
+    const intro = screen.getByTestId("nanogpt-settings-setup-combined");
+    expect(intro.textContent).toContain(
+      "API キー（NANOGPT_API_KEY=）に加えて、FEELING_PROVIDER=nanogpt の行が要ります",
+    );
+    const item = document.querySelector(".nanogpt-settings");
+    expect(item?.textContent).toContain("絵は NovelAI で描く使い方です");
+    expect(item?.textContent).toContain(
+      "画面の上端の帯が「文章 NanoGPT」になれば準備は完了です",
+    );
+    // 補助の生成だけに使う人には、キーだけを書くことを伝える
+    expect(item?.textContent).toContain(
+      "FEELING_PROVIDER=nanogpt の行を書かずに NANOGPT_API_KEY= だけを書き足し",
     );
   });
 
-  it("使う構成なのにキーが無ければ、赤い帯で知らせる", () => {
+  it("絵を NovelAI で描かない構成でキーが無ければ、キーの行だけを案内する", () => {
+    Object.assign(settings.value.state, {
+      imageProvider: "openrouter",
+      nanogptConfigured: false,
+    });
+    render(<NanoGptStatusItem />);
+
+    expect(document.querySelector("code")?.textContent).toBe(
+      "NANOGPT_API_KEY=",
+    );
+    expect(screen.queryByTestId("nanogpt-settings-setup-combined")).toBeNull();
+  });
+
+  it("使う構成なのにキーが無ければ、赤い帯で知らせ、キーの行だけを案内する", () => {
     Object.assign(settings.value.state, {
       nanogptConfigured: false,
       nanogptInUse: true,
@@ -166,6 +193,11 @@ describe("NanoGptStatusItem", () => {
     const status = screen.getByTestId("nanogpt-settings-status");
     expect(status.className).toContain("speech-settings__banner--error");
     expect(status.textContent).toContain("API キーが未設定です");
+    // FEELING_PROVIDER はすでに nanogpt なので、書き足すのはキーだけ
+    expect(document.querySelector("code")?.textContent).toBe(
+      "NANOGPT_API_KEY=",
+    );
+    expect(screen.queryByTestId("nanogpt-settings-setup-combined")).toBeNull();
   });
 
   it("生成できない状態では、見出しも生成できないことを伝える", () => {
