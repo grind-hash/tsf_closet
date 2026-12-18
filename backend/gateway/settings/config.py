@@ -200,8 +200,15 @@ class Settings:
     # off / openrouter (OPENROUTER_API_KEY を流用) / typesafe (TYPESAFE_API_KEY)
     jev_provider: str = os.getenv("JEV_PROVIDER", "off").strip().lower()
     typesafe_api_key: str = os.getenv("TYPESAFE_API_KEY", "").strip()
-    # 空なら経路ごとの既定 (typesafe/jev-1.13 または jev-latest)
+    # 空なら経路ごとの既定
     jev_model: str = os.getenv("JEV_MODEL", "").strip()
+    # 用途ごとのモデル。空なら JEV_MODEL、それも空なら経路と用途ごとの既定に従う。
+    # off を指定した用途では判断専用モデルを呼ばない (入力も送らない)。
+    # chat: 案内役キャラの調べ物の要否と検索の安全性判定 / congruence: 性別適合 /
+    # tags: タグ分類
+    jev_model_chat: str = os.getenv("JEV_MODEL_CHAT", "").strip()
+    jev_model_congruence: str = os.getenv("JEV_MODEL_CONGRUENCE", "").strip()
+    jev_model_tags: str = os.getenv("JEV_MODEL_TAGS", "").strip()
     jev_timeout: float = float(os.getenv("JEV_TIMEOUT", "10"))
     # 判定結果を実際の挙動へ反映する対象。空なら全てシャドー(ログのみ)、all で全て反映。
     # 指定できる値: congruence, chat_lookup, search_policy, tags

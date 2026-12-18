@@ -176,7 +176,7 @@ async def screen_chat_intent(
         available_real_world_lookups=available_real_world_lookups,
         today=today,
     )
-    decision = await ask(state, CHAT_INTENT_QUESTIONS, what="chat_lookup")
+    decision = await ask(state, CHAT_INTENT_QUESTIONS, what="chat_lookup", use="chat")
     if decision is None:
         return None
     return _gate_from_decision(decision)

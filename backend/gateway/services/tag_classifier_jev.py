@@ -133,6 +133,7 @@ async def classify_tags_with_jev(
         build_tag_state(instruction, appearance_desc=appearance_desc),
         JEV_TAG_QUESTIONS,
         what="tags",
+        use="tags",
     )
     if decision is None:
         return None
@@ -176,14 +177,15 @@ async def resolve_tags(
     """ルールで分類し、Jev が有効ならその結果を突き合わせる。
 
     JEV_LIVE_TARGETS に tags があるときだけ Jev の結果を採用する。それ以外は
-    ルールの結果を返し、差分をログにだけ残す。
+    ルールの結果を返し、差分をログにだけ残す。JEV_MODEL_TAGS=off のときは Jev を
+    呼ばず (入力も送らず)、ルールの結果を返す。
     """
-    from .jev_client import log_shadow
-    from .providers import jev_judge_enabled, jev_live
+    from .jev_client import jev_use_enabled, log_shadow
+    from .providers import jev_live
     from .tag_classifier import classify_tags
 
     rule = classify_tags(instruction)
-    if not jev_judge_enabled():
+    if not jev_use_enabled("tags"):
         return rule
 
     jev = await classify_tags_with_jev(

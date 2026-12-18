@@ -37,8 +37,13 @@ NANOGPT_TEXT_TEMPERATURE = 0.7
 # 同時に送る数。サブスクリプションの文章は同時 16 件・毎分 60 件まで
 NANOGPT_TEXT_CONCURRENCY = 8
 NANOGPT_IMAGE_CONCURRENCY = 4
+# 構造化判定(判断専用モデル)を同時に送る数。文章の生成を待たせないよう別枠にする
+# (文章の 8 と合わせても上限の 16 に収まる)
+NANOGPT_DECISION_CONCURRENCY = 4
 # 429 のときに待つ秒数の上限(Retry-After がこれより長ければ待たずに失敗にする)
 NANOGPT_RETRY_AFTER_MAX_SECONDS = 20.0
+# 構造化判定で 429 のときに待つ秒数の上限。判定は従来の経路へ倒せるので長く待たない
+NANOGPT_DECISION_RETRY_AFTER_MAX_SECONDS = 2.0
 
 # 絵を読ませるときに添える画像の長辺(px)
 NANOGPT_VISION_MAX_SIDE = 768
@@ -97,6 +102,27 @@ NANOGPT_TEXT_MODELS: tuple[NanoGPTTextModel, ...] = (
     ),
     NanoGPTTextModel("google/gemma-4-31b-it", "Gemma 4 31B", 1, False, 0.11, 0.33),
 )
+# 構造化判定(判断専用モデル)の入力の単価(USD / 100 万トークン)。出力は無料。
+# サブスクリプションの対象のモデルだけを載せる(2026-12-18 の /api/v1/decision-models)。
+# 参考額の計算にだけ使う。請求額は応答の usage.cost から取る
+NANOGPT_DECISION_PROMPT_USD: dict[str, float] = {
+    "typesafe/jev-1.13": 0.042,
+    "typesafe/jev-1.14": 0.042,
+    "typesafe/jev-latest": 0.042,
+    "eu-jev/eu-jeff-1.0.0": 0.0416435,
+    "eu-jev/eu-jeff-latest": 0.0416435,
+    "jaredpalmer/kev-9b": 0.03,
+    "jaredpalmer/kev-4b": 0.042,
+    "perplexity-ai/pplx-decider-v1.3": 0.02,
+    "perplexity/pplx-decider-v1.2": 0.02,
+    "liquid/d1": 0.04,
+    "nvidia/nemotron-3.5-decision-8b": 0.05,
+    "vllm-sr/decision-medium": 0.06,
+    "vllm-sr/decision-small": 0.02,
+}
+# 上の一覧に無い判断専用モデルの参考額に使う単価
+NANOGPT_DECISION_FALLBACK_PROMPT_USD = 0.042
+
 # 既定は GLM 5.3。GLM 5.4 は成人向けの本文を内容フィルターに途中で止められやすい
 # (同じ入力のストリーム 24 回で GLM 5.4 は 5 回、GLM 5.3 は 0 回。2026-12-10)。
 # JSON を書かせる生成を GLM 5.3 がどれだけ守るかは未計測

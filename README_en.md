@@ -528,7 +528,7 @@ Additional events include cost (`cost`), Anlas balance (`anlas`), and processing
 | `WEATHER_LOCATION`           | City name for Serena's weather lookup in character chat, e.g. `Tokyo` (Open-Meteo, no key) | (none)     |
 | `LMSTUDIO_API_KEY`           | LM Studio API token (fallback when none is entered in Settings; LM Studio is set up under Auxiliary text generation in Settings) | (none)     |
 | `LMSTUDIO_REQUEST_TIMEOUT`   | Seconds to wait for an LM Studio response                                                  | `600`      |
-| `JEV_PROVIDER`               | Structured judgment (TypeSafe AI Jev) transport (`off` / `openrouter` / `typesafe`)        | `off`      |
+| `JEV_PROVIDER`               | Structured judgment transport (`off` / `openrouter` / `typesafe` / `nanogpt`)              | `off`      |
 | `JEV_LIVE_TARGETS`           | Judgments where Jev's answer actually changes behaviour (empty = log only)                 | (none)     |
 | `TYPESAFE_API_KEY`           | API key for calling TypeSafe AI directly                                                   | (none)     |
 
@@ -585,10 +585,29 @@ It defaults to `off` and **is never used just because an API key is present**. T
 on bills the transport you pick (`openrouter` uses `OPENROUTER_API_KEY`). See
 `.env.example.jev` for a worked configuration.
 
+`nanogpt` calls NanoGPT's decision models with `NANOGPT_API_KEY`. Models included in the
+subscription run inside the weekly input-token allowance (nothing is billed), and the
+usage shows up in the NanoGPT usage display. With `JEV_MODEL` empty it uses a default
+per use: `perplexity-ai/pplx-decider-v1.3` for Serena's lookups and the web-search safety
+screen, and `eu-jev/eu-jeff-1.0.0` for gender congruence and transformation tag
+classification (the last two receive adult instructions and appearance text as they are,
+so the defaults are split to match each provider's terms). Jev (`typesafe/jev-1.13` and
+others) can be named as well. `.env.example.jev` lists the models that work and the ones
+that do not. Going through NanoGPT does not change the terms of use of each model's own
+provider.
+
+The model can be set per use with `JEV_MODEL_CHAT` (Serena's lookups and the search
+safety screen), `JEV_MODEL_CONGRUENCE` (gender congruence) and `JEV_MODEL_TAGS`
+(transformation tag classification), on any transport. A use set to `off` never calls the
+judgment model and sends it nothing.
+
 | Variable                       | Default                     |
 | ------------------------------ | --------------------------- |
 | `JEV_PROVIDER`                 | `off`                       |
 | `JEV_MODEL`                    | (per-transport default)     |
+| `JEV_MODEL_CHAT`               | (empty = `JEV_MODEL`)       |
+| `JEV_MODEL_CONGRUENCE`         | (empty = `JEV_MODEL`)       |
+| `JEV_MODEL_TAGS`               | (empty = `JEV_MODEL`)       |
 | `JEV_TIMEOUT`                  | `10`                        |
 | `JEV_LIVE_TARGETS`             | (empty = shadow everywhere) |
 | `JEV_HIGH` / `JEV_LOW`         | `0.7` / `0.3`               |
@@ -598,7 +617,9 @@ on bills the transport you pick (`openrouter` uses `OPENROUTER_API_KEY`). See
 While `JEV_LIVE_TARGETS` is empty, Jev runs alongside the existing judgment and only
 writes the comparison to the log (lines starting with `jev_shadow`); behaviour is
 unchanged. Check the agreement rate first, then add `congruence`, `chat_lookup`,
-`search_policy` and `tags` one at a time.
+`search_policy` and `tags` one at a time. The inputs are sent to the judgment model even
+while it only logs; set `JEV_MODEL_CHAT` and friends to `off` for a use you do not want
+to send.
 
 ### NovelAI
 

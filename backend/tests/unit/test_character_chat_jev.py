@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from gateway.services import character_chat_jev
 from gateway.services.character_chat_jev import (
     POLICY_ACTION_THRESHOLD,
     ChatIntentGate,
@@ -10,6 +11,7 @@ from gateway.services.character_chat_jev import (
     shadow_fields,
 )
 from gateway.services.character_chat_models import CharacterChatPlan
+from gateway.services.character_chat_service import CharacterChatService
 from gateway.settings.config import settings
 
 _ALLOWED = {"allowed_kinds": ["web_search", "weather", "recent_sessions"]}
@@ -136,3 +138,55 @@ def test_shadow_fields_report_agreement(monkeypatch) -> None:
     assert fields["agree_web"] is True
     assert fields["agree_weather"] is True
     assert shadow_fields(plan, None) == {"jev": "none"}
+
+
+# --- サービス側の入口 (_plan_with_gate) ---
+
+
+def _stub_gate_path(monkeypatch) -> tuple[CharacterChatService, list[dict]]:
+    """判定 LLM を空の計画に差し替え、Jev へ渡った材料を集める。"""
+    service = CharacterChatService()
+    screened: list[dict] = []
+
+    async def _plan_stub(**_kwargs):
+        return CharacterChatPlan()
+
+    async def _screen(**kwargs):
+        screened.append(kwargs)
+        return None
+
+    monkeypatch.setattr(service, "_plan", _plan_stub)
+    monkeypatch.setattr(character_chat_jev, "screen_chat_intent", _screen)
+    monkeypatch.setattr(settings, "jev_provider", "openrouter")
+    monkeypatch.setattr(settings, "openrouter_api_key", "sk-openrouter")
+    return service, screened
+
+
+async def _run_gate_path(service: CharacterChatService) -> CharacterChatPlan:
+    return await service._plan_with_gate(
+        thread_kind="base",
+        name="セレナ",
+        recent=[],
+        message="今日のニュースを調べて",
+        text_model=None,
+        language="ja",
+        real_world_kinds=frozenset({"web_search"}),
+    )
+
+
+async def test_gate_path_screens_the_message_when_the_judge_is_on(monkeypatch) -> None:
+    service, screened = _stub_gate_path(monkeypatch)
+
+    await _run_gate_path(service)
+
+    assert len(screened) == 1
+    assert screened[0]["latest_message"] == "今日のニュースを調べて"
+
+
+async def test_gate_path_sends_nothing_when_the_chat_use_is_off(monkeypatch) -> None:
+    service, screened = _stub_gate_path(monkeypatch)
+    monkeypatch.setattr(settings, "jev_model_chat", "off")
+
+    await _run_gate_path(service)
+
+    assert screened == []

@@ -32,7 +32,7 @@ async def health() -> dict[str, Any]:
     Returns:
         Dict[str, Any]: ヘルスステータスと各サービスの状態
     """
-    from ..services.jev_client import jev_client
+    from ..services.jev_client import JEV_USES, jev_client, jev_model_for
     from ..services.litellm_client import litellm_client
 
     result: dict[str, Any] = {
@@ -53,6 +53,12 @@ async def health() -> dict[str, Any]:
                 str(resolve_decision_transport()) if jev_judge_enabled() else None
             ),
             "model": jev_client.model if jev_judge_enabled() else None,
+            # 用途ごとのモデル。null はその用途で呼ばない (JEV_MODEL_<用途>=off)
+            "models": (
+                {use: jev_model_for(use) for use in JEV_USES}
+                if jev_judge_enabled()
+                else None
+            ),
         },
     }
 

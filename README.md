@@ -528,7 +528,7 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 | `WEATHER_LOCATION`           | キャラチャットのセレナが天気を調べる都市名 (例: `Tokyo`、Open-Meteo でキー不要)    | (なし)     |
 | `LMSTUDIO_API_KEY`           | LM Studio の API トークン (設定画面で未入力のときの予備。準備は設定画面の「補助の文章生成」で行う) | (なし)     |
 | `LMSTUDIO_REQUEST_TIMEOUT`   | LM Studio の応答を待つ秒数                                                         | `600`      |
-| `JEV_PROVIDER`               | 構造化判定 (TypeSafe AI Jev) の経路 (`off` / `openrouter` / `typesafe`)            | `off`      |
+| `JEV_PROVIDER`               | 構造化判定 (判断専用モデル) の経路 (`off` / `openrouter` / `typesafe` / `nanogpt`) | `off`      |
 | `JEV_LIVE_TARGETS`           | Jev の判定を実際の挙動へ反映する対象 (空ならログのみ)                              | (なし)     |
 | `TYPESAFE_API_KEY`           | TypeSafe AI を直接利用する場合の API キー                                          | (なし)     |
 
@@ -583,10 +583,25 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 既定は `off` で、**API キーが設定されているだけでは使いません**。有効にすると選んだ経路
 (`openrouter` なら `OPENROUTER_API_KEY`) に課金されます。設定例は `.env.example.jev` を参照してください。
 
+`nanogpt` を選ぶと、`NANOGPT_API_KEY` で NanoGPT の判断専用モデルを呼びます。サブスクリプションの対象の
+モデルは週の入力トークンの枠の中で呼べ (請求はありません)、利用量は NanoGPT の利用状況の欄に出ます。
+`JEV_MODEL` が空のときは用途ごとの既定を使います。セレナの調べ物と Web 検索の安全性判定は
+`perplexity-ai/pplx-decider-v1.3`、性別適合判定と変身タグ分類は `eu-jev/eu-jeff-1.0.0` です
+(後の 2 つは成人向けの指示文や外見の文がそのまま入力に入るため、提供元の規約に合わせて分けています)。
+Jev (`typesafe/jev-1.13` など) も指定できます。指定できるモデルと使えないモデルは `.env.example.jev` にまとめています。
+NanoGPT を経由しても、各モデルの提供元の利用規約はそのまま適用されます。
+
+モデルは用途ごとに `JEV_MODEL_CHAT` (セレナの調べ物と検索の安全性判定) / `JEV_MODEL_CONGRUENCE` (性別適合判定) /
+`JEV_MODEL_TAGS` (変身タグ分類) で変えられます (どの経路でも使えます)。`off` にした用途では判断専用モデルを呼ばず、
+入力も送りません。
+
 | 変数名                         | デフォルト            |
 | ------------------------------ | --------------------- |
 | `JEV_PROVIDER`                 | `off`                 |
 | `JEV_MODEL`                    | (経路ごとの既定)      |
+| `JEV_MODEL_CHAT`               | (空 = `JEV_MODEL`)    |
+| `JEV_MODEL_CONGRUENCE`         | (空 = `JEV_MODEL`)    |
+| `JEV_MODEL_TAGS`               | (空 = `JEV_MODEL`)    |
 | `JEV_TIMEOUT`                  | `10`                  |
 | `JEV_LIVE_TARGETS`             | (空 = すべてシャドー) |
 | `JEV_HIGH` / `JEV_LOW`         | `0.7` / `0.3`         |
@@ -595,7 +610,8 @@ AivisSpeech エンジンによるセリフの読み上げに対応した実験�
 
 `JEV_LIVE_TARGETS` が空のあいだは、既存の判定と並べて走らせた結果をログに出すだけで挙動は変わりません
 (`jev_shadow` で始まる行)。一致率を確かめてから `congruence` / `chat_lookup` / `search_policy` / `tags`
-を 1 つずつ足してください。
+を 1 つずつ足してください。ログに出すだけのあいだも、入力は判断専用モデルへ送られます。
+送りたくない用途は `JEV_MODEL_CHAT` などを `off` にして止めてください。
 
 ### NovelAI
 

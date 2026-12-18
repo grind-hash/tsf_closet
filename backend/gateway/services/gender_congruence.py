@@ -707,9 +707,10 @@ async def evaluate_gender_congruence(
     - 未設定: 従来の汎用 LLM
     - Jev 有効 + congruence がシャドー: 従来の LLM と Jev を並列に呼び、比較だけ記録する
     - Jev 有効 + congruence が live: Jev を採用し、呼べなければ従来の LLM へ倒す
+    - JEV_MODEL_CONGRUENCE=off: Jev を呼ばず (入力も送らず)、従来の汎用 LLM
     """
-    from .jev_client import log_shadow
-    from .providers import jev_judge_enabled, jev_live
+    from .jev_client import jev_use_enabled, log_shadow
+    from .providers import jev_live
 
     rule_result = evaluate_gender_congruence_rule(
         instruction=instruction,
@@ -742,7 +743,7 @@ async def evaluate_gender_congruence(
     }
 
     parsed: GenderCongruenceResult | None
-    if jev_judge_enabled():
+    if jev_use_enabled("congruence"):
         from .gender_congruence_jev import evaluate_with_jev
 
         if jev_live("congruence"):

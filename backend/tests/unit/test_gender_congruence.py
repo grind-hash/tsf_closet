@@ -207,6 +207,22 @@ async def test_jev_disabled_by_default_uses_the_existing_llm(monkeypatch) -> Non
     assert jev_calls == []
 
 
+async def test_congruence_use_off_keeps_the_existing_llm(monkeypatch) -> None:
+    # 経路が有効で live でも、JEV_MODEL_CONGRUENCE=off なら Jev を呼ばない
+    monkeypatch.setattr(settings, "jev_provider", "openrouter")
+    monkeypatch.setattr(settings, "openrouter_api_key", "sk-openrouter")
+    monkeypatch.setattr(settings, "jev_live_targets", "congruence")
+    monkeypatch.setattr(settings, "jev_model_congruence", "off")
+    llm_calls = _stub_llm(monkeypatch, _LLM_JSON)
+    jev_calls = _stub_jev(monkeypatch, None)
+
+    result = await evaluate_gender_congruence("パジャマに着替える", "man", use_llm=True)
+
+    assert result.source == "llm"
+    assert len(llm_calls) == 1
+    assert jev_calls == []
+
+
 async def test_hard_marker_skips_every_judge(monkeypatch) -> None:
     monkeypatch.setattr(settings, "jev_provider", "openrouter")
     monkeypatch.setattr(settings, "openrouter_api_key", "sk-openrouter")

@@ -17,6 +17,8 @@ from typing import Any
 
 from ..consts.nanogpt import (
     NANOGPT_CATALOG_MAX_AGE_SECONDS,
+    NANOGPT_DECISION_FALLBACK_PROMPT_USD,
+    NANOGPT_DECISION_PROMPT_USD,
     NANOGPT_IMAGE_MODELS,
     NANOGPT_TEXT_MODELS,
     NANOGPT_USAGE_MAX_AGE_SECONDS,
@@ -164,6 +166,25 @@ def record_text(
         max(0, prompt_tokens) * prompt_usd + max(0, completion_tokens) * completion_usd
     ) / 1_000_000
     _ledger.weighted_input_tokens += max(0, prompt_tokens) * multiplier
+    _ledger.charged_usd += max(0.0, float(charged_usd or 0.0))
+    _ledger.text_requests += 1
+    _ledger.revision += 1
+
+
+def record_decision(
+    model_id: str, input_tokens: int, charged_usd: float | None
+) -> None:
+    """構造化判定 1 回を台帳に積む。
+
+    判断専用モデルは文章の一覧(/api/v1/models)に載らないので、参考額は定数の単価で
+    出す。課金は入力トークンだけで、サブスクリプションの対象の判断専用モデルはどれも
+    1 倍で数える(2026-12-18 の一覧。実機でも週の枠の増え方が入力トークンの合計と一致)。
+    """
+    prompt_usd = NANOGPT_DECISION_PROMPT_USD.get(
+        model_id, NANOGPT_DECISION_FALLBACK_PROMPT_USD
+    )
+    _ledger.reference_usd += max(0, input_tokens) * prompt_usd / 1_000_000
+    _ledger.weighted_input_tokens += max(0, input_tokens)
     _ledger.charged_usd += max(0.0, float(charged_usd or 0.0))
     _ledger.text_requests += 1
     _ledger.revision += 1

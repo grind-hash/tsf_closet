@@ -38,6 +38,8 @@ import httpx
 from PIL import Image
 
 from ..consts.nanogpt import (
+    NANOGPT_DECISION_CONCURRENCY,
+    NANOGPT_DECISION_RETRY_AFTER_MAX_SECONDS,
     NANOGPT_EDIT_SOURCE_MAX_SIDE,
     NANOGPT_IMAGE_CONCURRENCY,
     NANOGPT_MIN_MAX_TOKENS,
@@ -65,6 +67,8 @@ from .nanogpt_config import (
 logger = logging.getLogger(__name__)
 
 _CHAT_PATH = "/api/v1/chat/completions"
+# 構造化判定(判断専用モデル)。本文は {model, state, questions}
+_DECISION_PATH = "/api/v1/decisions"
 _IMAGE_PATH = "/v1/images/generations"
 _USAGE_PATH = "/api/subscription/v1/usage"
 _TEXT_CATALOG_PATH = "/api/v1/models?detailed=true"
@@ -182,12 +186,17 @@ _slots: weakref.WeakKeyDictionary[
 ] = weakref.WeakKeyDictionary()
 
 
+_SLOT_LIMITS: dict[str, int] = {
+    "text": NANOGPT_TEXT_CONCURRENCY,
+    "image": NANOGPT_IMAGE_CONCURRENCY,
+    "decision": NANOGPT_DECISION_CONCURRENCY,
+}
+
+
 def _slot(kind: str) -> asyncio.Semaphore:
     slots = _slots.setdefault(asyncio.get_running_loop(), {})
     if kind not in slots:
-        limit = (
-            NANOGPT_IMAGE_CONCURRENCY if kind == "image" else NANOGPT_TEXT_CONCURRENCY
-        )
+        limit = _SLOT_LIMITS.get(kind, NANOGPT_TEXT_CONCURRENCY)
         slots[kind] = asyncio.Semaphore(limit)
     return slots[kind]
 
@@ -252,7 +261,11 @@ def _http_error(status: int, body: bytes, scope: str) -> NanoGPTError:
     return NanoGPTError("http", message, status=status)
 
 
-def _retry_wait(response: httpx.Response, body: bytes) -> float | None:
+def _retry_wait(
+    response: httpx.Response,
+    body: bytes,
+    max_wait: float = NANOGPT_RETRY_AFTER_MAX_SECONDS,
+) -> float | None:
     """429 のあと待つ秒数。やり直さないときは None。"""
     if response.status_code != 429 or _looks_like_quota(_error_detail(body)):
         return None
@@ -261,7 +274,7 @@ def _retry_wait(response: httpx.Response, body: bytes) -> float | None:
         wait = float(raw) if raw else _DEFAULT_RETRY_AFTER_SECONDS
     except ValueError:
         wait = _DEFAULT_RETRY_AFTER_SECONDS
-    if wait > NANOGPT_RETRY_AFTER_MAX_SECONDS:
+    if wait > max_wait:
         return None
     return max(0.0, wait)
 
@@ -283,6 +296,7 @@ async def _request_json(
     payload: dict[str, Any] | None = None,
     timeout: float | httpx.Timeout,
     scope: str,
+    retry_wait_max: float = NANOGPT_RETRY_AFTER_MAX_SECONDS,
 ) -> Any:
     """NanoGPT へ送り、JSON を返す。失敗は NanoGPTError。429 は 1 回だけやり直す。"""
     headers = _headers()
@@ -296,7 +310,11 @@ async def _request_json(
         except httpx.RequestError as exc:
             raise _transport_error(exc) from exc
         if response.status_code >= 400:
-            wait = _retry_wait(response, response.content) if attempt == 0 else None
+            wait = (
+                _retry_wait(response, response.content, retry_wait_max)
+                if attempt == 0
+                else None
+            )
             if wait is not None:
                 await asyncio.sleep(wait)
                 continue
@@ -503,6 +521,51 @@ async def chat_stream(
                     return
             except httpx.RequestError as exc:
                 raise _transport_error(exc) from exc
+
+
+@dataclass(frozen=True)
+class NanoGPTDecisionResult:
+    # NanoGPT が返した応答(answers・usage を含む)
+    body: dict[str, Any]
+    input_tokens: int
+    # NanoGPT が実際に請求した額(USD)。サブスクリプションの枠内は 0
+    charged_usd: float
+
+
+async def decide(
+    payload: dict[str, Any], *, timeout: float | httpx.Timeout
+) -> NanoGPTDecisionResult:
+    """判断専用モデルへ state と質問を送る。失敗は NanoGPTError。
+
+    payload は {model, state, questions}。ここで include_usage を足し、実際の請求額
+    (usage.cost) を受け取る。足さないと見積もり(usage.estimated_cost)しか返らない。
+    足したときの遅れは中央値で 0.05〜0.12 秒(実機 2026-12-18、3 モデル × 6 回)。
+    サブスクリプションの枠内は usage.cost が 0 で、週の枠は入力トークンの数だけ減る。
+    質問ごとの断り({"type": "refusal"})は 200 で返る。全問が断られると 400。
+    """
+    async with _slot("decision"):
+        body = await _request_json(
+            "POST",
+            _DECISION_PATH,
+            payload={**payload, "include_usage": True},
+            timeout=timeout,
+            scope="text",
+            retry_wait_max=NANOGPT_DECISION_RETRY_AFTER_MAX_SECONDS,
+        )
+    if not isinstance(body, dict):
+        raise NanoGPTError(
+            "invalid_response", "NanoGPT returned an unexpected response."
+        )
+    raw_usage = body.get("usage")
+    usage = raw_usage if isinstance(raw_usage, dict) else {}
+    input_tokens = int(_number(usage.get("input_tokens")))
+    charged = _number(usage.get("cost"))
+    nanogpt_usage.record_decision(
+        str(payload.get("model") or ""), input_tokens, charged
+    )
+    return NanoGPTDecisionResult(
+        body=body, input_tokens=input_tokens, charged_usd=charged
+    )
 
 
 def jpeg_data_url(image_bytes: bytes, *, max_side: int, quality: int = 90) -> str:

@@ -93,6 +93,9 @@ def test_decision_transport_normalizes_and_defaults_to_off(monkeypatch) -> None:
     monkeypatch.setattr(settings, "jev_provider", "typesafe")
     assert resolve_decision_transport() is DecisionTransport.TYPESAFE
 
+    monkeypatch.setattr(settings, "jev_provider", "NanoGPT")
+    assert resolve_decision_transport() is DecisionTransport.NANOGPT
+
     monkeypatch.setattr(settings, "jev_provider", "bogus")
     assert resolve_decision_transport() is DecisionTransport.OFF
 
@@ -117,6 +120,17 @@ def test_api_key_alone_never_enables_jev(monkeypatch) -> None:
     monkeypatch.setattr(settings, "jev_provider", "typesafe")
     assert jev_judge_enabled() is True
     monkeypatch.setattr(settings, "typesafe_api_key", "")
+    assert jev_judge_enabled() is False
+
+    # NanoGPT 経由は NANOGPT_API_KEY を使う。雛形のままの値は未設定として扱う
+    monkeypatch.setattr(settings, "jev_provider", "nanogpt")
+    assert jev_judge_enabled() is False
+    monkeypatch.setattr(settings, "nanogpt_api_key", "your_api_key_here")
+    assert jev_judge_enabled() is False
+    monkeypatch.setattr(settings, "nanogpt_api_key", "sk-nano")
+    assert jev_judge_enabled() is True
+    # キーがあっても、選んでいなければ使わない
+    monkeypatch.setattr(settings, "jev_provider", "off")
     assert jev_judge_enabled() is False
 
 
@@ -147,6 +161,28 @@ def test_cost_tracking_includes_the_judge(monkeypatch) -> None:
 
     monkeypatch.setattr(settings, "jev_provider", "off")
     monkeypatch.setattr(settings, "feeling_provider", "openrouter")
+    assert cost_tracking_enabled() is True
+
+
+def test_judge_on_nanogpt_shows_nanogpt_usage_not_the_turn_cost(monkeypatch) -> None:
+    for name in ("image_provider", "feeling_provider", "image_description_provider"):
+        monkeypatch.setattr(settings, name, "novelai")
+    monkeypatch.setattr(settings, "openrouter_api_key", "sk-openrouter")
+    monkeypatch.setattr(settings, "jev_provider", "nanogpt")
+
+    # キーが無ければ判定は呼ばれないので、どちらにも数えない
+    assert nanogpt_in_use() is False
+    assert cost_tracking_enabled() is False
+
+    # 生成がすべて NovelAI でも、判定は NanoGPT の入力トークンの枠を使う。
+    # 利用量と請求額は NanoGPT の利用状況に出し、ターンごとの料金には載せない
+    monkeypatch.setattr(settings, "nanogpt_api_key", "sk-nano")
+    assert nanogpt_in_use() is True
+    assert cost_tracking_enabled() is False
+
+    # 判定がほかの経路なら、NanoGPT は使っていない
+    monkeypatch.setattr(settings, "jev_provider", "openrouter")
+    assert nanogpt_in_use() is False
     assert cost_tracking_enabled() is True
 
 

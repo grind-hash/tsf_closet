@@ -47,6 +47,8 @@ export interface HealthStatus {
     enabled?: boolean;
     transport?: string | null;
     model?: string | null;
+    /** 用途(chat / congruence / tags)ごとのモデル。null の用途では呼ばない */
+    models?: Record<string, string | null> | null;
   };
   services?: Record<string, unknown>;
 }
